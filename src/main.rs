@@ -1,8 +1,16 @@
 use saltcreek_engine::{Building, MEMBERS};
 mod render;
+mod study;
 
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "study") {
+        if let Err(error) = study::run(&args[1..]) {
+            eprintln!("Study failed: {error}");
+            std::process::exit(1)
+        }
+        return;
+    }
     if args.first().is_some_and(|a| a == "render") {
         if let Err(e) = render::run(&args[1..]) {
             eprintln!("Render failed: {e}");

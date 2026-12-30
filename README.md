@@ -1,5 +1,13 @@
 # SaltCreekEngine
 
+## The Occidental bar · one square metre
+
+[**Open the three-image study**](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/bar-1-1) · [Render again](https://github.com/Kokanee25/SaltCreekEngine/actions/workflows/bar.yml) · [Study notes](docs/BAR.md)
+
+Start with [the whiskey glass](https://github.com/Kokanee25/SaltCreekEngine/releases/download/bar-1-1/whiskey.jpg) from about 30 cm away. Check how the window reflections bend near the rim. Open [the full arrangement](https://github.com/Kokanee25/SaltCreekEngine/releases/download/bar-1-1/bar.jpg) for the brass lamp and bottle, then [the coins and wood grain](https://github.com/Kokanee25/SaltCreekEngine/releases/download/bar-1-1/detail.jpg).
+
+This offline CPU reference has its own materials, camera positions and lighting. The existing Vulkan saloon is unchanged.
+
 ## The New Occidental · standalone Vulkan renderer
 
 [**See the new road view and six comparisons**](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-11-1) · [Request a fresh render](https://github.com/Kokanee25/SaltCreekEngine/issues/new?template=native.md&title=Render%20the%20Occidental) · [Run locally](docs/OCCIDENTAL.md)
