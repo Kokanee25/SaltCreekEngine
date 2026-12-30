@@ -343,6 +343,20 @@ const surfaceShader=`#version 300 es
 
         float power=lamps[i].w*(1.-smoothstep(14.,24.,d))/(.145+1.1*d+.109*d*d);
         float shadow=lampShadow(-delta+geom*.006,i);
+        // Approximate the penumbra of the broad reservoir below the wick
+        // on the counter. Retain the atlas beyond the lamp's footprint.
+        if(i==0&&m==7.&&geom.y>.95&&abs(point.y-2.045)<.003){
+          float radius=length(delta.xz);
+          shadow=mix(smoothstep(.067,.157,radius),shadow,smoothstep(.15,.195,radius));
+          vec2 bottleAxis=normalize(vec2(.04,.283));
+          float behind=dot(-delta.xz,bottleAxis)-.286;
+          float across=abs(dot(delta.xz,vec2(-bottleAxis.y,bottleAxis.x)));
+          float width=.045+.156*behind;
+          float spread=.003+.075*max(behind,0.);
+          float penumbra=smoothstep(width-spread,width+spread,across);
+          shadow=mix(shadow,penumbra,smoothstep(0.,.05,behind)*
+            (1.-smoothstep(.4,.66,behind))*(1.-smoothstep(width+spread,width+spread+.03,across)));
+        }
         vec3 spec=direct(n,v,l,base,f0,rough,.025+.065/(1.+d*6.));
         col+=lampLight*power*spec*mix(.035,1.,shadow);
         // Resolve the bright patch of varnish under each counter lamp at
@@ -387,8 +401,8 @@ const surfaceShader=`#version 300 es
         float shade=length((ray-vec2(.036,0.))*vec2(12.,26.));
         float caustic=abs(length((ray-vec2(.037,0.))*vec2(.6,1.))-.029);
         col*=mix(.31,.124,night)*mix(.44,1.,smoothstep(.69,1.26,shade));
-        col+=vec3(.17,.052,.008)*night*(1.-smoothstep(.0002,.005,caustic))*smoothstep(.034,.083,ray.x);
-        col+=env*(.102+grazing*.27)*(1.-rough);
+        col+=vec3(.056,.022,.005)*night*(1.-smoothstep(.0002,.011,caustic))*smoothstep(.036,.085,ray.x);
+        col+=env*(.067+grazing*.21)*(1.-rough);
         col*=contact;
       }else{
         col+=env*mix(f0,vec3(1.),grazing)*(1.-rough*.73);

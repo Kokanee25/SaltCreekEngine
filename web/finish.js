@@ -95,12 +95,19 @@ function filmPipeline(gl,program,quad,loc){
             blur+=readAt(p+t*offset*sqrt((float(i)+1.)/16.));
           }
           c=blur/17.;
+          c*=1.-.37*night*smoothstep(.18,.77,1.-focus/distance);
         }
       }
       vec4 small=textureLod(glow,p,0.);
       vec3 bloom=textureLod(glow,p,1.7).rgb*.23+textureLod(glow,p,3.35).rgb*.27+textureLod(glow,p,5.).rgb*.36;
       c=c*small.a+bloom*mix(.092,.47,night);
       c*=mix(.89,1.13,night);
+      if(focus>0.){
+        // Balance the lens for the flame, retaining cooler shadows.
+        c*=mix(vec3(1.),vec3(.94,1.07,1.29),night);
+        c=mix(c,vec3(luma(c)),.076*night);
+        c+=vec3(.0011,.0014,.0019)*night;
+      }
       c=clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);
       outColor=vec4(pow(c,vec3(.45455)),1.);
     }`);

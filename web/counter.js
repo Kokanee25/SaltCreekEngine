@@ -174,18 +174,24 @@ const Counter=(()=>{
       h+=dot(h,h.yzx+33.33);
       return fract((h.x+h.y)*h.z);
     }
-    // Approximate long panes and vertical strips of lamplight on curved surfaces.
+    // Window and local lights subtend different angles at each object.
+    // Broaden and dim highlights as the material gets rougher.
     vec3 room(vec3 r,float blur){
-      float a=atan(r.z,r.x),h=r.y;
-      float panes=band(a-1.31,.32,blur)*band(h-.16,.47,blur)
-        *(1.-.87*band(a-1.34,.016,blur))*(1.-.8*band(h-.27,.017,blur));
-      float strip=band(a+.98,.057,blur)*band(h-.24,.55,blur)
-        +.65*band(a+1.2,.018,blur)*band(h-.17,.46,blur)
-        +.41*band(a-.24,.039,blur)*band(h-.14,.53,blur);
-      vec3 env=mix(vec3(.14,.052,.018),vec3(.018,.011,.007),smoothstep(-.45,.08,h));
-      env+=vec3(.62,.79,1.)*panes*mix(6.,3.35,night);
-      env+=fire*strip*2.5+vec3(1.,.71,.42)*band(a+2.1,.13,blur)*band(h,.5,blur);
-      return env;
+      vec2 w=(p.xy-vec2(3.46,2.42)+r.xy*(2.35/max(.16,r.z)))/2.35;
+      float pane=band(w.x,.16,blur)*band(w.y,.32,blur)*smoothstep(.32,.72,r.z);
+      pane*=1.-.75*band(w.x,.011,blur)*exp(-8.*blur);
+      pane*=1.-.66*band(w.y+.04,.012,blur)*exp(-9.*blur);
+      float shelf=band(r.y+.08,.015,.036+blur)*smoothstep(.55,.94,-r.x);
+      vec3 dim=mix(vec3(.091,.046,.023),vec3(.014,.012,.011),smoothstep(-.62,.15,r.y));
+      dim+=vec3(.53,.74,.91)*pane*mix(5.,2.46,night)/(1.+4.*blur);
+      // A wide return off the side wall falls away across the curvature.
+      float wall=dot(r,normalize(vec3(.5,.2,.85)));
+      dim+=vec3(.17,.205,.24)*smoothstep(.64,1.,wall);
+      vec3 toLamp=normalize(vec3(3.1,2.51,4.47)-p);
+      float spread=.045+blur;
+      vec3 off=(r-toLamp)*vec3(1.,.36,1.);
+      float shine=exp(-dot(off,off)/(spread*spread));
+      return dim+vec3(1.,.68,.36)*(shelf*.38+shine*.32/spread);
     }
     float relief(vec2 uv){return texture(art,uv).r;}
     vec3 coinNormal(vec2 uv,float a){
@@ -207,11 +213,19 @@ const Counter=(()=>{
       vec3 entry=origin+nearT*d;
       float head=smoothstep(46.,47.,entry.y)*smoothstep(0.,1.,path);
       float edge=smoothstep(26.,34.,length(entry.xz));
-      vec3 tint=exp(-vec3(.036,.061,.131)*path);
-      float light=.55+.38*sin(az*3.+origin.y*.033)+.24*cos(az*8.);
-      vec3 amber=(bg*.84+vec3(.35,.135,.016)*light)*tint;
-      amber+=vec3(.064,.017,.001)*smoothstep(8.,14.,origin.y)*band(origin.y-14.,1.,5.);
-      amber+=head*(vec3(.085,.021,.002)+vec3(.47,.193,.015)*edge*edge);
+      vec3 tint=exp(-vec3(.022,.053,.105)*path);
+      float light=sat(dot(vec2(cos(az),sin(az)),vec2(.35,-.936)));
+      vec3 amber=(min(bg,vec3(.52))*.52+vec3(.14,.073,.023)*(.39+light))*tint;
+      amber+=vec3(.026,.009,.002)*light*band(origin.y-14.,.45,2.6);
+      // The free surface picks up a broad reflection. Its curved edge
+      // darkens except where the lamp catches a short arc.
+      vec3 up=normalize(vec3(.013*edge*entry.x,1.,.013*edge*entry.z));
+      vec3 surfaceRay=normalize(p-eye+.001*nearT*d);
+      vec3 reflected=reflect(surfaceRay,up);
+      vec3 surface=room(reflected,.047)*(.024+.11*pow(1.-sat(-surfaceRay.y),4.));
+      vec3 lampDir=normalize(vec3(-182.,174.,-138.)-entry);
+      surface+=fire*pow(sat(dot(lampDir,reflected)),430.)*.45;
+      amber+=head*(surface+vec3(.018,.006,.001))*(1.-.51*edge);
       return mix(bg,amber,smoothstep(0.,3.,path));
     }
     void main(){
@@ -228,25 +242,26 @@ const Counter=(()=>{
       float source=mix(.58,1.25,night)*(1.+.024*sin(10.*time));
       if(kind==5){
         float t=smoothstep(182.,201.,y);
-        frag=vec4(mix(vec3(.38,.13,.29),vec3(12.,5.3,1.05),t)*
-          (.33+.67*night)*(.59+.41*sat(dot(N,V))),1.);return;
+        float core=smoothstep(.24,.95,dot(N,V))*(1.-smoothstep(209.,245.,y));
+        vec3 heat=mix(vec3(3.5,1.06,.12),vec3(13.,7.,2.7),core);
+        frag=vec4(mix(vec3(.19,.11,.16),heat,t)*(.33+.67*night),1.);return;
       }
       if(kind==4){frag=vec4(vec3(.21,.051,.008)*(.44+.56*sat(dot(N,V))),1.);return;}
       if(kind==2){
         frag=vec4(vec3(.44,.23,.108)*(.4+grain.r+speck*.3)*(fill+fire*sat(dot(N,L))),1.);return;
       }
       if(kind==1){
-        vec2 uv=vec2(.5-(az+.14)*.335,(134.-y)*.0101);
+        vec2 uv=vec2(.5-(az+.245)*.335,(132.-y+.042*q.z)*.0101);
         float edge=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
         if(edge>(wear-.4)*.021){
           vec3 paper=pow(texture(art,uv*vec2(1.,.5)).rgb,vec3(2.2));
           float stain=smoothstep(.01,.19,edge+.11*grain.r);
-          paper*=mix(.42,1.,stain)*(.65+.58*grain.r+.14*speck);
-          vec3 direct=source*sat(.22+.78*dot(N,L))*vec3(.72,.49,.26);
-          frag=vec4(paper*(direct+vec3(.91,.96,1.1)*fill*1.6),1.);return;
+          paper*=mix(.26,1.,stain)*(.56+.83*grain.r+.21*speck);
+          vec3 direct=source*sat(.12+.88*dot(N,L))*vec3(.56,.399,.23);
+          frag=vec4(paper*(direct+vec3(.72,.84,1.08)*fill),1.);return;
         }
       }
-      float blur=.029;
+      float blur=.017+.07*grain.r;
       if(coin){
         float a=float(kind-7)*.94-.63;
         vec2 uv=vec2(.5,.75)+mat2(cos(a),-sin(a),sin(a),cos(a))*vec2(-q.z,q.x)
@@ -258,12 +273,12 @@ const Counter=(()=>{
         if(y>132.&&y<152.&&length(q.xz)<37.&&abs(sin(az*18.))<.62&&abs(y-142.)<7.){
           frag=vec4(.039,.008,.002,1.);return;
         }
-        blur=.04+wear*.09;
+        blur=.042+.24*wear;
       }
       float flake=speck*smoothstep(.1,1.,length(eye-p)*-1.+1.1);
       float ripple=sin(az*15.+y*.09)+.6*cos(y*.18-az*4.);
       N=normalize(N+vec3(-N.z,.16,N.x)*(.008*ripple+.011*flake));
-      if(kind==3||coin)N=normalize(N+vec3(speck,grain.r-.4,grain.g-.4)*.091);
+      if(kind==3||coin)N=normalize(N+vec3(speck,grain.r-.4,grain.g-.4)*.052);
       float cv=sat(dot(N,V)),f=.042+.958*pow(1.-cv,5.);
       vec3 R=reflect(-V,N),env=room(R,blur);
       float focus=sat(dot(R,L));
@@ -272,20 +287,25 @@ const Counter=(()=>{
         float base=smoothstep(0.,24.,y),neck=smoothstep(170.,200.,y);
         vec3 green=vec3(.009,.021,.001)*(.24+.58*sat(-N.z)+neck)*base;
         green*=.31+.66*sat(dot(N,L))+.47*grain.r;
-        green+=vec3(.012,.094,.001)*band(az+.92,.076,.32)*base*grain.r;
+        green+=vec3(.014,.041,.002)*band(az+.92,.04,.46)*base*grain.r;
         green+=vec3(.029,.009,.002)*band(y-25.,1.,10.);
-        frag=vec4(green+env*f+hot*.63,1.);return;
+        frag=vec4(green+env*f+hot*.31,1.);return;
       }
       if(kind==3||coin){
-        vec3 metal=coin?(kind==8?vec3(.66,.219,.074):vec3(.73,.65,.50)):vec3(.76,.42,.136);
+        vec3 metal=coin?(kind==8?vec3(.49,.216,.104):vec3(.57,.57,.51)):vec3(.68,.475,.246);
         float rough=clamp(.58*grain.r+wear*.52+speck*.16,.08,.77);
         float gleam=pow(sat(dot(R,normalize(vec3(.74,.64,.19)))),71.);
         float key=sat(dot(N,L));
-        vec3 sheen=env*(1.-rough)+hot*.36+fire*(.103*key+gleam)*source;
+        vec3 sheen=env*(1.-rough)+hot*.24+fire*(.073*key+.39*gleam)*source;
         if(kind==3){
           float turning=.5+.5*sin(y*5.7+grain.r);
-          sheen*=.91+.16*turning;
-          sheen+=source*fire*(.24+.92*key)*smoothstep(150.,174.,y)*band(y-170.,9.,10.);
+          float oxide=smoothstep(.39,.79,grain.r*.42+wear*.58+.085*speck);
+          sheen*=mix(1.18,.38,oxide)*(.91+.16*turning);
+          sheen+=source*fire*(.15+.58*key)*smoothstep(150.,174.,y)*band(y-170.,9.,10.);
+          // Broad warm return from the nearby varnish.
+          sheen+=vec3(.052,.033,.017)*source*(.3+.7*sat(-N.y));
+          float ridge=band(y-95.,1.3,3.)+band(y-8.,2.,5.)+band(y-157.,2.,6.);
+          sheen+=fire*ridge*(.025+.21*sat(R.z+.34))*(1.-.8*oxide);
         }
         if(coin){
           float a=float(kind-7)*.94-.63;
@@ -319,8 +339,13 @@ const Counter=(()=>{
       vec3 bg=.4*texture(background,at).rgb+.30*(texture(background,at+vec2(.003,.004)).rgb+
         texture(background,at-vec2(.003,.004)).rgb);
       vec3 d=refract(-V,N,1./1.36);
-      vec3 through=texture(background,uv-bend*.041+vec2(0.,.014)).rgb;
+      vec3 through=texture(background,uv-bend*.028+vec2(0.,.014)).rgb;
       vec3 col=whiskey(q,d,through,az);
+      if(kind==11){
+        // The open surface already reflects the lamp in whiskey().
+        // A second glass-wall highlight would wash out the whole pour.
+        frag=vec4(col,1.);return;
+      }
       if(kind==10){
         float wet=1.-smoothstep(47.5,48.6,y+(d.y*2.));
         col=mix(bg*.74,col,max(wet,1.-smoothstep(47.,48.,y+d.y*60.)));
@@ -328,22 +353,25 @@ const Counter=(()=>{
         float meniscus=band(y-48.,.24,1.13);
         col+=fire*(.012+.41*pow(focus,24.))*meniscus;
         float base=band(y-9.-1.6*sin(az*4.),.35,1.14);
-        col=mix(col,bg*vec3(.69,.59,.44)+env*.061+base*fire*.092,foot);
+        col=mix(col,bg*vec3(.54,.52,.47)+env*.058+base*fire*.023,foot);
         // Second reflection off the back of the glass, strongest near
         // the meniscus and the heavy base where it spreads into a streak.
         vec3 back=reflect(-V,normalize(vec3(N.x,-N.y,N.z)));
         float glint=pow(sat(dot(normalize(back.xz),normalize(-L.xz))),114.);
-        col+=fire*source*glint*(.08+.32*foot+.29*meniscus)*(.7+.28*sin(.34*y));
+        col+=fire*source*glint*(.014+.12*foot+.14*meniscus)*(.7+.28*sin(.34*y));
+        // A narrow off-axis return at grazing incidence in the thick side wall.
+        float glancing=band(cv-.34,.011,.143)*sat(1.-N.z)*smoothstep(.06,.33,1.-N.y);
+        col+=fire*source*glancing*wet*.14*(.14+grain.r);
         vec2 cell=vec2(az*15.,y*.37);
         float radius=hash(floor(cell));
         float bubble=length(fract(cell)-vec2(.4+.18*sin(1324.*radius),.46+.17*cos(3491.*radius)));
-        if(radius>.966&&wet>.5&&y>15.){
-          col+=band(bubble-.103,.014,.065)*fire*.21;
+        if(radius>.973&&wet>.5&&y>15.){
+          col+=band(bubble-.103,.014,.065)*fire*.08;
         }
         vec2 thumb=(st-vec2(17.,72.))*vec2(.064,.052);
-        float u=length(thumb)+.085*sin(thumb.y*4.);
+        float u=length(thumb)+.125*sin(thumb.y*4.)+.028*(grain.r-.4);
         float printMask=band(u,.56,.45)*smoothstep(.33,.58,grain.r);
-        col+=vec3(.017,.013,.009)*printMask*sat(sin(u*144.));
+        col+=vec3(.005,.004,.003)*printMask*sat(sin(u*144.));
       }
       frag=vec4(col*(1.-f)+env*f*.82+hot*.39+rim*env*.29,1.);
     }`;
