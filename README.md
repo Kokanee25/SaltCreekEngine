@@ -2,6 +2,8 @@
 
 [**Run tests from your phone**](https://github.com/Kokanee25/SaltCreekEngine/issues/new?template=test.md&title=Run%20engine%20tests) · [Results](https://github.com/Kokanee25/SaltCreekEngine/issues?q=is%3Aissue%20%22Run%20engine%20tests%22%20in%3Atitle) · [Latest desktop build](https://github.com/Kokanee25/SaltCreekEngine/releases/latest)
 
+[System inventory and status checks](docs/SYSTEMS.md) · [Next experiment](docs/SYSTEMS.md#next-experiment)
+
 ## Phone workflow
 
 1. As the repository owner, tap **Run tests from your phone**. Submit the issue with its title unchanged. In GitHub Mobile you can also create an issue titled **Run engine tests**.
