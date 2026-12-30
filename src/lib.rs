@@ -30,7 +30,9 @@ impl Building {
                 flags: 0,
             });
         }
-        Self { rows: rows.into_boxed_slice() }
+        Self {
+            rows: rows.into_boxed_slice(),
+        }
     }
 
     pub fn damage(&mut self, id: usize, points: u16) -> Option<u16> {
