@@ -1,7 +1,7 @@
 name: Play the Occidental
 on:
   push:
-    branches: [experiment/occidental-live, experiment/occidental-light-and-grain, experiment/occidental-live-gi]
+    branches: [experiment/occidental-live, experiment/occidental-light-and-grain, experiment/occidental-live-gi, experiment/occidental-shadow-updates]
   workflow_dispatch:
 
 permissions:

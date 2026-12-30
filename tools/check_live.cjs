@@ -60,9 +60,24 @@ async function run(){
     console.log('Six-second approach',await frames);
     await page.keyboard.up('w');
     await page.waitForFunction(()=>document.querySelector('#reticle').classList.contains('ready'),null,{timeout:2500});
+    // Include the first displayed frame reporting damage and the light-field refresh.
+    const impact=page.evaluate(async()=>{
+      let last=await new Promise(requestAnimationFrame);
+      const intervals=[];
+      for(let i=0;i<120&&intervals.length<12;i++){
+        const t=await new Promise(requestAnimationFrame);
+        if(document.querySelector('#stats').textContent.includes('1 DOWN'))intervals.push(t-last);
+        last=t;
+      }
+      return intervals;
+    });
+    await page.waitForTimeout(180);
     await page.keyboard.press('Space');
     await page.waitForFunction(()=>document.querySelector('#stats').textContent.includes('1 DOWN'));
     assert.equal(await page.locator('#count').innerText(),'5 / 6');
+    const intervals=await impact;
+    assert.equal(intervals.length,12);
+    console.log('Slowest of 12 frames around impact (ms)',Math.max(...intervals).toFixed(1));
     await page.keyboard.press('KeyL');
     await page.keyboard.press('Digit1');
     await page.locator('#walk').click();
