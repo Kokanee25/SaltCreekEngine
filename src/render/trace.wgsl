@@ -42,7 +42,33 @@ fn interval(lo:vec3f,hi:vec3f,o:vec3f,iv:vec3f)->vec2f{
  let t0=(lo-o)*iv;let t1=(hi-o)*iv;
  return vec2f(mx(min(t0,t1)),mn(max(t0,t1)));
 }
+struct Vertex { p:vec3f, oct:u32 }
+struct Triangle { a:Vertex,b:Vertex,c:Vertex }
+@group(0) @binding(8) var<storage,read> mesh:array<Triangle>;
+fn unpack_normal(encoded:u32)->vec3f{
+ let v=unpack2x16snorm(encoded);
+ let z=1.-abs(v.x)-abs(v.y);
+ let xy=select(v,(1.-abs(v.yx))*select(vec2f(-1.),vec2f(1.),v>=vec2f(0.)),z<0.);
+ return normalize(vec3f(xy,z));
+}
+fn mesh_normal(t:Triangle,point:vec3f)->vec3f{
+ let e=t.b.p-t.a.p;let f=t.c.p-t.a.p;let g=point-t.a.p;
+ let area=cross(e,f);let weight=area/dot(area,area);
+ let b=dot(cross(g,f),weight);let c=dot(cross(e,g),weight);
+ return normalize(unpack_normal(t.a.oct)*(1.-b-c)+unpack_normal(t.b.oct)*b+unpack_normal(t.c.oct)*c);
+}
+// Two-sided Moller-Trumbore. Cloth and thin glass are open surfaces.
+fn mesh_time(t:Triangle,o:vec3f,d:vec3f)->f32{
+ let e=t.b.p-t.a.p;let f=t.c.p-t.a.p;let g=o-t.a.p;
+ let h=cross(d,f);let det=dot(e,h);
+ if abs(det)<1.e-10{return far;}
+ let u=dot(g,h)/det;let q=cross(g,e);
+ let v=dot(d,q)/det;let dist=dot(f,q)/det;
+ if min(u,v)< -.00001 || u+v>1.00001 || dist<.00015{return far;}
+ return dist;
+}
 fn hit_time(s:Item,o:vec3f,d:vec3f)->f32{
+ if s.center.w==3.{return mesh_time(mesh[u32(s.halfsize.w)],o,d);}
  let p=rotate(s.inverse,o-s.center.xyz);
  let v=rotate(s.inverse,d);
  let h=s.halfsize.xyz;
@@ -100,6 +126,7 @@ fn intersect(o:vec3f,d:vec3f,limit:f32,shadow:bool,glass:bool)->Hit{
  return best;
 }
 fn normal(s:Item,p:vec3f)->vec3f{
+ if s.center.w==3.{return mesh_normal(mesh[u32(s.halfsize.w)],p+s.center.xyz);}
  let u=p/s.halfsize.xyz;
  let a=abs(u);
  var n=vec3f(0.);
@@ -153,16 +180,24 @@ fn surface(s:Item,p:vec3f,n:vec3f,foot:f32)->Surface{
  let key=hash(vec3f(s.halfsize.w,3.,1.));
  let offset=vec2f(key,fract(19.*key));
  if kind==1. || kind==7. || kind==9. || kind==10.{
-  let wood=tile(uv*vec2f(.54,1.53)+offset,0,foot);
+  // Keep floorboards within one plank of the rough timber scan. Varnished
+  // grain runs vertically in its source and must follow the long local axis.
+  let floorboard=kind==10.;
+  let plank=vec2f(uv.x*.59+key,uv.y*.093/max(.03,2.*dot(h,v))+.11+floor(key*8.)*.106);
+  let st=select(uv.yx*vec2f(1.21,.79)+offset,plank,floorboard);
+  let wood=tile(st,select(3,0,floorboard),foot);
+  let detail=tile(st,select(6,4,floorboard),foot).xyz*2.-1.;
+  let relative=wood.rgb/select(vec3f(.054,.013,.004),vec3f(.139,.057,.026),floorboard);
   let age=tile(uv*1.35+offset,1,foot*1.35);
   let edge=h-abs(p);
   let bevel=max(min(edge.x,edge.y),min(max(edge.x,edge.y),edge.z));
   let exposed=select(0.,1.-smoothstep(.0,.016,bevel),s.center.w==0.);
   let wear=smoothstep(.51,.84,1.-age.r+exposed*.24);
-  let grain=clamp(wood.r*1.76,.21,1.55);
-  c*=grain*(.76+.41*key);
-  bump=(wood.gb-.5)*.44;
-  rough=wood.a*.65;
+  let grain=clamp(relative.r,.24,2.1);
+  let modulation=mix(vec3f(grain),clamp(relative,vec3f(.29),vec3f(1.96)),.19);
+  c*=mix(vec3f(1.),modulation,select(.68,.46,floorboard))*(.79+.33*key);
+  bump=select(detail.yx*3.2,detail.xy*1.58,floorboard);
+  rough=clamp(wood.a+.154,.19,.68);
   if kind==9.{
    // A worn coat of paint exposes grey timber along edges and flakes.
    let flakes=tile(uv*vec2f(2.,6.)+offset,1,foot*3.);
@@ -173,12 +208,12 @@ fn surface(s:Item,p:vec3f,n:vec3f,foot:f32)->Surface{
   }else if kind==7.{
    c*=.86+age.r*.26;
    bump*=.24;
-   rough=.056+.25*wood.a*age.a+.12*wear;
+   rough=.047+.41*wood.a+.11*wear;
   }else if kind==10.{
    let nails=length(vec2f(abs(uv.x)-dot(h,u)+.035,abs(uv.y)-dot(h,v)+.025));
    c=mix(c,vec3f(.043,.031,.025),1.-smoothstep(.003,.008,nails));
    c*=.68+.45*age.r;
-   rough=.12+.41*age.a;
+   rough=.044+.81*wood.a+.079*age.a;
   }
   c=mix(c,vec3f(.43,.242,.117)*grain,wear*exposed*.73);
   if s.center.w==0.{c*=.46+.54*smoothstep(.0,.003,bevel);}
@@ -228,53 +263,55 @@ fn surface(s:Item,p:vec3f,n:vec3f,foot:f32)->Surface{
    if (bits&(256u>>u32(g.x)))!=0u{c=vec3f(.58,.389,.176);}
   }
   if a.x+a.y<.289&&a.y>.191{c=vec3f(.55,.352,.117);}
+  let rule=abs(a.y-.262-.048*cos(t.x*8.));
+  if (rule<.009||abs(rule-.029)<.005)&&a.x<.29{c=vec3f(.44,.21,.059);}
+  if abs(a.y-.4)<.011&&cos(117.*t.x)>.0{c=ink;}
+  if abs(a.x-.3)+abs(a.y-.31)<.043{c=ink;}
+  if abs(a.x-.3)+abs(a.y-.31)<.022{c=vec3f(.53,.268,.094);}
  }else if kind==15.{
   let tarnish=tile(uv*.88,1,foot).r;
   c=vec3f(.81,.71,.52)*(.24+.76*smoothstep(.14,.55,tarnish));
   rough=.062;
  }else if kind==2.{
-  let oxide=tile(uv*5.3+offset,1,foot*5.3);
+  let metal_uv=select(uv+offset,(p+s.center.xyz).xy+(p.z+s.center.z)*vec2f(.51,.73),s.center.w==3.);
+  let oxide=tile(metal_uv*5.3,1,foot*5.3);
   let brass=c.x>.32;
   let pit=1.-smoothstep(.161,.369,oxide.r);
   c=mix(c*(.39+.87*oxide.r),select(vec3f(.091,.038,.012),vec3f(.059,.096,.062),brass),pit*.48);
   rough=select(.31,.071,brass)+oxide.a*.235+pit*.12;
   bump=(oxide.gb-.5)*select(.28,.092,brass);
  }else if kind==6.{
-  let earth=tile(p.xz*.52,2,foot*.52);
-  bump=(earth.gb-.5)*.91;
-  rough=.65;
-  let soil=noise(p.xz*.65)*.46+noise(p.xz*3.)*.22+noise(p.xz*14.)*.17+noise(p.xz*59.)*.15;
-  c=mix(vec3f(.128,.063,.032),vec3f(.59,.403,.253),smoothstep(.19,.78,soil));
+  let st=p.xz*.25;
+  let detail_foot=foot*.34;
+  let earth=tile(st,2,detail_foot*.25);
+  let slope=tile(st,5,detail_foot*.25).xy*2.-1.;
+  bump=slope*.93;
+  rough=earth.a;
+  let mottling=noise(p.xz*.54)*.32+noise(p.xz*.124)*.44;
+  c=earth.rgb*vec3f(.91,1.07,1.23)*(.68+mottling);
   let road=p.z+6.8+sin(p.x*.27)*.28+noise(p.xz*5.)*.047;
   let rut=min(abs(abs(road)-.763),abs(abs(road-.53)-.78));
   c*=.45+.55*smoothstep(.0,.196,rut);
-  c*=.26+1.24*earth.r+.19*noise(p.xz*24.);
+  c*=.85+.21*noise(p.xz*24.);
   c*=.77+.23*smoothstep(.0,1.1,abs(road));
   let range=smoothstep(13.,57.,length(p.xz-vec2f(6.,0.)));
   let pasture=vec3f(.245,.172,.087)*(.31+noise(p.xz*.138)+noise(p.xz*.88)*.52);
-  c=mix(c,pasture,range*.94);
+  c=mix(c,pasture,range*.72);
  }else if s.paint.w==0.{c*=.83+.29*noise(vec2f(p.x+p.z,p.y+p.z)*159.);}
  let tangent=u*bump.x+v*bump.y;
  let norm=normalize(ln+tangent-ln*dot(tangent,ln));
  return Surface(c,rotate(s.inverse*vec4f(-1,-1,-1,1),norm),rough);
 }
+@group(0) @binding(9) var environment:texture_2d<f32>;
 fn sky(d:vec3f,night:bool)->vec3f{
  if night{return vec3f(.026,.041,.079);}
- let uv=d.xz/max(d.y,.015);
- let cloud=smoothstep(.36,.76,noise(uv*.74)*.56+noise(uv*2.5)*.28+noise(uv*8.)*.16);
- let haze=exp(-d.y*7.);
- var result=mix(vec3f(.121,.316,.626),vec3f(1.88,1.56,1.25),haze);
- result=mix(result,vec3f(1.8,1.64,1.51),cloud*.57);
- for(var i=0;i<3;i++){
-  let p=normalize(d.xz+vec2f(1.e-7))+f32(i)*6.;
-  let slope=.105-.043*f32(i)+.081*(noise(p*7.)-.5)+.039*(noise(p*21.)-.5)+.011*(noise(p*88.)-.5)+.004*noise(p*413.);
-  let uvRock=vec2f(atan2(d.z,d.x),d.y)*vec2f(1.28,.83)+f32(i);
-  let ridge=abs(noise(uvRock*35.)-.5)+.31*noise(uvRock*171.)+.13*noise(uvRock*461.);
-  let tint=mix(vec3f(.48,.52,.595),vec3f(.208,.178,.136),f32(i)*.5);
-  let land=mix(tint*(.82+.42*ridge),vec3f(.74,.626,.48),.35*clamp(7.*(slope-d.y),0.,1.));
-  result=mix(result,land,1.-smoothstep(slope-.002,slope+.003,d.y));
- }
- return result;
+ let sun=solar();
+ // Align the panorama's bright disk in azimuth with the camera's sun.
+ let azimuth=atan2(d.z*sun.x-d.x*sun.z,d.x*sun.x+d.z*sun.z);
+ let uv=vec2f(.60034+azimuth/tau,clamp(.509-asin(clamp(d.y,-1.,1.))*2./tau,.001,.999));
+ let color=textureSampleLevel(environment,repeat_filter,uv,0.).rgb;
+ let tint=select(vec3f(1.18,1.12,1.07),vec3f(1.54,1.12,.85),cam.up.w==1.);
+ return min(color,vec3f(6.))*tint;
 }
 fn glint(n:vec3f,v:vec3f,l:vec3f,rough:f32)->f32{
  let h=normalize(v+l);
@@ -312,13 +349,16 @@ fn gather(o:vec3f,d:vec3f)->vec4f{
  let h=trace(o,d,34.,false);
  let night=cam.up.w==2.;
  if h.id==none {
-  return vec4f(select(vec3f(.56,.76,1.06),vec3f(.029,.055,.122),night),1.);
+  if night{return vec4f(.029,.055,.122,1.);}
+  // The solar disc is handled by the direct visibility pass. Limit its
+  // contribution in the diffuse environment estimate to avoid double counting.
+  return vec4f(min(sky(d,false),vec3f(1.75)),1.);
  }
  let s=solids[h.id];
  let p=o+h.t*d;
  let n=normal(s,rotate(s.inverse,p-s.center.xyz));
  // Backfaces imply an origin inside a solid, including ceiling or post.
- if dot(n,d)>0. || h.t<.035{return vec4f(0.);}
+ if (dot(n,d)>0. && s.center.w!=3.) || h.t<.035{return vec4f(0.);}
  if s.paint.w==3.{return vec4f(s.paint.xyz*select(.34,1.9,night),1.);}
  let bias=p+n*.002;
  let sun=solar();
@@ -339,7 +379,12 @@ fn gather(o:vec3f,d:vec3f)->vec4f{
    }
   }
  }
- let reflected=flux*s.paint.rgb*select(.8,.16,s.paint.w==2.);
+ if !night && s.paint.w==6.{
+  let distant=smoothstep(17.,34.,h.t);
+  flux=mix(flux*s.paint.rgb,sky(d,false),distant);
+  return vec4f(min(flux,vec3f(1.64)),1.);
+ }
+ let reflected=flux*s.paint.rgb*select(.8,.16,s.paint.w==2.||s.paint.w==15.);
  return vec4f(min(reflected,vec3f(1.85)),1.);
 }
 @compute @workgroup_size(64)
@@ -396,7 +441,16 @@ fn irradiance(p:vec3f,n:vec3f)->vec3f{
 fn fresnel(f0:vec3f,v:vec3f,h:vec3f)->vec3f{
  return f0+(1.-f0)*pow(1.-clamp(dot(v,h),0.,1.),5.);
 }
-fn shade(o:vec3f,d:vec3f,phase:f32,angle:f32)->vec3f{
+// A local parallel slab at each glass wall. Snell refraction moves the
+// outgoing ray sideways. The second interface restores the incident angle.
+fn glass_shift(d:vec3f,n:vec3f,thickness:f32)->vec3f{
+ let facing=select(n,-n,dot(n,d)>0.);
+ let inside=refract(d,facing,1./1.51);
+ let delta=inside*(thickness/max(.25,-dot(inside,facing)));
+ return delta-d*dot(delta,d);
+}
+fn shade(eye:vec3f,d:vec3f,phase:f32,angle:f32)->vec3f{
+ var o=eye;
  let night=cam.up.w==2.;
  let street=cam.up.w==3.;
  var ray=intersect(o,d,far,false,true);
@@ -405,12 +459,13 @@ fn shade(o:vec3f,d:vec3f,phase:f32,angle:f32)->vec3f{
  if ray.id!=none && solids[ray.id].paint.w==8.{
   let shell=solids[ray.id];
   let local=rotate(shell.inverse,o+d*ray.t-shell.center.xyz);
-  let sn=normal(shell,local);
+  let raw=normal(shell,local);
+  let sn=select(raw,-raw,dot(raw,d)>0.);
   let incidence=abs(dot(sn,d));
-  rim=.031+.85*pow(1.-min(1.,incidence),2.1);
+  rim=.041+.959*pow(1.-min(1.,incidence),4.);
   if shell.center.w==1.&&abs(sn.y)<.9{
    let cut=.5+.5*cos(atan2(sn.z,sn.x)*18.);
-   rim+=.12*cut*cut*smoothstep(.01,.05,-local.y);
+   rim+=.29*cut*cut*smoothstep(-.01,.043,-local.y);
   }
   let rd=reflect(d,sn);
   let start=o+d*ray.t+sn*.0005;
@@ -427,7 +482,19 @@ fn shade(o:vec3f,d:vec3f,phase:f32,angle:f32)->vec3f{
    let ratio=max(0.,dot(rd,normalize(q)));
    glass_light+=lamp_color()*(3.*pow(ratio,387.)+.13*pow(ratio,32.))*lights[i].w/(1.+dot(q,q));
   }
-  // Thin shell approximation. Skip overlapping chimney parts on transmission.
+  let thick=select(.00155,.0028,shell.center.w==1.);
+  let front=ray.t;
+  o+=glass_shift(d,sn,thick);
+  let entry=o+d*(front+thick*1.25);
+  let back=intersect(entry,d,.18,false,true);
+  if back.id!=none && solids[back.id].paint.w==8.{
+   let wall=solids[back.id];
+   let bn=normal(wall,rotate(wall.inverse,entry+back.t*d-wall.center.xyz));
+   if dot(bn,d)>0.{
+    o+=glass_shift(d,bn,thick);
+    rim=1.-(1.-rim)*(1.-fresnel(vec3f(.041),d,bn).x);
+   }
+  }
   ray=trace(o,d,far,false);
  }
  if ray.id==none{return sky(d,night);}
@@ -461,7 +528,10 @@ fn shade(o:vec3f,d:vec3f,phase:f32,angle:f32)->vec3f{
   fill*=select(.405,.54,night);
   if cam.tile.z>0. && p.z<13.5{fill+=irradiance(p,n)*select(1.05,1.45,night);}
  }
- if !indoor && !night{fill=vec3f(.192,.264,.391)*(.78+.28*n.y);}
+ if !indoor && !night{
+  let dome=sky(normalize(n+vec3f(0.,1.18,0.)),false);
+  fill=(vec3f(.134,.175,.24)+.44*min(dome,vec3f(.65)))*(.78+.28*n.y);
+ }
  var contact=0.;
  for(var k=0;k<2;k++){
   let hemi=normalize(n+random_unit());
@@ -475,6 +545,11 @@ fn shade(o:vec3f,d:vec3f,phase:f32,angle:f32)->vec3f{
  if bottle{
   diffuse=c*select(.18,.31,kind==17.)*(.32+absorption*2.9);
   if kind==17. && n.y>.99{diffuse=c*.048;}
+ }
+ if kind==19.{
+  let weave=tile((p.xy+p.z)*3.7,1,footprint*3.7);
+  diffuse*=.81+.37*weave.r;
+  diffuse+=vec3f(.14,.031,.023)*pow(1.-facing,3.);
  }
  var col=diffuse*fill*ao;
  if !night{
@@ -537,24 +612,26 @@ fn shade(o:vec3f,d:vec3f,phase:f32,angle:f32)->vec3f{
    let glimmer=pow(max(0.,dot(refl,axis)),244.);
    col+=lamp_color()*(glimmer+.037*pow(path,15.))*strength;
    if kind==17.{
-    // Beer-Lambert absorption along the estimated chord to the far wall.
-    let depth=2.*s.halfsize.x*facing;
-    let trans=exp(-vec3f(19.,55.,112.)*depth);
-    col+=trans*lamp_color()*(.58+.42*dot(d,axis))*strength;
-    if n.y>.99{col+=vec3f(.057,.018,.005);}
+    // Follow the refracted path through the finite cylinder of liquid.
+    let inside=refract(d,n,1./1.36);
+    let depth=clamp(hit_time(s,p+inside*.0003,inside),.0005,.079);
+    let trans=exp(-vec3f(16.,61.,156.)*depth);
+    let exit_pos=p+inside*(depth+.0006);
+    let backlight=gather(exit_pos,inside).rgb;
+    col+=trans*(backlight*.78+lamp_color()*(.14+.12*dot(d,axis))*strength);
    }
   }
   col+=reflected*fresnel(spec,v,n)*select(.84,.35,rough>.3);
  }
  if kind==3.{
-  let u=local/s.halfsize.xyz;
-  col=mix(vec3f(1.,.216,.035),vec3f(1.,.69,.29),smoothstep(-.98,.74,u.y))*select(2.,6.,night);
+  let core=smoothstep(.05,.92,dot(v,n));
+  col=mix(vec3f(1.,.204,.018),vec3f(1.,.75,.39),core)*select(2.,5.3,night);
  }
- col=mix(col,vec3f(.177,.164,.136)+glass_light,rim)+glass_light*.049;
+ col=mix(col,vec3f(.114,.118,.127)+glass_light,min(rim,1.));
  if kind==4.{
   let reflected=sky(reflect(d,n),night);
   let dirt=tile(local.xy+local.zy,1,footprint).r;
-  let behind=gather(p+d*.012,d).rgb;
+  let behind=gather(p+d*.012+glass_shift(d,n,.009),d).rgb;
   col=col*.15+reflected*vec3f(.179,.227,.25)*(.83+.27*dirt);
   col+=behind*vec3f(.56,.49,.38)+vec3f(.012,.016,.021)*dirt;
  }
@@ -578,8 +655,11 @@ fn shade(o:vec3f,d:vec3f,phase:f32,angle:f32)->vec3f{
    }
   }
  }else{
-  let haze=1.-exp(-max(ray.t-24.,0.)*.012);
+  let haze=1.-exp(-max(ray.t-24.,0.)*.006);
   col=mix(col,vec3f(.44,.416,.39),haze);
+ }
+ if kind==6. && !night {
+  col=mix(col,sky(d,false),smoothstep(28.,76.,ray.t));
  }
  return col;
 }
