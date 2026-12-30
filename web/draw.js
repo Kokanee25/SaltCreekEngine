@@ -202,6 +202,7 @@ function renderer(canvas, scene, textures) {
   const packed=new Int16Array(mesh.buffer,mesh.byteOffset,mesh.length*2);
   for(const o of objects){
     const clear=o.mat===4||o.mat===8;
+    if(o.feature&&(o.type===3||clear))continue;
     if(o.type!==3){o.rad=Math.hypot(...o.h);(clear?glass:solids).push(o);continue;}
     for(let k=0;k<3;k++){
       const i=o.record[7]*12+k*4;
@@ -227,7 +228,7 @@ function renderer(canvas, scene, textures) {
     const frustumX=Math.sqrt(1+hw*hw),frustumY=Math.sqrt(1+hh*hh);
     const tan=lamp?1.415:Math.sqrt(aspect*aspect+1)/scale;
     for(const o of solids){
-      if(o.removed)continue;
+      if(o.removed||(o.feature&&!depthOnly&&(!lamp||o.mat===5||o.mat===17)))continue;
       if(depthOnly&&region){
         const [x,y,z]=o.c,h=o.size;
         if(Math.abs(x-y*region.sx-region.x)>region.rx+h[0]+Math.abs(region.sx)*h[1]||
@@ -369,6 +370,8 @@ function renderer(canvas, scene, textures) {
   }
   function LiveDot(a,b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
   const {rotate}=Live;
+  const setting=Counter.renderer(gl,program,loc);
+  let mirrorState;
   return game=>{
     const night=game.night?1:0;
     eye=game.shot?.eye||game.eye;dir=game.shot?.dir||game.direction;
@@ -405,7 +408,9 @@ function renderer(canvas, scene, textures) {
         gl.uniform1f(loc(reflectedPass,'night'),night);
         gl.uniformMatrix3fv(loc(reflectedPass,'camera'),false,camera);
         gl.uniform2f(loc(reflectedPass,'lens'),scale/aspect,scale);
-        drawWorld(game,mode,origin,f);return;
+        drawWorld(game,mode,origin,f);
+        setting(origin,camera,scale/aspect,scale,night,game.directOnly,true,width,height);
+        return;
       }
       gl.useProgram(main);
       gl.uniform3fv(U.eye,origin);gl.uniform1i(U.mode,mode);
@@ -417,10 +422,18 @@ function renderer(canvas, scene, textures) {
       gl.uniformMatrix3fv(loc(shadow,'camera'),false,camera);
       gl.uniform2f(loc(shadow,'lens'),scale/aspect,scale);
       drawWorld(game,mode,origin,f);
+      setting(origin,camera,scale/aspect,scale,night,game.directOnly,false,width,height);
+      mirror.bind(12);gl.useProgram(main);
     }
     const visible=eye[0]<13.2&&eye[0]>.21&&eye[2]>-.2&&eye[2]<15&&dir[0]<.55;
-    pass(3,mirror,0,.204,visible);mirror.bind(12);
+    // The rear mirror is static between review camera changes. Refresh
+    // immediately on motion, relighting, resize or damage. Keep rendering
+    // the nearby bar reflection every frame for the moving flame.
+    const state=game.shot?[...eye,...dir,scale,night,w,h,game.revision,game.directOnly].join():null;
+    if(!state||mirrorState!==state)pass(3,mirror,0,.204,visible);
+    mirrorState=state;
     pass(4,bar,1,2.045,visible&&eye[1]>2.045);bar.bind(13);
+    mirror.bind(12);
     pass(0,pipeline.source,0,0,true);
     if(!game.shot){
       gl.depthRange(0,.01);

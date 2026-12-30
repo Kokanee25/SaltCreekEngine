@@ -39,6 +39,15 @@ async function run(){
     console.log('Lamplit view with bounce, without, restored',lit,direct,restored);
     await page.keyboard.press('Digit3');
     assert.match(await page.locator('#walk').innerText(),/counter/i);
+    for(const [key,name] of [[6,/bar/i],[7,/whiskey/i],[8,/detail/i]]){
+      await page.keyboard.press('Digit'+key);
+      assert.match(await page.locator('#walk').innerText(),name);
+      const before=await brightness();
+      await page.mouse.move(640,360);await page.mouse.down();
+      await page.mouse.move(760,409);await page.mouse.up();
+      const after=await brightness();
+      assert.ok(before>0&&Math.abs(before-after)>before*.005,'Orbit should change the rendered image');
+    }
     await page.locator('#walk').click();
     await page.waitForTimeout(2900);
     const frames=page.evaluate(async()=>{

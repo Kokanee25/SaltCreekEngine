@@ -13,7 +13,7 @@ WEB = ROOT / "web"
 def pack(out):
     assets = ROOT / "assets/surfaces"
     html = (WEB / "play.html").read_text(encoding="utf8")
-    for name in ("sim.js", "bounce.js", "light.js", "finish.js", "draw.js", "input.js"):
+    for name in ("counter.js", "sim.js", "bounce.js", "light.js", "finish.js", "draw.js", "input.js"):
         html = html.replace("/*" + name + "*/", (WEB / name).read_text(encoding="utf8"))
     maps = [assets / (surface + "_" + channel + "_1k.jpg")
             for surface in ("wood_table_001", "dry_ground_rocks", "wood_table")

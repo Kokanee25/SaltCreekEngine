@@ -14,6 +14,7 @@ const Live = (() => {
   const cell=(x,z)=>Math.floor(x/2)+512*Math.floor(z/2);
   const step=1/60, radius=.205;
   function unpack(buf){
+    const counter=typeof module!=='undefined'?require('./counter.js'):Counter;
     const header=new Uint32Array(buf,0,5);
     const [magic,count,faces,lights,boards]=header;
     if(magic!==0x314c4353 || buf.byteLength!==20+count*64+faces*48+lights*16) throw Error('Invalid Occidental scene');
@@ -24,12 +25,15 @@ const Live = (() => {
     for(let id=0;id<count;id++){
       let start=id*16;
       let record=data.subarray(start,start+16);
+      // Stage nearby props without rewriting the original scene buffer.
+      if(record[0]>=2&&record[0]<=2.9&&record[1]>2.045&&record[1]<2.48&&record[3]!==3)record=record.slice();
+      const feature=counter.stage(record);
       let at=(i,n=3)=>Array.from(record.subarray(i,i+n));
       const c=at(0), h=at(4), q=at(8,4), type=record[3], mat=record[15];
       let r=conj(q);
       const basis=[[1,0,0],[0,1,0],[0,0,1]].map(a=>rotate(r,a));
       const size=c.map((_,i)=>basis.reduce((s,b,j)=>s+Math.abs(b[i])*h[j],0));
-      const obj={id,c,h,q,type,mat,record,size,board:mat===23||mat===24,removed:false,seen:0};
+      const obj={id,c,h,q,type,mat,record,size,feature,board:mat===23||mat===24,removed:false,seen:0};
       objects.push(obj);
       if(mat===18||mat===20||mat===3||mat===8) continue;
       if(type===3){

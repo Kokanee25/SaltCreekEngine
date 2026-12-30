@@ -8,7 +8,7 @@ Hold forward from the road for about six seconds. Walk up the steps and through 
 
 ## Compare the light
 
-Use **L** or the sun/moon button to change lighting. Press **G** or select **Bounce** in a review view to compare with and without the new indirect light. Try **1** in daylight and look beneath the gallery. Try **2** at night and inspect the woodwork below the bar lamps. Direct lights, the minimum ambient term, atmospheric scatter and reflections remain active either way. **V** or **Views** steps through five live cameras. Select **Return to game** or press Escape to resume. Reviews pause the simulation without discarding damage or moving your character. The display returns to the previous gameplay lighting on exit.
+Use **L** or the sun/moon button to change lighting. Press **G** or select **Bounce** in a review view to compare with and without the new indirect light. Try **1** in daylight and look beneath the gallery. Try **2** at night and inspect the woodwork below the bar lamps. Direct lights, the minimum ambient term, atmospheric scatter and reflections remain active either way. **V** or **Views** steps through eight live cameras. Select **Return to game** or press Escape to resume. Reviews pause the simulation without discarding damage or moving your character. The display returns to the previous gameplay lighting on exit.
 
 | Key | Camera and optional URL fragment | What to inspect |
 | --- | --- | --- |
@@ -17,8 +17,13 @@ Use **L** or the sun/moon button to change lighting. Press **G** or select **Bou
 | 3 | Counter `#counter` | Brass, chimney glass, bottle labels and varnish |
 | 4 | Street `#street` | Painted boards and dusty window reflections |
 | 5 | Gallery `#gallery` | Light across both storeys |
+| 6 | Bar `#bar` | The one-square-metre counter study under the first lamp |
+| 7 | Whiskey `#whiskey` | Refraction, the fill line and the thick foot of the glass |
+| 8 | Detail `#detail` | Coin relief, contact shadows and worn varnish |
 
-The views use the [Vulkan reference](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-14-1) camera positions and vertical fields of view. Use a 16×9 window to match framing. Review cameras render at the full configured pixel budget. Gameplay adapts to frame time, so compare both frame rate and actual drawing-buffer size.
+In views **6–8**, drag to orbit the subject. Use the mouse wheel to zoom or press the same number to reset. The flame continues to move during review. The same objects appear when you walk to the bar.
+
+Views **1–5** use the [Vulkan reference](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-14-1) camera positions and vertical fields of view. Use a 16×9 window to match framing. Review cameras render at the full configured pixel budget. Gameplay adapts to frame time, so compare both frame rate and actual drawing-buffer size.
 
 ## Build
 
@@ -48,6 +53,10 @@ This is one approximate diffuse bounce with a short ray range, coarse geometry a
 
 Paint chips follow timber edges, runoff follows gravity, and wear along the route across the porch changes the floor finish. The weathering is fixed. Moving through the scene does not leave new footprints.
 
-The counter and rear mirrors use planar reflections rendered at one third of each screen dimension with simplified shading. Glass uses blended highlights. The renderer adds contact shading, shafts of sunlight, bloom, edge filtering and a filmic colour curve. The counter camera also has depth of field. HDR uses floating-point colour where supported. The browser path approximates diffuse bounce and refraction. The FPS counter measures displayed browser frames separately from the simulation. Visual quality differs from the offline path tracer. See the [surface credits](../assets/surfaces/README.md).
+The counter and rear mirrors use planar reflections rendered at one third of each screen dimension with simplified shading. Most glass uses blended highlights. Within about four metres of the first bar setting the renderer copies the scene colour after drawing the bottle, lamp and coins. The chimney and tumbler sample it with view-dependent offsets. A ray through a cylinder estimates absorption in the whiskey. Reflections on the curved surfaces use simplified window and lamp shapes. The amber patch on the wood uses a fixed approximation. Offscreen objects and multiple internal reflections cannot be reproduced accurately. At distance and in planar reflections the glass uses cheaper shading.
+
+The detailed meshes and the label and coin artwork are generated at load time in `web/counter.js`. Staging depends on the Occidental export coordinates. Picking and shadows still use coarse shapes, so silhouettes can differ. The props are fixed in place. The extra colour buffer costs up to eight bytes per rendering pixel with HDR.
+
+The renderer adds contact shading, shafts of sunlight, bloom, edge filtering and a filmic colour curve. The counter and detail cameras also have depth of field. HDR uses floating-point colour where supported. The browser path approximates diffuse bounce and refraction. The FPS counter measures displayed browser frames separately from the simulation. Visual quality differs from the offline path tracer. See the [surface credits](../assets/surfaces/README.md).
 
 Collision and stairs are approximate. Doors, glass, posts and furniture stay fixed. Loose boards and splinters use a short gravity animation with a simplified landing height. They cannot block another shot. No structural collapse, projectile penetration, saves or NPCs yet. The Node checks use the exported scene and cover entry, occlusion, a walkable breach, reset and ammunition. Browser and device performance require separate checks.
