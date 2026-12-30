@@ -43,7 +43,9 @@ def verify(out, width, samples):
         raise ValueError("Unexpected scene, renderer or sampling settings")
     if [row["image"] for row in report["shots"]] != [f"{key}.jpg" for key in SHOTS]:
         raise ValueError("Missing or reordered camera")
-    if (report["probe_grid"] != [22, 12, 23] or report["probe_buffer_bytes"] != 6072 * 64
+    if (report["probe_grid"] != [22, 12, 23] or report["probe_buffer_bytes"] != 2 * 6072 * 64
+            or not 0 < report["grove_primitives"] < count
+            or any(row["bounce_count"] != (0 if row["image"] == "street.jpg" else 2) for row in report["shots"])
             or any(row["diffuse_bounce"] != (row["image"] != "street.jpg") for row in report["shots"])):
         raise ValueError("Unexpected probe grid or lighting mode")
     if report["material_layers"] != 7 or report["material_texture_bytes"] != 7 * 1398100:
@@ -81,14 +83,14 @@ def verify(out, width, samples):
             "This excludes process memory, frame buffers and driver allocations.")
     notes = [
         "The New Occidental · standalone Vulkan study", "",
-        "Tap any picture to open it. Each pair uses the same camera. Check the lamp silhouette, "
-        "the liquid in the glasses, the ground outside and the curtain folds near the stairs. "
+        "Tap any picture to open it. Each pair uses the same camera. Compare the trees and their "
+        "shadows on the balcony, then look under the gallery and along the shaded bar. "
         "The numbers below describe the new images.",
         "", "Surface maps from [Poly Haven](https://polyhaven.com/license) · "
         "[sources and credits](https://github.com/Kokanee25/SaltCreekEngine/tree/main/assets/surfaces)",
         "", f"{width} × {size[1]} · {samples} samples per pixel ({min(32,2*samples)} at the counter) · {report['adapter']}", "", info, "",
         "The renderer reads Western's published floor plan and builds its own surfaces and furniture. "
-        "The interiors use a single bounce from 6,072 lighting probes. Thin walls can leak light. "
+        "The interiors use two diffuse bounces at 6,072 lighting probes. Thin walls can leak light. "
         "There are no actors or surrounding town in this static study.",
         "", "Timings include GPU work and readback on this runner. Software Vulkan timings cannot predict gameplay FPS.",
     ]
@@ -101,15 +103,30 @@ def check_bounce(binary, spec):
     from PIL import Image, ImageStat, ImageChops
     from tempfile import TemporaryDirectory
     with TemporaryDirectory() as tmp:
-        on, off = Path(tmp) / "on", Path(tmp) / "off"
-        for out, flags in [(on, []), (off, ["--direct"])]:
+        on, single, off = [Path(tmp) / key for key in ("on", "single", "off")]
+        for out, flags, expected in [(on, [], 2), (single, ["--single"], 1), (off, ["--direct"], 0)]:
             subprocess.run([str(binary), "render", str(spec), str(out), "320", "2", *flags], check=True)
+            report = json.loads((out / "native.json").read_text())
+            for row in report["shots"]:
+                if row["bounce_count"] != (0 if row["image"] == "street.jpg" else expected):
+                    raise ValueError("Wrong control mode")
         for name in SHOTS:
-            with Image.open(on / f"{name}.jpg") as a, Image.open(off / f"{name}.jpg") as b:
-                delta = sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3
-                print(f"{name} mean absolute RGB change with probes {delta:.2f}/255")
-                if (name == "street" and delta != 0) or (name != "street" and delta < 0.5):
-                    raise ValueError(f"Unexpected lighting control result for {name}")
+            def load(folder):
+                with Image.open(folder / f"{name}.jpg") as im:
+                    return im.convert("RGB")
+            direct, first, second = map(load, (off, single, on))
+            def delta(a, b):
+                return sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3
+            initial = delta(direct, first)
+            extra = delta(first, second)
+            gain = ImageStat.Stat(second.convert("L")).mean[0] - ImageStat.Stat(first.convert("L")).mean[0]
+            print(f"{name} mean absolute RGB change /255, first {initial:.3f}, "
+                  f"second {extra:.3f}, second mean luma gain {gain:.3f}")
+            if name == "street":
+                if initial or extra:
+                    raise ValueError("Street changed with interior lighting")
+            elif initial < 0.5 or extra < 0.02 or gain <= 0:
+                raise ValueError(f"Unexpected lighting control result for {name}")
 
 
 if __name__ == "__main__":

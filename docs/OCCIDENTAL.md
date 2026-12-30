@@ -7,7 +7,7 @@ Choose a release beginning with **native**. Each picture opens separately. The r
 | Image | What to check |
 | --- | --- |
 | counter.jpg | Fluted lamp, refracted glass, liquid depth and close-up grain |
-| street.jpg | Red frontage, sign, wraparound balcony and boardwalk |
+| street.jpg | Silhouettes of the cottonwoods and dappled shadows on the balcony |
 | saloon.jpg | Sightline from the windows to the bar, stove and stage |
 | last-light.jpg | Corner entrance and light across the stair and card table |
 | lamplight.jpg | Bottle silhouettes and highlights on the counter |
@@ -52,7 +52,7 @@ Append a camera name such as `lamplight` for one view. Use a fresh output folder
 
 ## Compare lighting
 
-All six views use the camera poses, lens settings and sample counts from the [previous material study](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-6-1). The counter uses a 15 mm aperture focused through the camera target, with twice the requested samples up to 32. Other views use a pinhole camera.
+All six views use the camera poses, lens settings and sample counts from the [previous single-bounce study](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-8-1). The counter uses a 15 mm aperture focused through the camera target, with twice the requested samples up to 32. Other views use a pinhole camera.
 
 ### Surface and geometry study
 
@@ -66,14 +66,26 @@ Glass uses angle-dependent Fresnel reflection and the lateral displacement of a 
 
 The seven mip chains take 9,786,700 bytes and the panorama adds 8,388,608 bytes. These numbers exclude temporary CPU decoding and upload storage, padding and driver allocations. Scene, lighting and texture counts are separate. Decoding happens before the per-camera timer.
 
+### Street vegetation
+
+Nine fixed-seed cottonwoods grow around the lot. Bending trunks split into leaders, limbs and small twigs. Each twig carries sprays of cutout foliage with varied autumn colour. The same mask applies to camera rays, reflections, probe rays and shadows. The leaf material approximates sunlight transmitted from behind. The trees and bunchgrass add 8,149 analytic shapes and 1,043,072 bytes of scene buffers including BVH nodes. The trees are static and the leaf sprays are intended for street distance.
+
 ### Lighting controls
 
-To isolate the diffuse probe pass, render a second time and append `--direct` after the optional camera. For example, run `./saltcreek-engine render saloon_b.json control 1280 8 saloon --direct`. This skips the light grid while retaining the same direct shadows, ambient fill, contact shading and material changes. The street always skips the grid. The `--verify` check also renders small paired controls and checks that each interior, including the counter, changes while the street stays identical.
+The default interior render uses two diffuse passes. Add `--single` to stop after the first or `--direct` to skip both. The ambient approximation, exposure, shadows, geometry and cameras stay fixed. For example, render the same view three times.
 
-The grid spans the main room and gallery. At each of 22 × 12 × 23 locations the shader traces 128 directions. It estimates incoming light from openings and a single diffuse bounce from sunlit surfaces by day or lamp-lit surfaces by night. Each location stores the average and three directional terms. Surfaces interpolate the eight nearest samples with a bias toward points in front of the surface. This coarse grid can leak through thin walls and misses some fine detail. The shader still uses an approximate ambient term.
+```sh
+./saltcreek-engine render saloon_b.json two 1280 8 saloon
+./saltcreek-engine render saloon_b.json one 1280 8 saloon --single
+./saltcreek-engine render saloon_b.json control 1280 8 saloon --direct
+```
 
-## What the numbers mean
+The grid spans the main room and gallery. At each of 22 × 12 × 23 locations the first pass traces 128 directions to collect light from openings, emissive surfaces and directly illuminated materials. Each probe stores the mean and three directional terms. A second dispatch traces the same directions to nearby surfaces. At each hit it samples the finished first grid with the surface normal, weights that light by diffuse reflectance and accumulates it in a separate bank together with the first result. It skips sky and emissive hits. Surfaces interpolate eight probes with a bias toward locations in front of the surface. This approximation can leak through thin walls and misses fine indirect shadows.
+
+`--verify` renders all three modes at 320 × 180. It checks for a measurable image change with each pass, a positive mean luma gain on the second pass in every interior and identical decoded street images. The street always bypasses both passes.
+
+### Scene buffers
 
 Rust builds a depth-first bounding volume hierarchy (BVH) and uploads it once per run. Each GPU primitive uses 64 bytes, each node 32 bytes and each light 16 bytes. Each triangle also uses 48 bytes in a separate vertex buffer included in the scene total. A leaf references its primitive after sorting. A miss skips the entire subtree. The shader traces geometry, sun visibility, near contact shadows, selected lamp shadows, approximate reflections and samples of light through dusty air. Window fill and indirect lighting use approximations. The result is a static lighting study with no full global illumination solver.
 
-`native.json` reports camera parameters, scene upload sizes, the adapter and timings. The 388,608 bytes allocated for the probe grid are reported separately from the scene total. Both exclude the application, scratch allocations, framebuffer, readback and driver. The per-view timer includes command submission, the probe pass where enabled, GPU execution, synchronization and readback. The edge-aware filter and JPEG encoding run afterwards. GitHub uses Mesa's software Vulkan driver on an Ubuntu CPU. Use a hardware render for GPU measurements. Neither set of stills measures interactive gameplay performance.
+`native.json` reports camera parameters, scene upload sizes, the adapter and timings. The 777,216 bytes allocated for the two probe banks are reported separately from the scene total. Both exclude the application, scratch allocations, framebuffer, readback and driver. The per-view timer includes command submission, the probe pass where enabled, GPU execution, synchronization and readback. The edge-aware filter and JPEG encoding run afterwards. GitHub uses Mesa's software Vulkan driver on an Ubuntu CPU. Use a hardware render for GPU measurements. Neither set of stills measures interactive gameplay performance.

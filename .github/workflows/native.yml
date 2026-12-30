@@ -1,7 +1,7 @@
 name: Native Occidental
 on:
   push:
-    branches: [experiment/occidental-scans, main]
+    branches: [experiment/occidental-canopy, main]
     paths:
       - "src/render/**"
       - "assets/surfaces/*.jpg"
@@ -66,10 +66,10 @@ jobs:
           cd stills
           tag="native-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
           base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag"
-          previous="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/native-6-1"
-          for scene in counter street last-light lamplight saloon gallery; do
+          previous="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/native-8-1"
+          for scene in street saloon last-light lamplight gallery counter; do
             printf '\n## %s\n\n**New**\n\n[![%s](%s/%s.jpg)](%s/%s.jpg)\n\n' "${scene^}" "$scene" "$base" "$scene" "$base" "$scene" >> notes.md
-            printf '**Previous · procedural surfaces**\n\n[![Previous %s](%s/%s.jpg)](%s/%s.jpg)\n\n' "$scene" "$previous" "$scene" "$previous" "$scene" >> notes.md
+            printf '**Previous · one bounce and valley scrub**\n\n[![Previous %s](%s/%s.jpg)](%s/%s.jpg)\n\n' "$scene" "$previous" "$scene" "$previous" "$scene" >> notes.md
           done
           echo "Source $GITHUB_SHA" >> notes.md
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
