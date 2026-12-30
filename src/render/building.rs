@@ -691,11 +691,9 @@ impl Scene {
                 self.beam(base + tip * vec3(0.34, 0., 0.34), base + tip, 0.013, straw);
             }
         }
-        self.block(
-            vec3(0., -0.14, 0.),
-            vec3(420., 0.24, 420.),
-            [0.48, 0.295, 0.155, 6.],
-        );
+        // Keep this first section in the original slot so the material
+        // seeds of furniture created after the ground remain stable.
+        self.dirt_lot(-210., 210., super::terrain::NEAR, 210.);
     }
     // Hand-lettered strokes in the two lines specified by the building's sign board.
     fn sign(&mut self, s: &Value, x: f32) {

@@ -2,22 +2,23 @@
 
 ## The New Occidental · standalone Vulkan renderer
 
-[**Compare the Occidental from six angles**](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-9-1) · [Request a fresh render](https://github.com/Kokanee25/SaltCreekEngine/issues/new?template=native.md&title=Render%20the%20Occidental) · [Run locally](docs/OCCIDENTAL.md)
+[**See the new road view and six comparisons**](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-11-1) · [Request a fresh render](https://github.com/Kokanee25/SaltCreekEngine/issues/new?template=native.md&title=Render%20the%20Occidental) · [Run locally](docs/OCCIDENTAL.md)
 
 SaltCreekEngine now reads Western's published building plan directly. Rust constructs the saloon and a Vulkan compute shader traces the scene. No Godot installation or exported game is needed. These are static renders with generated geometry and [bundled CC0 material maps](assets/surfaces/README.md). The town and people are absent.
 
-### Cottonwoods and two diffuse bounces · phone review
+### Wagon road and weathered timber · phone review
 
-All six views are paired with the previous study. Start on the street. Look at the light through the leaves on the left balcony, then check the timber under the gallery and the shadows around the bar. The street skips the interior lighting grid. The five interiors use two diffuse passes. The horizon is a temporary photographic panorama. Each link below opens one 1280 × 720 JPEG.
+Start with the new low view along the wagon tracks. The other six cameras match the previous study. Look for exposed grain along the edges of painted boards, scuffed porch steps and broken drink rings in the varnish. The horizon is a temporary photographic panorama. Each link below opens one 1280 × 720 JPEG.
 
-- [Street entrance](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-9-1/street.jpg)
-- [Counter close-up](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-9-1/counter.jpg)
-- [Saloon floor](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-9-1/saloon.jpg)
-- [Late sun by the stairs](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-9-1/last-light.jpg)
-- [Oil lamps at the bar](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-9-1/lamplight.jpg)
-- [From the gallery](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-9-1/gallery.jpg)
+- [Wagon road at wheel height](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-11-1/road.jpg)
+- [Street entrance](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-11-1/street.jpg)
+- [Counter close-up](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-11-1/counter.jpg)
+- [Saloon floor](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-11-1/saloon.jpg)
+- [Late sun by the stairs](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-11-1/last-light.jpg)
+- [Oil lamps at the bar](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-11-1/lamplight.jpg)
+- [From the gallery](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-11-1/gallery.jpg)
 
-The owner can submit **Render the Occidental** to receive a fresh gallery on the same issue. Changes to the native rendering code on main also publish new [phone reviews](https://github.com/Kokanee25/SaltCreekEngine/releases?q=native). The [measurements](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-9-1/native.json) in this review come from a software Vulkan runner.
+The owner can submit **Render the Occidental** to receive a fresh gallery on the same issue. Changes to the native rendering code on main also publish new [phone reviews](https://github.com/Kokanee25/SaltCreekEngine/releases?q=native). The [measurements](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-11-1/native.json) in this review come from a software Vulkan runner.
 
 ## Earlier experiments
 

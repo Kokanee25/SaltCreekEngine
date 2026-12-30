@@ -191,6 +191,8 @@ fn surface(s:Item,p:vec3f,n:vec3f,foot:f32)->Surface{
  if kind==1. || kind==7. || kind==9. || kind==10.{
   // Keep floorboards within one plank of the rough timber scan. Varnished
   // grain runs vertically in its source and must follow the long local axis.
+  let world=s.center.xyz+rotate(s.inverse*vec4f(-1,-1,-1,1),p);
+  let outside=s.center.z< -.044 || s.center.x>12.83;
   let floorboard=kind==10.;
   let plank=vec2f(uv.x*.59+key,uv.y*.093/max(.03,2.*dot(h,v))+.11+floor(key*8.)*.106);
   let st=select(uv.yx*vec2f(1.21,.79)+offset,plank,floorboard);
@@ -218,14 +220,60 @@ fn surface(s:Item,p:vec3f,n:vec3f,foot:f32)->Surface{
    c*=.86+age.r*.26;
    bump*=.24;
    rough=.047+.41*wood.a+.11*wear;
+   if n.y>.9{
+    // Partial glass rings and fine scuffs break up reflections in the varnish.
+    let q=world.xz;
+    let dist=min(abs(length(q-vec2f(2.731,5.482))-.042),
+                 abs(length(q-vec2f(2.599,5.046))-.037));
+    let ring=(1.-smoothstep(.001,.004+min(foot,.005),dist))*
+              smoothstep(.22,.69,noise(q*61.));
+    let scuff=smoothstep(.68,.94,noise(vec2f(uv.x*16.,(uv.y+.19*uv.x)*370.)+offset));
+    let mark=(ring*.69+scuff*.49)*(1.-smoothstep(.002,.012,foot));
+    c=mix(c,vec3f(.43,.22,.08),mark*.62);
+    rough=clamp(rough+.32*mark+.071*age.r,.055,.75);
+    bump+=vec2f(.021,-.093)*mark;
+   }
   }else if kind==10.{
    let nails=length(vec2f(abs(uv.x)-dot(h,u)+.035,abs(uv.y)-dot(h,v)+.025));
    c=mix(c,vec3f(.043,.031,.025),1.-smoothstep(.003,.008,nails));
    c*=.68+.45*age.r;
    rough=.044+.81*wood.a+.079*age.a;
+   if !outside && n.y>.8{
+    // Traffic between the entry and the bar polishes the middle of boards.
+    let aisle=abs(length(world.xz-vec2f(9.7,6.9))-6.32);
+    let tread=(1.-smoothstep(.28,1.39,aisle+.36*(age.r-.5)))*select(.25,1.,world.y<1.1);
+    let dirt=smoothstep(.19,.77,noise(world.xz*1.58)+.51*age.r-.21);
+    c*=.78+.36*age.r+.22*tread-.17*dirt;
+    c=mix(c,vec3f(.29,.168,.082),.22*dirt*(1.-tread));
+    rough=clamp(rough-.112*tread+.132*dirt,.16,.94);
+   }
   }
   c=mix(c,vec3f(.43,.242,.117)*grain,wear*exposed*.73);
-  if s.center.w==0.{c*=.46+.54*smoothstep(.0,.003,bevel);}
+  // Broad rain stains align across adjacent boards, while splits, peeling
+  // paint, and abrasion follow each board's own grain and sawn edges.
+  if outside{
+   let wall=vec2f(world.x+world.z,world.y);
+   let runs=noise(wall*vec2f(3.6,.48))*.57+noise(wall*vec2f(17.,.91))*.43;
+   let grain_uv=uv*vec2f(2.3,57.)+offset;
+   let split=noise(grain_uv+age.r*.7);
+   let stain=smoothstep(.35,.87,runs+.17*(key-.5));
+   let base=1.-smoothstep(.05,1.1,world.y+age.r*.32);
+   let bare=vec3f(.242,.165,.102)*(.34+.89*grain)*(.61+.63*split);
+   let scar=smoothstep(.61,.89,split*.51+age.r*.49+exposed*.18);
+   let gray=vec3f(.213,.177,.134)*(.56+.43*grain);
+   if kind==9.{
+    let loss=smoothstep(.52,.79,.42*split+.28*age.r+.30*stain+exposed*.23+base*.24);
+    c=mix(c,mix(bare,gray,stain),loss*.86);
+    c*=.95+.26*key-.26*stain;
+   }else{
+    c=mix(c,gray,.15+.37*stain+.25*scar);
+    c*=.74+.38*split;
+   }
+   c*=1.-.39*base-.13*scar;
+   rough=clamp(rough+.16+.21*stain,.43,.94);
+   bump+=vec2f(0.,split-.5)*.27;
+  }
+  if s.center.w==0.{c*=.42+.58*smoothstep(.0,select(.003,.006,outside),bevel);}
  }else if kind==20.{
   let leaf=tile((p.xz+p.y)*2.8,1,foot*2.8);
   let variation=noise((p.xy+p.z*.65)*18.);
@@ -301,22 +349,43 @@ fn surface(s:Item,p:vec3f,n:vec3f,foot:f32)->Surface{
   c=mix(c*(.39+.87*oxide.r),select(vec3f(.091,.038,.012),vec3f(.059,.096,.062),brass),pit*.48);
   rough=select(.31,.071,brass)+oxide.a*.235+pit*.12;
   bump=(oxide.gb-.5)*select(.28,.092,brass);
+ }else if kind==22.{
+  let stone=tile((p.xy+p.z)*4.+offset,2,foot*4.);
+  c*=(.38+1.62*stone.r);
+  rough=.83;
+  bump=(stone.gb-.25)*1.5;
  }else if kind==6.{
-  let st=p.xz*.25;
-  let detail_foot=foot*.34;
-  let earth=tile(st,2,detail_foot*.25);
-  let slope=tile(st,5,detail_foot*.25).xy*2.-1.;
-  bump=slope*.93;
-  rough=earth.a;
-  let mottling=noise(p.xz*.54)*.32+noise(p.xz*.124)*.44;
-  c=earth.rgb*vec3f(.91,1.07,1.23)*(.68+mottling);
-  let road=p.z+6.8+sin(p.x*.27)*.28+noise(p.xz*5.)*.047;
-  let rut=min(abs(abs(road)-.763),abs(abs(road-.53)-.78));
-  c*=.45+.55*smoothstep(.0,.196,rut);
-  c*=.85+.21*noise(p.xz*24.);
-  c*=.77+.23*smoothstep(.0,1.1,abs(road));
-  let range=smoothstep(13.,57.,length(p.xz-vec2f(6.,0.)));
-  let pasture=vec3f(.245,.172,.087)*(.31+noise(p.xz*.138)+noise(p.xz*.88)*.52);
+  // Continue the same soil texture across triangles and the flat lots.
+  let g=(s.center.xyz+p).xz;
+  let variation=noise(g*.42);
+  let patches=noise(g*1.73);
+  let warp=vec2f(noise(g*.75),noise(g*.53+4.))*.083;
+  let st=g*.268+warp;
+  let earth=tile(st,2,foot*.079);
+  let gravel=tile(g.yx*.61-warp,2,foot*.36);
+  let slope=tile(st,5,foot*.079).xy*2.-1.;
+  let grit=tile(g.yx*.61-warp,5,foot*.36).yx*2.-1.;
+  let mix_stones=smoothstep(.18,.83,patches*.68+variation*.32);
+  let road=g.y+6.8+sin(g.x*.27)*.28-sin(g.x*.93)*.064;
+  let crumb=(noise(g*7.)-.5)*.064;
+  let rut=min(abs(abs(road)-.76),abs(abs(road-.48)-.76))+crumb;
+  let packed=(1.-smoothstep(.038,.152,rut))*smoothstep(-14.,-10.,g.x)*(1.-smoothstep(22.,26.,g.x));
+  let lane=1.-smoothstep(1.45,2.4,abs(road-.23)+variation*.44);
+  let clay=smoothstep(.27,.79,.34*patches+.66*variation);
+  let wet=packed*(.55+.45*smoothstep(.17,.72,noise(g*.63)));
+  let dust=mix(vec3f(.65,.63,.65),vec3f(1.14,1.24,1.39),clay);
+  let fine=mix(earth.rgb,gravel.rgb,mix_stones*.57);
+  c=fine*dust*(.79+.36*noise(g*.15))*(1.-.16*lane);
+  c=mix(c,c*vec3f(.48,.39,.33),wet);
+  let grit_mask=noise(g*22.);
+  c*=.61+.64*grit_mask+.16*noise(g*6.);
+  c*=1.-.26*packed;
+  rough=mix(clamp(earth.a+.1,.58,.99),.38,wet);
+  // Terrain UVs always follow XZ, including the steeper wheel banks.
+  u=x;v=z;
+  bump=(slope*1.32+grit*.73*mix_stones)*(1.-.55*packed);
+  let range=smoothstep(13.,57.,length(g-vec2f(6.,0.)));
+  let pasture=vec3f(.245,.172,.087)*(.31+noise(g*.138)+noise(g*.88)*.52);
   c=mix(c,pasture,range*.72);
  }else if s.paint.w==0.{c*=.83+.29*noise(vec2f(p.x+p.z,p.y+p.z)*159.);}
  let tangent=u*bump.x+v*bump.y;
