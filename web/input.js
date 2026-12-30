@@ -52,6 +52,12 @@ async function start(data, images){
     ['Gallery',[7.62,6.42,11.7],[8.4,1.78,5.2],62,false]
   ];
   let view=0,playNight=false;
+  function toggleBounce(){
+    game.directOnly=!game.directOnly;
+    el('bounce').textContent=game.directOnly?'Bounce off':'Bounce on';
+    el('bounce').setAttribute('aria-pressed',String(!game.directOnly));
+  }
+  el('bounce').onclick=toggleBounce;
   function lighting(night){
     game.night=night;
     el('light').textContent=night?'☾ Lamps':'☀ Day';
@@ -117,6 +123,7 @@ async function start(data, images){
   addEventListener('keydown',e=>{
     if(e.altKey||e.ctrlKey||e.metaKey)return;
     if(!e.repeat){
+      if(e.code==='KeyG'){toggleBounce();return;}
       if(e.code==='KeyL'){lighting(!game.night);return;}
       if(e.code==='KeyV'){nextView();return;}
       if(/^Digit[1-5]$/.test(e.code)){camera(+e.code.at(-1));return;}

@@ -1,7 +1,7 @@
 name: Play the Occidental
 on:
   push:
-    branches: [experiment/occidental-live, experiment/occidental-light-and-grain]
+    branches: [experiment/occidental-live, experiment/occidental-light-and-grain, experiment/occidental-live-gi]
   workflow_dispatch:
 
 permissions:
@@ -46,7 +46,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="play-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
-          echo 'Use 2 for the lamplit bar, 3 for the close-up or L to change lighting. Escape returns to play.' > notes.md
+          echo 'Use 2 for the lamplit bar, 3 for the close-up, G for indirect light and L to switch day and night. Escape returns to play.' > notes.md
           echo >> notes.md
           echo 'Download occidental.html and open it in a desktop browser with WebGL 2. Hold W for six seconds to walk in. Drag to look. Click when the crosshair turns gold.' >> notes.md
           echo >> notes.md

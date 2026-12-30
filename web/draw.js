@@ -42,14 +42,18 @@ function renderer(canvas, scene, textures) {
   in vec2 uv;
   uniform mat3 camera;
   uniform vec2 lens;
-  uniform sampler2D pano;
+  uniform sampler2D pano,clouds;
   uniform float night;
   out vec4 result;
   void main(){
     vec3 d=normalize(transpose(camera)*vec3(uv/lens,1.));
     vec2 st=vec2(atan(d.x,d.z)*.159155+.4,.5-asin(d.y)*.31831);
     vec3 c=texture(pano,st).rgb;
-    c=mix(c,vec3(.49,.68,.94),smoothstep(.03,.47,d.y)*.48);
+    vec2 skyUV=d.xz/max(.08,d.y+.035)*vec2(.075,.14);
+    float haze=textureLod(clouds,skyUV,5.8).r*.65+textureLod(clouds,skyUV*2.5,5.2).r*.35;
+    float high=smoothstep(.01,.29,d.y);
+    c=mix(c,vec3(.39,.59,.84),high*.64);
+    c=mix(c,vec3(.94,.87,.78),smoothstep(.5,.62,haze)*high*.49);
     result=vec4(c*c*mix(vec3(1.3),vec3(.022,.046,.116),night),1.);
   }`;
   function program(vs,fs){
@@ -77,7 +81,7 @@ function renderer(canvas, scene, textures) {
     if(anisotropy&&i%3===0)gl.texParameterf(gl.TEXTURE_2D,anisotropy.TEXTURE_MAX_ANISOTROPY_EXT,4);
     gl.useProgram(main);gl.uniform1i(loc(main,names[i]),i);
   });
-  gl.useProgram(sky);gl.uniform1i(loc(sky,'pano'),9);
+  gl.useProgram(sky);gl.uniform1i(loc(sky,'pano'),9);gl.uniform1i(loc(sky,'clouds'),3);
   function shadowBuffer(w,h,unit,name){
     const fb=gl.createFramebuffer(),depth=gl.createTexture();
     gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,depth);
@@ -105,6 +109,7 @@ function renderer(canvas, scene, textures) {
   if(scene.lamps.length!==24*4)throw Error('Expected 24 Occidental lamps');
   gl.uniform4fv(U['lamps[0]'],scene.lamps.subarray(0,8));
 
+  const bounce=bounceVolume(gl,scene,program,skyVS,loc,main);
   const shadow=program(vertex,`#version 300 es
   precision highp float;
   in vec3 world;
@@ -299,9 +304,18 @@ function renderer(canvas, scene, textures) {
     tube(0,.018,.149,.012,.113,blued);
     tube(0,-.001,.155,.006,.093,steel);
     tube(0,.018,.257,.013,.004,steel);
+    tube(0,.018,.107,.0126,.0018,steel);
+    tube(0,.018,.113,.0123,.0006,gold);
+    tube(0,.018,.238,.0124,.0005,steel);
     piece(0,[0,.033,.245],[.002,.005,.008],gold);
     piece(0,[0,-.002,.035],[.023,.031,.048],gold);
     tube(0,0,.041,.034,.039,blued);
+    tube(0,0,.008,.0346,.002,steel);
+    tube(0,0,.074,.0347,.0025,steel);
+    for(const z of [-.004,.028]){
+      piece(1,[.023,-.007,z],[.0036,.0012,.0036],blued,axis([0,0,1],Math.PI/2));
+      piece(0,[.0243,-.007,z],[.0002,.00045,.003],steel,axis([1,0,0],.28));
+    }
     for(let i=0;i<6;i++){
       const a=i*Math.PI/3;
       tube(.023*Math.cos(a),.023*Math.sin(a),.004,.0095,.003,steel);
@@ -333,7 +347,9 @@ function renderer(canvas, scene, textures) {
     const setup=game.shot?.sun||0;
     const sun=[[.57,.305,-.98],[.98,.285,-.34],[.95,.52,-.51]][setup];
     if(game.revision!==rev||setup!==sunIndex){shadows(game,sun);sunIndex=setup;}
+    bounce(game,sun,setup,night);
     gl.useProgram(main);gl.uniform3fv(loc(main,'solar'),sun);
+    gl.uniform1f(loc(main,'gi'),game.directOnly?0:1);
     function pass(mode,target,axis,plane,visible){
       const reflected=mode!==0;
       const width=reflected?Math.max(1,w/3|0):w,height=reflected?Math.max(1,h/3|0):h;
@@ -376,6 +392,8 @@ function renderer(canvas, scene, textures) {
     pass(0,pipeline.source,0,0,true);
     if(!game.shot){
       gl.depthRange(0,.01);
+      gl.uniform3fv(loc(main,'playerEye'),eye);
+      gl.uniformMatrix3fv(loc(main,'handBasis'),false,[...mul(right,-1),...up,...dir]);
       gl.uniform3f(U.eye,0,0,0);gl.uniform1i(U.mode,2);
       gl.uniformMatrix3fv(U.camera,false,[-1,0,0,0,1,0,0,0,1]);
       const zoom=Math.min(1.47,aspect*1.28);
