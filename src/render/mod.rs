@@ -1,0 +1,157 @@
+//! Offline Vulkan renderer. Coordinates are metres, +Y up, +Z into the lot.
+mod building;
+mod gpu;
+mod props;
+mod scene;
+use glam::{vec3, Vec3};
+use scene::Scene;
+use serde_json::{json, Value};
+use std::{fs, path::Path, time::Instant};
+
+struct Shot {
+    name: &'static str,
+    eye: Vec3,
+    focus: Vec3,
+    fov: f32,
+    mode: u32,
+}
+const SHOTS: &[Shot] = &[
+    Shot {
+        name: "saloon",
+        eye: vec3(9.9, 2.52, 3.0),
+        focus: vec3(2.55, 2.4, 9.6),
+        fov: 63.,
+        mode: 0,
+    },
+    Shot {
+        name: "last-light",
+        eye: vec3(7.85, 2.55, 8.65),
+        focus: vec3(11.4, 2.05, 5.70),
+        fov: 73.,
+        mode: 1,
+    },
+    Shot {
+        name: "lamplight",
+        eye: vec3(4.6, 2.55, 4.2),
+        focus: vec3(1.0, 1.9, 9.),
+        fov: 66.,
+        mode: 2,
+    },
+    Shot {
+        name: "street",
+        eye: vec3(20.8, 3.2, -17.3),
+        focus: vec3(6.6, 5.06, 2.1),
+        fov: 42.,
+        mode: 3,
+    },
+    Shot {
+        name: "gallery",
+        eye: vec3(7.62, 6.42, 11.7),
+        focus: vec3(8.4, 1.78, 5.2),
+        fov: 62.,
+        mode: 1,
+    },
+];
+
+pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    if !(2..=5).contains(&args.len()) {
+        return Err(
+            "render SPEC.json OUT [WIDTH] [SAMPLES] [saloon|last-light|lamplight|street|gallery]"
+                .into(),
+        );
+    }
+    let out = Path::new(&args[1]);
+    let w: u32 = args.get(2).map_or("1280", String::as_str).parse()?;
+    let spp: u32 = args.get(3).map_or("8", String::as_str).parse()?;
+    if !(160..=2560).contains(&w) || !(1..=32).contains(&spp) {
+        return Err("Width 160..2560 and samples 1..32 required".into());
+    }
+    let h = (w * 9 + 8) / 16;
+    let start = Instant::now();
+    let spec: Value = serde_json::from_slice(&fs::read(&args[0])?)?;
+    let mut scene = Scene::import(&spec)?;
+    let count = scene.items.len();
+    let bvh = scene.build();
+    let setup = start.elapsed().as_millis();
+    let bytes = std::mem::size_of_val(&scene.items[..])
+        + std::mem::size_of_val(&bvh[..])
+        + std::mem::size_of_val(&scene.lights[..]);
+    eprintln!(
+        "Loaded {count} primitives, {} nodes, {} lights, {bytes} geometry/index/light bytes",
+        bvh.len(),
+        scene.lights.len()
+    );
+    if args.len() == 5 && !SHOTS.iter().any(|s| s.name == args[4]) {
+        return Err("Unknown camera".into());
+    }
+    fs::create_dir_all(out)?;
+    let gpu = gpu::Gpu::new(&scene, &bvh, w, h)?;
+    let mut shots = Vec::new();
+    for shot in SHOTS {
+        if args.len() == 5 && shot.name != args[4] {
+            continue;
+        }
+        let start = Instant::now();
+        let raw = gpu.draw(shot, spp)?;
+        let ms = start.elapsed().as_millis();
+        let rgb = filter(&raw, w as usize, h as usize);
+        let spread = rgb.iter().copied().max().unwrap() - rgb.iter().copied().min().unwrap();
+        if spread < 32 {
+            return Err("Empty render".into());
+        }
+        let filename = format!("{}.jpg", shot.name);
+        jpeg_encoder::Encoder::new_file(out.join(&filename), 91)?.encode(
+            &rgb,
+            w as u16,
+            h as u16,
+            jpeg_encoder::ColorType::Rgb,
+        )?;
+        eprintln!("{filename} {ms} ms");
+        shots.push(json!({"image":filename,"render_readback_ms":ms,"eye":shot.eye.to_array(),"focus":shot.focus.to_array(),"vertical_fov":shot.fov}));
+    }
+    let report = json!({"building":spec["id"],"renderer":"SaltCreekEngine Vulkan","adapter":gpu.adapter,
+ "dimensions":[w,h],"samples_per_pixel":spp,"primitives":count,"bvh_nodes":bvh.len(),"light_count":scene.lights.len(),
+ "scene_buffer_bytes":bytes,"import_and_bvh_ms":setup,"shots":shots});
+    fs::write(
+        out.join("native.json"),
+        serde_json::to_string_pretty(&report)?,
+    )?;
+    Ok(())
+}
+
+// Reject outlying colours at edges while averaging noisy visibility samples
+// within a surface. This runs after readback and before JPEG quantization.
+fn filter(rgb: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let mut dst = rgb.to_vec();
+    let get = |i: usize| vec3(rgb[i] as f32, rgb[i + 1] as f32, rgb[i + 2] as f32);
+    for y in 1..h - 1 {
+        for x in 1..w - 1 {
+            let i = (y * w + x) * 3;
+            let center = get(i);
+            let mut total = center;
+            let mut mass = 1.;
+            for row in y - 1..=y + 1 {
+                for col in x - 1..=x + 1 {
+                    let tap = get((row * w + col) * 3);
+                    let diff = (tap - center).length_squared() / 1300.;
+                    let weight = 1. / (1. + diff * diff);
+                    total += tap * weight;
+                    mass += weight;
+                }
+            }
+            let value = (total / mass).round();
+            for c in 0..3 {
+                dst[i + c] = value[c] as u8;
+            }
+        }
+    }
+    dst
+}
+
+#[test]
+fn filter_respects_contrast() {
+    let mut rgb = vec![32; 75];
+    rgb[36..39].fill(255);
+    let result = filter(&rgb, 5, 5);
+    assert_eq!(result, rgb);
+}

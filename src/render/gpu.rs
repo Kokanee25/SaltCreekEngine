@@ -1,0 +1,141 @@
+use super::{scene::*, Shot};
+use glam::Vec3;
+use std::error::Error;
+use wgpu::{util::DeviceExt, *};
+
+// The GPU owns immutable scene buffers across all cameras. Small dispatches
+// bound the duration of each command on slower integrated graphics devices.
+pub(super) struct Gpu {
+    device: Device,
+    queue: Queue,
+    pipeline: ComputePipeline,
+    group: BindGroup,
+    frame: Buffer,
+    stage: Buffer,
+    params: Buffer,
+    w: u32,
+    h: u32,
+    pub adapter: String,
+}
+impl Gpu {
+    pub fn new(scene: &Scene, nodes: &[Node], w: u32, h: u32) -> Result<Self, Box<dyn Error>> {
+        let instance = Instance::new(&InstanceDescriptor {
+            backends: Backends::VULKAN,
+            ..Default::default()
+        });
+        let ad = pollster::block_on(instance.request_adapter(&RequestAdapterOptions {
+            power_preference: PowerPreference::HighPerformance,
+            ..Default::default()
+        }))
+        .ok_or("Vulkan device required. Mesa software Vulkan also works.")?;
+        let adapter = ad.get_info().name;
+        eprintln!("Vulkan on {adapter}");
+        let (device, queue) =
+            pollster::block_on(ad.request_device(&DeviceDescriptor::default(), None))?;
+        let readonly = |contents: &[u8]| {
+            device.create_buffer_init(&util::BufferInitDescriptor {
+                label: None,
+                contents,
+                usage: BufferUsages::STORAGE,
+            })
+        };
+        let solids = readonly(bytemuck::cast_slice(&scene.items));
+        let index = readonly(bytemuck::cast_slice(nodes));
+        let lamps = readonly(bytemuck::cast_slice(&scene.lights));
+        let create = |size, usage| {
+            device.create_buffer(&BufferDescriptor {
+                label: None,
+                size,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        let n = (w * h * 4) as u64;
+        let frame = create(n, BufferUsages::STORAGE | BufferUsages::COPY_SRC);
+        let stage = create(n, BufferUsages::COPY_DST | BufferUsages::MAP_READ);
+        let params = create(80, BufferUsages::UNIFORM | BufferUsages::COPY_DST);
+        device.push_error_scope(ErrorFilter::Validation);
+        let module = device.create_shader_module(ShaderModuleDescriptor {
+            label: Some("Occidental"),
+            source: ShaderSource::Wgsl(include_str!("trace.wgsl").into()),
+        });
+        if let Some(err) = pollster::block_on(device.pop_error_scope()) {
+            return Err(err.into());
+        }
+        let pipeline = device.create_compute_pipeline(&ComputePipelineDescriptor {
+            label: None,
+            layout: None,
+            module: &module,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        let entries: Vec<_> = [&solids, &index, &lamps, &frame, &params]
+            .iter()
+            .enumerate()
+            .map(|(n, buf)| BindGroupEntry {
+                binding: n as u32,
+                resource: buf.as_entire_binding(),
+            })
+            .collect();
+        let group = device.create_bind_group(&BindGroupDescriptor {
+            label: None,
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &entries,
+        });
+        Ok(Self {
+            device,
+            queue,
+            pipeline,
+            group,
+            frame,
+            stage,
+            params,
+            w,
+            h,
+            adapter,
+        })
+    }
+    pub fn draw(&self, shot: &Shot, spp: u32) -> Result<Vec<u8>, Box<dyn Error>> {
+        let dir = (shot.focus - shot.eye).normalize();
+        let right = dir.cross(Vec3::Y).normalize();
+        let up = right.cross(dir);
+        let (w, h) = (self.w, self.h);
+        let rows = (16384 / (w * spp)).clamp(1, 8) * 8;
+        for offset in (0..h).step_by(rows as usize) {
+            let uniforms = [
+                shot.eye.extend((shot.fov.to_radians() * 0.5).tan()),
+                dir.extend(w as f32),
+                right.extend(h as f32),
+                up.extend(shot.mode as f32),
+                glam::vec4(spp as f32, offset as f32, 0., 0.),
+            ];
+            self.queue
+                .write_buffer(&self.params, 0, bytemuck::cast_slice(&uniforms));
+            let mut commands = self.device.create_command_encoder(&Default::default());
+            {
+                let mut pass = commands.begin_compute_pass(&Default::default());
+                pass.set_pipeline(&self.pipeline);
+                pass.set_bind_group(0, &self.group, &[]);
+                pass.dispatch_workgroups(w.div_ceil(8), rows.min(h - offset).div_ceil(8), 1);
+            }
+            if offset + rows >= h {
+                commands.copy_buffer_to_buffer(&self.frame, 0, &self.stage, 0, self.stage.size());
+            }
+            self.queue.submit([commands.finish()]);
+        }
+        let read = self.stage.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        read.map_async(MapMode::Read, move |result| {
+            let _ = tx.send(result);
+        });
+        self.device.poll(Maintain::Wait);
+        rx.recv()??;
+        let mut rgb = Vec::with_capacity((w * h * 3) as usize);
+        for pixel in read.get_mapped_range().chunks_exact(4) {
+            rgb.extend_from_slice(&pixel[..3]);
+        }
+        self.stage.unmap();
+        Ok(rgb)
+    }
+}
