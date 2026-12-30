@@ -6,9 +6,8 @@ const CASES := [
 	["noon", 12.0], ["gold", 17.75], ["cloud", 12.0], ["lamps", 21.5], ["breach", 17.0]
 ]
 const BAR := [Vector3(9.9, 2.52, 3.0), Vector3(2.55, 2.4, 9.6), 63.0]
-const SIDE := [Vector3(6.4, 2.55, 9.4), Vector3(12.4, 1.9, 6.0), 66.0]
+const SIDE := [Vector3(7.85, 2.55, 8.65), Vector3(11.40, 2.05, 5.70), 73.0]
 const COUNTER := [Vector3(4.6, 2.55, 4.2), Vector3(1.0, 1.9, 9.0), 66.0]
-const CARDS := [Vector3(4.4, 2.52, 11.9), Vector3(10.1, 2.2, 5.7), 68.0]
 var added: Array[SpotLight3D] = []
 var out: String
 var quick := false
@@ -84,7 +83,7 @@ func _run() -> void:
 	for scene in CASES:
 		var key: String = scene[0]
 		var h: float = scene[1]
-		_frame({"gold":CARDS, "lamps":COUNTER, "breach":SIDE}.get(key, BAR))
+		_frame({"gold":SIDE, "lamps":COUNTER, "breach":SIDE}.get(key, BAR))
 		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		clock.set_time(h)
 		rl.redo()
