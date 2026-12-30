@@ -6,6 +6,7 @@ Choose a release beginning with **native**. Each picture opens separately. The r
 
 | Image | What to check |
 | --- | --- |
+| counter.jpg | New close-up of the lamp, bottle labels, tumblers and wood grain |
 | street.jpg | Red frontage, sign, wraparound balcony and boardwalk |
 | saloon.jpg | Sightline from the windows to the bar, stove and stage |
 | last-light.jpg | Corner entrance and light across the stair and card table |
@@ -29,7 +30,7 @@ python tools/package.py
 python tools/native.py
 ```
 
-The second command downloads and checks the plan once, builds the locked dependencies and writes the five JPEGs and measurements into `out/native/`. Add `--verify` with Pillow installed to check image dimensions, contrast, distinct cameras and file sizes. To reuse an existing copy of the exact plan, pass `--spec path/to/saloon_b.json`. Use the trusted, pinned plan only. The importer is specific to its layout.
+The second command downloads and checks the plan once, builds the locked dependencies and writes the six JPEGs and measurements into `out/native/`. Add `--verify` with Pillow installed to check image dimensions, contrast, distinct cameras and file sizes. To reuse an existing copy of the exact plan, pass `--spec path/to/saloon_b.json`. Use the trusted, pinned plan only. The importer is specific to its layout.
 
 ## Run an extracted desktop build
 
@@ -51,9 +52,17 @@ Append a camera name such as `lamplight` for one view. Use a fresh output folder
 
 ## Compare lighting
 
-The review pairs each new frame with the same camera in [the original five views](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-2-1). Look for the wick inside the glass, the reflection on the counter and light on the undersides of the balcony. The hitching rail, grass and wagon tracks are procedural additions to the empty lot.
+The first five cameras retain the poses, fields of view and sampling settings from [the previous bounce lighting study](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-4-1). The counter is a new sixth view. It uses a 15 mm aperture and a focal plane through the camera target, with twice the requested samples up to a maximum of 32. The five original cameras remain pinhole views. The close-up has no earlier matching frame.
 
-To isolate the new lighting pass, render a second time and append `--direct` after the optional camera. For example, run `./saltcreek-engine render saloon_b.json control 1280 8 saloon --direct`. This skips the light grid while retaining the same direct shadows, ambient fill, contact shading and material changes. The street always skips the grid. The `--verify` check also renders small paired controls and checks that each interior changes while the street stays identical.
+### Surface and geometry study
+
+The Rust renderer generates three repeatable 512 × 512 material textures for timber, patina and earth. Each RGBA8 layer packs a tone variation, two surface slopes and roughness. Ten levels down to 1 × 1 filter the details with distance. The shader uses the long axis of each board to orient its grain, rotates the perturbed normal back to world space and keeps geometric normals for shadow ray offsets. Patterned wallpaper, felt, labels and card backs use additional shader patterns.
+
+The bar includes a rounded rail, fluting, mirror panels, shelf trim and new counter dressing. The exterior includes turned porch posts, curved brackets, rosettes, barrels, a bench and scrub. These details and the interior curtains are interpretations of the setting. They do not establish historical accuracy. The mirrors use a single extra hit with simplified shading. Glass uses a clear shell and an approximate liquid tint. Sharp shadows, repeated patterns, lens noise and simplified scenery remain visible. There is no matched Unreal frame.
+
+The three mip chains take 4,194,300 bytes of texture data, separate from geometry and probes. This count excludes temporary CPU generation and upload storage, padding and driver allocations. Generation happens once at startup, before the per-camera timer.
+
+To isolate the new lighting pass, render a second time and append `--direct` after the optional camera. For example, run `./saltcreek-engine render saloon_b.json control 1280 8 saloon --direct`. This skips the light grid while retaining the same direct shadows, ambient fill, contact shading and material changes. The street always skips the grid. The `--verify` check also renders small paired controls and checks that each interior, including the counter, changes while the street stays identical.
 
 The grid spans the main room and gallery. At each of 22 × 12 × 23 locations the shader traces 128 directions. It estimates incoming light from openings and a single diffuse bounce from sunlit surfaces by day or lamp-lit surfaces by night. Each location stores the average and three directional terms. Surfaces interpolate the eight nearest samples with a bias toward points in front of the surface. This coarse grid can leak through thin walls and misses some fine detail. The shader still uses an approximate ambient term. Glass chimneys use a single transparent layer without refraction, and reflected surfaces use simplified lighting.
 

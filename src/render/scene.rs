@@ -29,12 +29,12 @@ pub(super) type Paint = [f32; 4];
 pub(super) const OAK: Paint = [0.34, 0.147, 0.060, 1.];
 pub(super) const DARK: Paint = [0.128, 0.046, 0.021, 1.];
 pub(super) const PINE: Paint = [0.50, 0.315, 0.19, 1.];
-pub(super) const FLOOR: Paint = [0.39, 0.225, 0.126, 1.];
+pub(super) const FLOOR: Paint = [0.39, 0.225, 0.126, 10.];
 pub(super) const IRON: Paint = [0.055, 0.063, 0.075, 2.];
 pub(super) const BRASS: Paint = [0.72, 0.387, 0.097, 2.];
-pub(super) const CREAM: Paint = [0.76, 0.575, 0.36, 1.];
-pub(super) const RED: Paint = [0.32, 0.048, 0.031, 1.];
-pub(super) const FELT: Paint = [0.038, 0.135, 0.083, 0.];
+pub(super) const CREAM: Paint = [0.76, 0.575, 0.36, 9.];
+pub(super) const RED: Paint = [0.32, 0.048, 0.031, 9.];
+pub(super) const FELT: Paint = [0.038, 0.135, 0.083, 12.];
 pub(super) const GLOW: Paint = [1., 0.54, 0.135, 3.];
 pub(super) const PANE: Paint = [0.17, 0.245, 0.26, 4.];
 pub(super) fn num(v: &Value) -> f32 {

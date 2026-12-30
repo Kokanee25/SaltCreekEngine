@@ -15,7 +15,13 @@ impl Scene {
             [0.032, 0.074, 0.059, 5.],
             [0.255, 0.10, 0.02, 5.],
         ][i % 4];
-        let h = 0.18 + 0.018 * (i % 3) as f32;
+        let h = 0.163 + 0.021 * (i % 4) as f32;
+        let mut glass = glass;
+        glass[3] = 16.;
+        self.tube(p + Y * (h + 0.091), 0.02, 0.006, glass);
+        for t in [0.021, 0.133, 0.142] {
+            self.tube(p + Y * t, 0.0425, 0.003, glass);
+        }
         self.tube(p + Y * h * 0.5, 0.042, h, glass);
         self.oval(p + Y * h, vec3(0.084, 0.079, 0.084), glass);
         self.tube(p + Y * (h + 0.055), 0.017, 0.095, glass);
@@ -25,16 +31,10 @@ impl Scene {
             0.022,
             if i % 3 == 0 { RED } else { BRASS },
         );
+        self.tube(p + Y * (h + 0.121), 0.014, 0.013, DARK);
+        self.tube(p + Y * 0.009, 0.043, 0.010, glass);
         if i % 4 != 0 {
-            self.tube(p + Y * 0.104, 0.0428, 0.076, [0.74, 0.535, 0.261, 0.]);
-            for dh in [-0.029, 0., 0.029] {
-                self.tube(
-                    p + Y * (0.104 + dh),
-                    0.043,
-                    if dh == 0. { 0.014 } else { 0.004 },
-                    if i % 2 == 0 { RED } else { DARK },
-                );
-            }
+            self.tube(p + Y * 0.104, 0.0428, 0.076, [0.385, 0.258, 0.124, 14.]);
         }
     }
     fn lamp(&mut self, p: Vec3, power: f32) {
@@ -48,23 +48,63 @@ impl Scene {
             self.tube(p + Y * y, r, h, BRASS);
         }
         self.oval(p + Y * 0.091, vec3(0.145, 0.128, 0.145), BRASS);
+        self.tube(p + Y * 0.208, 0.009, 0.013, [0.008, 0.005, 0.002, 0.]);
         self.tube(p + Y * 0.154, 0.051, 0.053, IRON);
+        for j in 0..24 {
+            let r = Quat::from_rotation_y(j as f32 * TAU / 24.);
+            self.add(
+                p + r * vec3(0.051, 0.155, 0.),
+                vec3(0.006, 0.021, 0.006),
+                r,
+                0.,
+                BRASS,
+            );
+        }
+        for h in [0.136, 0.166, 0.181] {
+            self.tube(p + Y * h, 0.054, 0.004, BRASS);
+        }
+        self.line(
+            p + Y * 0.141,
+            p + vec3(0.088, 0.141, 0.),
+            0.006,
+            0.006,
+            BRASS,
+            true,
+        );
+        self.line(
+            p + vec3(0.087, 0.141, 0.),
+            p + vec3(0.094, 0.141, 0.),
+            0.028,
+            0.028,
+            BRASS,
+            true,
+        );
         self.tube(p + Y * 0.19, 0.027, 0.024, BRASS);
         self.tube(p + Y * 0.205, 0.01, 0.016, IRON);
-        self.oval(p + Y * 0.241, vec3(0.038, 0.066, 0.038), GLOW);
+        self.oval(p + Y * 0.241, vec3(0.03, 0.059, 0.03), GLOW);
         self.oval(
             p + Y * 0.27 + Vec3::X * 0.004,
-            vec3(0.019, 0.054, 0.019),
+            vec3(0.014, 0.061, 0.014),
             GLOW,
         );
         self.oval(p + Y * 0.25, vec3(0.132, 0.177, 0.132), CLEAR);
         self.tube(p + Y * 0.353, 0.041, 0.114, CLEAR);
-        self.tube(p + Y * 0.408, 0.047, 0.013, BRASS);
+        self.tube(p + Y * 0.408, 0.047, 0.009, BRASS);
+        for (h, r) in [
+            (0.033, 0.076),
+            (0.055, 0.062),
+            (0.116, 0.07),
+            (0.127, 0.061),
+            (0.402, 0.044),
+            (0.413, 0.045),
+        ] {
+            self.tube(p + Y * h, r, 0.003, BRASS);
+        }
         self.lights.push((p + Y * 0.252).extend(power));
     }
     fn tumbler(&mut self, p: Vec3, height: f32) {
         self.tube(p + Y * (height * 0.5), 0.039, height, CLEAR);
-        self.tube(p + Y * 0.006, 0.039, 0.012, [0.28, 0.24, 0.165, 5.]);
+        self.tube(p + Y * 0.006, 0.039, 0.012, [0.064, 0.041, 0.017, 5.]);
         for j in 0..16 {
             let edge =
                 |k: i32| p + Quat::from_rotation_y(k as f32 * TAU / 16.) * vec3(0.038, height, 0.);
@@ -72,14 +112,24 @@ impl Scene {
         }
         self.tube(
             p + Y * (0.012 + height * 0.16),
-            0.035,
+            0.037,
             height * 0.32,
-            [0.26, 0.069, 0.008, 5.],
+            [0.105, 0.026, 0.002, 17.],
         );
     }
     fn table(&mut self, p: Vec3, n: i32, facing: f32) {
         self.tube(p + Y * 0.706, 0.735, 0.095, DARK);
-        self.tube(p + Y * 0.748, 0.754, 0.043, OAK);
+        self.tube(p + Y * 0.748, 0.754, 0.043, VARNISH);
+        self.tube(p + Y * 0.68, 0.739, 0.008, BRASS);
+        self.tube(p + Y * 0.715, 0.748, 0.022, OAK);
+        for i in 0..32 {
+            let dir = Quat::from_rotation_y(i as f32 * TAU / 32.);
+            self.oval(
+                p + dir * vec3(0.716, 0.769, 0.),
+                vec3(0.018, 0.005, 0.018),
+                BRASS,
+            );
+        }
         self.tube(p + Y * 0.77, 0.678, 0.005, BRASS);
         self.tube(p + Y * 0.774, 0.668, 0.006, FELT);
         for (h, r, d) in [
@@ -145,16 +195,25 @@ impl Scene {
                 let m = p + q * vec3(-0.07 + k as f32 * 0.046, 0.78 + 0.001 * k as f32, 0.44);
                 let rot = q * Quat::from_rotation_y(k as f32 * 0.21);
                 self.add(m, vec3(0.062, 0.001, 0.09), rot, 0., [0.9, 0.78, 0.57, 0.]);
-                self.add(m + Y * 0.0009, vec3(0.043, 0.001, 0.067), rot, 0., VELVET);
+                self.add(
+                    m + Y * 0.0009,
+                    vec3(0.052, 0.001, 0.079),
+                    rot,
+                    0.,
+                    [0.39, 0.009, 0.007, 13.],
+                );
             }
             let stack = p + q * vec3(0.19, 0.78, 0.255);
-            self.tube(
-                stack + Y * 0.014,
-                0.029,
-                0.028,
-                if i % 2 == 0 { RED } else { CREAM },
-            );
-            self.tube(stack + Y * 0.022, 0.03, 0.003, BRASS);
+            for j in 0..(3 + i % 4) {
+                let top = stack + vec3(0.001 * (j as f32).sin(), j as f32 * 0.006, 0.);
+                let color = if i % 2 == 0 {
+                    [0.33, 0.012, 0.006, 0.]
+                } else {
+                    [0.71, 0.57, 0.39, 0.]
+                };
+                self.tube(top, 0.024, 0.005, color);
+                self.tube(top + Y * 0.0025, 0.020, 0.001, DARK);
+            }
         }
         self.bottle(p + vec3(-0.11, 0.778, 0.04), 1);
         for z in [-0.18, 0.22] {
@@ -169,6 +228,28 @@ impl Scene {
             for i in 0..num(&rep["count"]) as i32 {
                 let p = point(&fixture["at"], floor) + point(&rep["step"], 0.) * i as f32;
                 if fixture["kit"] == "bar" {
+                    // Rounded drink rail, inset bead and fluted panel stiles.
+                    for (x, y, d, c) in [
+                        (0.429, 1.062, 0.064, VARNISH),
+                        (0.412, 1.022, 0.015, BRASS),
+                        (0.352, 0.936, 0.029, OAK),
+                    ] {
+                        self.line(p + vec3(x, y, -1.5), p + vec3(x, y, 1.5), d, d, c, true);
+                    }
+                    for k in 0..=5 {
+                        if k == 0 && i != 0 {
+                            continue;
+                        }
+                        let post = p + vec3(0.334, 0., -1.5 + 0.6 * k as f32);
+                        self.block(post + Y * 0.55, vec3(0.072, 0.79, 0.076), DARK);
+                        for t in [-0.024, 0., 0.024] {
+                            self.tube(post + vec3(0.036, 0.55, t), 0.011, 0.62, OAK);
+                        }
+                        for y in [0.208, 0.881] {
+                            self.block(post + Y * y, vec3(0.105, 0.057, 0.11), OAK);
+                            self.block(post + Y * (y + 0.029), vec3(0.108, 0.009, 0.113), BRASS);
+                        }
+                    }
                     self.block(p + Y * 0.506, vec3(0.57, 1.01, 3.), DARK);
                     for j in -2..=2 {
                         let f = p + vec3(0.293, 0.535, j as f32 * 0.6);
@@ -205,6 +286,25 @@ impl Scene {
                         true,
                     );
                 } else {
+                    self.block(
+                        p + vec3(-0.182, 1.801, 0.),
+                        vec3(0.012, 1.63, 2.42),
+                        [0.65, 0.56, 0.36, 15.],
+                    );
+                    for (y, w) in [(1.445, 0.365), (1.945, 0.365), (2.6, 0.447), (2.83, 0.622)] {
+                        self.block(
+                            p + vec3(w * 0.5 - 0.05, y, 0.),
+                            vec3(0.023, 0.014, 2.5),
+                            BRASS,
+                        );
+                    }
+                    for k in 0..13 {
+                        self.block(
+                            p + vec3(0.183, 2.706, k as f32 * 0.19 - 1.14),
+                            vec3(0.087, 0.092, 0.073),
+                            DARK,
+                        );
+                    }
                     self.block(p + vec3(-0.234, 1.37, 0.), vec3(0.081, 2.74, 2.5), DARK);
                     self.block(p + Y * 0.47, vec3(0.525, 0.94, 2.5), OAK);
                     for (h, w, d) in [
@@ -223,6 +323,9 @@ impl Scene {
                     }
                     for z in [-1.235, 0., 1.235] {
                         self.block(p + vec3(0.018, 1.798, z), vec3(0.24, 1.66, 0.106), OAK);
+                        for t in [-0.03, 0., 0.03] {
+                            self.tube(p + vec3(0.143, 1.791, z + t), 0.014, 1.346, VARNISH);
+                        }
                         for h in [1.087, 2.486, 2.55] {
                             self.block(p + vec3(0.023, h, z), vec3(0.284, 0.045, 0.184), BRASS);
                         }
@@ -231,6 +334,13 @@ impl Scene {
                         let pos =
                             |t: f32| p + vec3(0.074, 2.222 + t.sin() * 0.393, z + t.cos() * 0.597);
                         for j in 0..14 {
+                            let bead = vec3(0.038, 0., 0.);
+                            self.beam(
+                                pos(j as f32 * TAU / 28.) + bead,
+                                pos((j + 1) as f32 * TAU / 28.) + bead,
+                                0.013,
+                                BRASS,
+                            );
                             self.beam(
                                 pos(j as f32 * TAU / 28.),
                                 pos((j + 1) as f32 * TAU / 28.),
@@ -304,6 +414,24 @@ impl Scene {
         }
         for v in list(&s["lamps"]["on_bar"]) {
             self.lamp(point(v, floor + 1.095), 1.95);
+        }
+        // One in-use place, with a pair of mismatched bottles and loose coins.
+        let counter = point(&s["lamps"]["on_bar"][0], floor + 1.095);
+        self.bottle(counter + vec3(0.064, 0., 0.391), 2);
+        self.bottle(counter + vec3(-0.287, 0., -0.197), 1);
+        self.tumbler(counter + vec3(0.169, 0., 0.123), 0.101);
+        for (j, (x, z)) in [
+            (0.217, -0.128),
+            (0.261, -0.15),
+            (0.213, -0.171),
+            (0.217, -0.128),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let base = counter + vec3(*x, 0.002 + if j == 3 { 0.004 } else { 0. }, *z);
+            self.tube(base, 0.018, 0.004, BRASS);
+            self.tube(base + Y * 0.002, 0.014, 0.0007, [0.38, 0.206, 0.061, 2.]);
         }
         let wheel = &s["lamps"]["chandelier"];
         let center = point(&wheel["at"], floor + num(&wheel["y"]));
@@ -403,6 +531,22 @@ impl Scene {
                             self.lamp(p, 0.41);
                         }
                         "box_stove" => {
+                            for y in [0.201, 0.257, 0.698, 0.752, 0.838] {
+                                self.block(
+                                    p + Y * y,
+                                    vec3(0.655, 0.016, 0.908),
+                                    [0.105, 0.105, 0.107, 2.],
+                                );
+                            }
+                            for x in [-0.277, 0.277] {
+                                for z in [-0.396, 0.396] {
+                                    let stem = p + vec3(x, 0., z);
+                                    self.tube(stem + Y * 0.478, 0.034, 0.424, IRON);
+                                    for h in [0.282, 0.672] {
+                                        self.tube(stem + Y * h, 0.041, 0.024, BRASS);
+                                    }
+                                }
+                            }
                             for side in [-1., 1.] {
                                 for z in [-0.32, 0.32] {
                                     self.beam(
