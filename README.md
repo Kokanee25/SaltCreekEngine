@@ -2,6 +2,8 @@
 
 [**Run tests from your phone**](https://github.com/Kokanee25/SaltCreekEngine/issues/new?template=test.md&title=Run%20engine%20tests) · [Results](https://github.com/Kokanee25/SaltCreekEngine/issues?q=is%3Aissue%20%22Run%20engine%20tests%22%20in%3Atitle) · [Latest desktop build](https://github.com/Kokanee25/SaltCreekEngine/releases/latest)
 
+[**View the New Occidental on your phone**](https://github.com/Kokanee25/SaltCreekEngine/releases/download/occidental-5-1/Occidental.pdf) · [Measurements](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/occidental-5-1)
+
 ## Trial 02 · The New Occidental
 
 [**Open the lighting reviews**](https://github.com/Kokanee25/SaltCreekEngine/releases?q=occidental) · [Run another test](https://github.com/Kokanee25/SaltCreekEngine/issues/new?template=lighting.md&title=Run%20Occidental%20lighting) · [How it works](tools/occidental/README.md)
