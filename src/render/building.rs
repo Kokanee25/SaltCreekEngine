@@ -139,9 +139,76 @@ impl Scene {
                         piece(x, high + 0.15, offset, w + 0.34, 0.042, 0.15, paint);
                         if o["type"] == "window" {
                             piece(x, bottom - 0.03, offset, w + 0.29, 0.085, 0.18, paint);
+                            piece(x, bottom - 0.115, offset, w + 0.165, 0.091, 0.107, paint);
+                            piece(
+                                x,
+                                high + 0.018,
+                                offset * 1.42,
+                                w + 0.218,
+                                0.027,
+                                0.067,
+                                DARK,
+                            );
+                            for e in [-1., 1.] {
+                                piece(
+                                    x + e * (w * 0.5 + 0.043),
+                                    high + 0.068,
+                                    offset * 1.51,
+                                    0.096,
+                                    0.096,
+                                    0.035,
+                                    DARK,
+                                );
+                                piece(
+                                    x + e * (w * 0.5 + 0.043),
+                                    high + 0.068,
+                                    offset * 1.66,
+                                    0.066,
+                                    0.066,
+                                    0.032,
+                                    paint,
+                                );
+                            }
                         }
                     }
                     if o["type"] == "window" {
+                        if exterior
+                            && level == "ground"
+                            && (wall["id"] == "front" || wall["id"] == "side")
+                        {
+                            // Gathered cloth at each edge with the centre left open.
+                            piece(x, high + 0.095, -0.223, w + 0.54, 0.029, 0.029, BRASS);
+                            for e in [-1., 1.] {
+                                for j in 0..9 {
+                                    let along = (j as f32 - 4.) * 0.029;
+                                    let c = [0.174 + 0.05 * (j % 2) as f32, 0.009, 0.012, 0.];
+                                    for k in 0..10 {
+                                        let f = (k as f32 + 0.5) / 10.;
+                                        let fold = (f - 0.38).abs();
+                                        let u = x + e
+                                            * (w * 0.5 - 0.129 * fold + along * (0.56 + fold));
+                                        piece(
+                                            u,
+                                            bottom + 0.026 + h * f,
+                                            -0.218 - 0.023 * (j % 2) as f32,
+                                            0.041,
+                                            h * 0.103,
+                                            0.051,
+                                            c,
+                                        );
+                                    }
+                                }
+                                piece(
+                                    x + e * (w * 0.5 - 0.01),
+                                    bottom + h * 0.38,
+                                    -0.23,
+                                    0.209,
+                                    0.055,
+                                    0.089,
+                                    BRASS,
+                                );
+                            }
+                        }
                         piece(x, bottom + h * 0.5, 0., w, h, 0.009, PANE);
                         piece(x, bottom + h * 0.5, 0., 0.045, h, 0.092, OAK);
                         piece(x, bottom + h * 0.5, 0., w, 0.055, 0.098, OAK);
@@ -212,7 +279,7 @@ impl Scene {
                                     w - 0.002,
                                     high - divide,
                                     0.029,
-                                    CREAM,
+                                    [0.67, 0.531, 0.365, 11.],
                                 );
                             }
                         }
@@ -365,11 +432,40 @@ impl Scene {
             for side in [-1., 1.] {
                 let brace = shank + axis * side * 0.58;
                 if brace.x > 0. && brace.x < 15.2 && brace.z < 13.38 {
-                    self.beam(shank, brace + Y * 0.63, 0.11, CREAM);
+                    let curve = |i: i32| {
+                        let t = (i as f32 / 8.) * std::f32::consts::FRAC_PI_2;
+                        shank + axis * side * (0.85 - 0.78 * t.cos()) + Y * (0.81 * t.sin() - 0.219)
+                    };
+                    for j in 0..8 {
+                        self.beam(curve(j), curve(j + 1), 0.078, CREAM);
+                    }
+                    for j in [2, 4, 6] {
+                        let a = curve(j);
+                        self.tube(
+                            a.with_y((a.y + upper - 0.25) * 0.5),
+                            0.021,
+                            upper - 0.25 - a.y,
+                            RED,
+                        );
+                    }
                 }
             }
             let v = point(p, (upper + floor) * 0.5);
-            self.block(v, vec3(0.18, upper - floor, 0.18), CREAM);
+            self.tube(v, 0.104, upper - floor, CREAM);
+            for (h, r, t, c) in [
+                (1.02, 0.174, 0.146, DARK),
+                (1.37, 0.154, 0.092, CREAM),
+                (1.479, 0.135, 0.056, RED),
+                (1.585, 0.126, 0.04, OAK),
+                (3.861, 0.139, 0.053, OAK),
+                (3.98, 0.155, 0.123, CREAM),
+                (4.13, 0.183, 0.071, RED),
+            ] {
+                self.tube(point(p, h), r, t, c);
+            }
+            for h in [1.453, 3.82] {
+                self.oval(point(p, h), vec3(0.249, 0.41, 0.249), CREAM);
+            }
             for h in [1.18, 4.26] {
                 self.block(point(p, h), vec3(0.255, 0.25, 0.255), OAK);
             }
@@ -472,6 +568,35 @@ impl Scene {
                 DARK,
             );
         }
+        for x in [0.19, 2.753, width - 2.753, width - 0.19] {
+            let p = vec3(x, 8.698, -0.135);
+            self.block(p, vec3(0.257, 2.236, 0.144), DARK);
+            self.block(p - Vec3::Z * 0.068, vec3(0.163, 2.01, 0.088), RED);
+            for y in [-1., 1.] {
+                self.block(p + Y * y, vec3(0.425, 0.149, 0.258), CREAM);
+            }
+        }
+        for x in [1.45, width - 1.45] {
+            let center = vec3(x, 8.676, -0.153);
+            self.add(
+                center,
+                vec3(0.891, 0.891, 0.116),
+                Quat::from_rotation_z(FRAC_PI_4),
+                0.,
+                DARK,
+            );
+            for k in 0..8 {
+                let q = Quat::from_rotation_z(k as f32 * FRAC_PI_4);
+                self.add(
+                    center + q * vec3(0., 0.235, -0.065),
+                    vec3(0.11, 0.417, 0.057),
+                    q,
+                    2.,
+                    CREAM,
+                );
+            }
+            self.oval(center - Vec3::Z * 0.104, vec3(0.24, 0.24, 0.127), BRASS);
+        }
         self.sign(&s["front"], width * 0.5);
         // Set dressing for the otherwise empty front lot, clear of the stairs.
         for x in [1.4, 4.3, 7.2] {
@@ -489,11 +614,80 @@ impl Scene {
             OAK,
             true,
         );
+        // Turned staves and iron hoops, with separate end grain on the lid.
+        for p in [
+            vec3(1.12, floor, -1.02),
+            vec3(1.9, floor, -0.68),
+            vec3(13.48, floor, 1.92),
+        ] {
+            for i in 0..20 {
+                let q = Quat::from_rotation_y(i as f32 * std::f32::consts::TAU / 20.);
+                for (y, tilt) in [(0.227, 0.135), (0.677, -0.135)] {
+                    self.add(
+                        p + q * vec3(0.304, y, 0.),
+                        vec3(0.051, 0.458, 0.106),
+                        q * Quat::from_rotation_z(-tilt),
+                        0.,
+                        OAK,
+                    );
+                }
+            }
+            for y in [0.04f32, 0.21, 0.411, 0.49, 0.69, 0.86] {
+                self.tube(p + Y * y, 0.372 - (y - 0.45).abs() * 0.135, 0.037, IRON);
+            }
+            self.tube(p + Y * 0.876, 0.295, 0.03, PINE);
+            self.tube(p + vec3(0.14, 0.894, 0.), 0.038, 0.012, DARK);
+        }
+        // Slatted bench against the front wall.
+        let seat = vec3(6., floor, -0.594);
+        for x in [-0.837, 0.837] {
+            for z in [-0.165, 0.165] {
+                self.block(seat + vec3(x, 0.224, z), vec3(0.111, 0.448, 0.102), DARK);
+            }
+            self.beam(
+                seat + vec3(x, 0.42, 0.174),
+                seat + vec3(x, 1.014, 0.274),
+                0.079,
+                DARK,
+            );
+        }
+        for j in 0..4 {
+            let t = j as f32;
+            self.block(
+                seat + vec3(0., 0.456, -0.192 + t * 0.122),
+                vec3(1.981, 0.051, 0.114),
+                PINE,
+            );
+            self.block(
+                seat + vec3(0., 0.614 + t * 0.113, 0.158 + t * 0.021),
+                vec3(1.97, 0.098, 0.04),
+                OAK,
+            );
+        }
         let mut state = 24601u32;
         let mut rand = || {
             state = state.wrapping_mul(1664525).wrapping_add(1013904223);
             (state >> 8) as f32 / 16777216.
         };
+        // Break up the bare horizon with loose stands of valley scrub.
+        for i in 0..252 {
+            let p = if i < 160 {
+                vec3(rand() * 92. - 56., -0.02, 24. + rand() * 38.)
+            } else {
+                vec3(-6. - rand() * 33., -0.02, -1.1 + rand() * 38.)
+            };
+            let size = 0.23 + rand().powi(3) * 1.07;
+            for _ in 0..6 {
+                let offset = vec3(rand() - 0.5, rand() * 0.29 + 0.12, rand() - 0.5) * size;
+                let color = [
+                    0.077 + rand() * 0.097,
+                    0.083 + rand() * 0.073,
+                    0.033 + rand() * 0.033,
+                    18.,
+                ];
+                self.oval(p + offset, vec3(0.49, 0.61, 0.51) * size, color);
+            }
+        }
         for i in 0..178 {
             let base = if i < 58 {
                 vec3(-2. + rand() * 10., -0.037, -2.45 - rand() * 1.68)

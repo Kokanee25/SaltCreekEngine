@@ -105,10 +105,20 @@ impl Gpu {
                 resource: buf.as_entire_binding(),
             })
             .collect();
+        let (tiles, sampler) = super::material::upload(&device, &queue);
+        let mut shaded = entries.clone();
+        shaded.push(BindGroupEntry {
+            binding: 6,
+            resource: BindingResource::TextureView(&tiles),
+        });
+        shaded.push(BindGroupEntry {
+            binding: 7,
+            resource: BindingResource::Sampler(&sampler),
+        });
         let group = device.create_bind_group(&BindGroupDescriptor {
             label: None,
             layout: &pipeline.get_bind_group_layout(0),
-            entries: &entries,
+            entries: &shaded,
         });
         let bake_entries: Vec<_> = entries.into_iter().filter(|e| e.binding != 3).collect();
         let bake_group = device.create_bind_group(&BindGroupDescriptor {
@@ -143,7 +153,12 @@ impl Gpu {
                 dir.extend(w as f32),
                 right.extend(h as f32),
                 up.extend(shot.mode as f32),
-                glam::vec4(spp as f32, offset as f32, u32::from(bounce) as f32, 0.),
+                glam::vec4(
+                    spp as f32,
+                    offset as f32,
+                    u32::from(bounce) as f32,
+                    shot.focus_distance(),
+                ),
             ];
             self.queue
                 .write_buffer(&self.params, 0, bytemuck::cast_slice(&uniforms));

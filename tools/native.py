@@ -15,6 +15,7 @@ SHOTS = {
     "lamplight": "Oil lamps",
     "street": "Street entrance",
     "gallery": "From the gallery",
+    "counter": "Brass, glass and wood",
 }
 
 
@@ -45,6 +46,12 @@ def verify(out, width, samples):
     if (report["probe_grid"] != [22, 12, 23] or report["probe_buffer_bytes"] != 6072 * 64
             or any(row["diffuse_bounce"] != (row["image"] != "street.jpg") for row in report["shots"])):
         raise ValueError("Unexpected probe grid or lighting mode")
+    if report["material_texture_bytes"] != 4194300:
+        raise ValueError("Expected three complete RGBA8 mip chains")
+    for row in report["shots"]:
+        close = row["image"] == "counter.jpg"
+        if row["samples"] != (min(32, 2*samples) if close else samples) or (row["lens_focus_m"] > 0) != close:
+            raise ValueError("Unexpected sample count or lens setting")
     seen = []
     for name in SHOTS:
         path = out / f"{name}.jpg"
@@ -61,15 +68,16 @@ def verify(out, width, samples):
             seen.append(plane)
     info = (f"{count:,} solids · {report['light_count']} light sources · "
             f"{report['scene_buffer_bytes']:,} bytes for the three scene buffers. "
-            f"The light grid adds {report['probe_buffer_bytes']:,} bytes. "
+            f"The light grid adds {report['probe_buffer_bytes']:,} bytes and "
+            f"the three texture layers add {report['material_texture_bytes']:,} bytes including mipmaps. "
             "This excludes process memory, frame buffers and driver allocations.")
     notes = [
         "The New Occidental · standalone Vulkan study", "",
-        "Tap a picture to open it. Compare the glass around each flame, the sheen on the bar "
-        "and the shaded wood under the gallery. The numbers below describe the new pictures.",
-        "", f"{width} × {size[1]} · {samples} samples per pixel · {report['adapter']}", "", info, "",
+        "Tap an image to open it. Start with the close-up, then compare the wood grain, "
+        "mirrors and balcony trim against the previous five views. These numbers describe the new frames.",
+        "", f"{width} × {size[1]} · {samples} samples per pixel ({min(32,2*samples)} at the counter) · {report['adapter']}", "", info, "",
         "The renderer reads Western's published floor plan and builds its own surfaces and furniture. "
-        "The four interiors use a single bounce from 6,072 lighting probes. Thin walls can leak light. "
+        "The interiors use a single bounce from 6,072 lighting probes. Thin walls can leak light. "
         "There are no actors or surrounding town in this static study.",
         "", "Timings include GPU work and readback on this runner. Software Vulkan timings cannot predict gameplay FPS.",
     ]
@@ -99,7 +107,7 @@ if __name__ == "__main__":
     p.add_argument("--output", type=Path, default=Path("out/native"))
     p.add_argument("--width", type=int, default=1280)
     p.add_argument("--samples", type=int, default=8)
-    p.add_argument("--verify", action="store_true", help="Check the five JPEGs with Pillow")
+    p.add_argument("--verify", action="store_true", help="Check the six JPEGs with Pillow")
     args = p.parse_args()
     plan(args.spec)
     subprocess.run(["cargo", "build", "--release", "--locked"], check=True)

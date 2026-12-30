@@ -1,6 +1,7 @@
 //! Offline Vulkan renderer. Coordinates are metres, +Y up, +Z into the lot.
 mod building;
 mod gpu;
+mod material;
 mod props;
 mod scene;
 use glam::{vec3, Vec3};
@@ -14,6 +15,15 @@ struct Shot {
     focus: Vec3,
     fov: f32,
     mode: u32,
+}
+impl Shot {
+    fn focus_distance(&self) -> f32 {
+        if self.name == "counter" {
+            self.eye.distance(self.focus)
+        } else {
+            0.
+        }
+    }
 }
 const SHOTS: &[Shot] = &[
     Shot {
@@ -51,6 +61,13 @@ const SHOTS: &[Shot] = &[
         fov: 62.,
         mode: 1,
     },
+    Shot {
+        name: "counter",
+        eye: vec3(3.28, 2.39, 4.42),
+        focus: vec3(2.47, 2.208, 5.25),
+        fov: 34.,
+        mode: 2,
+    },
 ];
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
@@ -62,7 +79,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     };
     if !(2..=5).contains(&args.len()) {
         return Err(
-            "render SPEC.json OUT [WIDTH] [SAMPLES] [saloon|last-light|lamplight|street|gallery] [--direct]"
+            "render SPEC.json OUT [WIDTH] [SAMPLES] [saloon|last-light|lamplight|street|gallery|counter] [--direct]"
                 .into(),
         );
     }
@@ -99,7 +116,12 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         }
         let start = Instant::now();
         let active = bounce && shot.mode != 3;
-        let raw = gpu.draw(shot, spp, active)?;
+        let samples = if shot.focus_distance() > 0. {
+            (spp * 2).min(32)
+        } else {
+            spp
+        };
+        let raw = gpu.draw(shot, samples, active)?;
         let ms = start.elapsed().as_millis();
         let rgb = filter(&raw, w as usize, h as usize);
         let spread = rgb.iter().copied().max().unwrap() - rgb.iter().copied().min().unwrap();
@@ -114,11 +136,11 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             jpeg_encoder::ColorType::Rgb,
         )?;
         eprintln!("{filename} {ms} ms");
-        shots.push(json!({"image":filename,"render_readback_ms":ms,"eye":shot.eye.to_array(),"focus":shot.focus.to_array(),"vertical_fov":shot.fov,"diffuse_bounce":active}));
+        shots.push(json!({"image":filename,"render_readback_ms":ms,"eye":shot.eye.to_array(),"focus":shot.focus.to_array(),"vertical_fov":shot.fov,"lens_focus_m":shot.focus_distance(),"samples":samples,"diffuse_bounce":active}));
     }
     let report = json!({"building":spec["id"],"renderer":"SaltCreekEngine Vulkan","adapter":gpu.adapter,
  "dimensions":[w,h],"samples_per_pixel":spp,"primitives":count,"bvh_nodes":bvh.len(),"light_count":scene.lights.len(),
- "probe_grid":gpu::GRID,"probe_buffer_bytes":gpu::PROBE_BYTES,
+ "material_texture_bytes":material::BYTES,"probe_grid":gpu::GRID,"probe_buffer_bytes":gpu::PROBE_BYTES,
  "scene_buffer_bytes":bytes,"import_and_bvh_ms":setup,"shots":shots});
     fs::write(
         out.join("native.json"),
