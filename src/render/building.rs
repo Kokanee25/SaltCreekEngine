@@ -473,6 +473,40 @@ impl Scene {
             );
         }
         self.sign(&s["front"], width * 0.5);
+        // Set dressing for the otherwise empty front lot, clear of the stairs.
+        for x in [1.4, 4.3, 7.2] {
+            let base = vec3(x, 0., -3.75);
+            self.tube(base + Y * 0.6, 0.087, 1.25, OAK);
+            for y in [0.947, 1.14] {
+                self.tube(base + Y * y, 0.092, 0.044, IRON);
+            }
+        }
+        self.line(
+            vec3(1.1, 1.07, -3.876),
+            vec3(7.5, 1.07, -3.876),
+            0.144,
+            0.144,
+            OAK,
+            true,
+        );
+        let mut state = 24601u32;
+        let mut rand = || {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            (state >> 8) as f32 / 16777216.
+        };
+        for i in 0..178 {
+            let base = if i < 58 {
+                vec3(-2. + rand() * 10., -0.037, -2.45 - rand() * 1.68)
+            } else {
+                vec3(15.1 + rand() * 4.3, -0.037, rand() * 22.)
+            };
+            let size = 0.062 + rand() * 0.255;
+            for _ in 0..9 {
+                let tip = vec3(rand() - 0.5, rand() * 0.93 + 0.36, rand() - 0.5) * size;
+                let straw = [0.24 + rand() * 0.205, 0.16 + rand() * 0.112, 0.043, 0.];
+                self.beam(base + tip * vec3(0.34, 0., 0.34), base + tip, 0.013, straw);
+            }
+        }
         self.block(
             vec3(0., -0.14, 0.),
             vec3(420., 0.24, 420.),

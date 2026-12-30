@@ -1,7 +1,7 @@
 name: Native Occidental
 on:
   push:
-    branches: [experiment/occidental-native, main]
+    branches: [experiment/occidental-native, experiment/occidental-bounce, main]
     paths:
       - "src/render/**"
       - "tools/native.py"
@@ -65,8 +65,10 @@ jobs:
           cd stills
           tag="native-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
           base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag"
-          for scene in saloon last-light lamplight street gallery; do
-            printf '## %s\n\n[![%s](%s/%s.jpg)](%s/%s.jpg)\n\n' "${scene^}" "$scene" "$base" "$scene" "$base" "$scene" >> notes.md
+          previous="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/native-2-1"
+          for scene in lamplight saloon last-light gallery street; do
+            printf '\n## %s\n\n**New**\n\n[![%s](%s/%s.jpg)](%s/%s.jpg)\n\n' "${scene^}" "$scene" "$base" "$scene" "$base" "$scene" >> notes.md
+            printf '**Original**\n\n[![Original %s](%s/%s.jpg)](%s/%s.jpg)\n\n' "$scene" "$previous" "$scene" "$previous" "$scene" >> notes.md
           done
           echo "Source $GITHUB_SHA" >> notes.md
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
