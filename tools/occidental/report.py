@@ -57,6 +57,8 @@ def measure(folder, report):
         change, drift = difference(frames[1]), difference(frames[2])
         if change == 0:
             raise ValueError(f"No visible treatment for {key}")
+        if drift >= change:
+            raise ValueError(f"Reset drift obscures the lighting change for {key}")
         result[key] = {"change": change, "drift": drift, "clear": change > 2 * drift, "shots": shots}
     return result
 

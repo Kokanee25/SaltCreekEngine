@@ -103,14 +103,15 @@ func _run() -> void:
 				ss.redo()
 			await _ticks(75)
 			await room_api.settle(self)
-		# Keep 24 unpaused steps in a full capture. On software Vulkan, only
-		# submit the last two to the viewport before freezing the scene.
-		if software:
+		# The first view needs the complete warm-up to initialize reflections.
+		# Later views keep the unpaused steps but can skip costly CPU draws.
+		var skip_draws := software and key != "noon"
+		if skip_draws:
 			await _ticks(22)
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-		await _draw(2 if software else (10 if quick else 24))
+		await _draw(2 if skip_draws else (10 if quick else 24))
 		paused = true
-		var settle_frames := 3 if software else (6 if quick else 12)
+		var settle_frames := 5 if software else (6 if quick else 12)
 		if key == "cloud":
 			_cloud()
 		if key in ["gold","breach"]:
