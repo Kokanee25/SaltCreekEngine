@@ -120,6 +120,14 @@ const surfaceShader=`#version 300 es
   }
   float sat(float x){return clamp(x,0.,1.);}
   float pow5(float x){float y=x*x;return x*y*y;}
+  float scratch(vec2 p,vec2 axis){
+    vec2 u=vec2(dot(p,axis)*9.,dot(p,vec2(axis.y,-axis.x))*65.);
+    float s=fract(sin(dot(floor(u),vec2(73.1,42.3)))*1398.51);
+    vec2 d=fract(u)-.5;
+    float crosscut=abs(d.y+.43*(s-.5)+d.x*(s-.68)*.7);
+    return smoothstep(.68,.87,s)*(1.-smoothstep(.11,.48,abs(d.x)))*
+      (1.-smoothstep(.001,.014+fwidth(u.y),crosscut))/(1.+fwidth(u.y)*23.);
+  }
 
   // GGX distribution with a finite source width and Schlick Fresnel.
   vec3 direct(vec3 n,vec3 v,vec3 l,vec3 base,vec3 f0,float rough,float source){
@@ -220,10 +228,19 @@ const surfaceShader=`#version 300 es
       if(m==7.){
         rough=.066+.42*gloss+.08*dirt;bump*=.21;
         if(n.y>.91){
-          float d=min(abs(length(p.xz-vec2(2.731,5.482))-.042),abs(length(p.xz-vec2(2.599,5.046))-.037));
-          float ring=(1.-smoothstep(.0009,.0038,d))*smoothstep(.32,.57,texture(soil,p.xz*5.).r);
-          float mark=ring+.32*smoothstep(.58,.78,texture(soil,st*vec2(.8,6.)).r);
-          c=mix(c,vec3(.54,.29,.13),.26*mark);rough+=.34*mark;bump.x+=mark*.04;
+          vec2 t=p.xz;
+          float fibres=texture(wood,t.yx*vec2(.92,3.8)).r;
+          float grit=texture(soil,t*7.).r;
+          float d=min(abs(length(t-vec2(2.731,5.482))-.034),abs(length(t-vec2(2.665,5.221))-.037));
+          float ring=(1.-smoothstep(.0004,.0022,d+.002*(grit-.41)))*smoothstep(.28,.64,grit);
+          float cut=scratch(t,vec2(.87,.5))+scratch(t,vec2(-.24,.97))+scratch(t,vec2(.42,-.91));
+          float joint=abs(fract((p.x-2.015)/.2175+.5)-.5)*.2175;
+          float seam=1.-smoothstep(.0001,.0011,joint+fibres*.0005);
+          c*=vec3(.88,1.36,2.1)*(.44+fibres*1.76)*(.81+.48*grit);
+          c=mix(c,vec3(.45,.25,.128),sat(.28*ring+.61*cut));
+          c*=1.-.81*seam;
+          rough=clamp(.13+.24*gloss+.20*grit+.18*ring+.35*cut-.11*fibres,.14,.82);
+          bump=bump*1.55+vec2(.067*ring+.096*cut+.15*seam,.026*(grit-.4));
         }
       }else if(floorboard){
         float nails=length(vec2(abs(st.x)-width+.035,abs(st.y)-max(h.x,h.z)+.025));
@@ -356,8 +373,23 @@ const surfaceShader=`#version 300 es
           texture(mirrorMap,uv+delta*vec2(-1.,1.)).rgb+texture(mirrorMap,uv+delta*vec2(1.,-1.)).rgb);
         col=mix(col,env*vec3(.59,.54,.42),.84);
       }else if(mode==0&&m==7.&&geom.y>.95&&eye.y>2.046){
-        env=texture(counterMap,uv+bump*.043).rgb;
-        col+=env*(.052+grazing*.43)*(1.-rough);
+        vec2 smear=vec2(.001,.004)*rough*4.;
+        vec2 ref=uv+bump*.061;
+        env=.4*texture(counterMap,ref).rgb+.3*(texture(counterMap,ref+smear).rgb+texture(counterMap,ref-smear).rgb);
+        vec2 t=p.xz;
+        float baseDist=min(length(t-vec2(2.50,5.25))-.081,length(t-vec2(2.54,5.533))-.044);
+        vec2 cup=t-vec2(2.682,5.388);
+        baseDist=min(baseDist,length(cup)-.033);
+        float coin=min(min(length(t-vec2(2.70,5.308))-.015,length(t-vec2(2.727,5.267))-.014),
+          length(t-vec2(2.666,5.278))-.013);
+        float contact=(.18+.82*smoothstep(-.003,.023,baseDist))*(.2+.8*smoothstep(-.0003,.005,coin));
+        vec2 ray=vec2(dot(cup,vec2(.797,.604)),dot(cup,vec2(-.604,.797)));
+        float shade=length((ray-vec2(.036,0.))*vec2(12.,26.));
+        float caustic=abs(length((ray-vec2(.037,0.))*vec2(.6,1.))-.029);
+        col*=mix(.31,.124,night)*mix(.44,1.,smoothstep(.69,1.26,shade));
+        col+=vec3(.17,.052,.008)*night*(1.-smoothstep(.0002,.005,caustic))*smoothstep(.034,.083,ray.x);
+        col+=env*(.102+grazing*.27)*(1.-rough);
+        col*=contact;
       }else{
         col+=env*mix(f0,vec3(1.),grazing)*(1.-rough*.73);
       }

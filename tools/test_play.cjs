@@ -3,12 +3,27 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const Live = require('../web/sim.js');
 const data = fs.readFileSync('out/live/occidental.bin');
-const scene = Live.unpack(data.buffer.slice(data.byteOffset, data.byteOffset + data.length));
+const buffer=data.buffer.slice(data.byteOffset, data.byteOffset + data.length);
+const scene = Live.unpack(buffer);
+assert.ok(data.equals(Buffer.from(buffer)),'Staging must preserve the source for future loads');
 const game = new Live.Game(scene);
 const ticks = (n, forward=0) => { for(let i=0;i<n;i++)game.tick(0,forward); };
 assert.equal(scene.boards,1569);
 assert.equal(scene.lamps.length,24*4);
 assert.ok(scene.lamps[3]>1 && scene.lamps[7]>1,'Counter lamps come first');
+const {vertices,indices,opaque}=require('../web/counter.js').geometry();
+assert.ok(vertices.every(Number.isFinite)&&vertices.length%10===0);
+assert.ok(indices.every(i=>i<vertices.length/10)&&indices.length%3===0);
+assert.ok(opaque>0&&opaque<indices.length&&opaque%3===0);
+for(let i=0;i<indices.length;i++){
+  const j=indices[i]*10;
+  assert.equal(vertices[j+9]>=9,i>=opaque,'Glass follows the opaque pass');
+  assert.ok(Math.abs(Math.hypot(vertices[j+3],vertices[j+4],vertices[j+5])-1)<.001);
+}
+const setting=scene.objects.filter(o=>o.feature);
+assert.ok(setting.length>0&&setting.every(o=>!o.board));
+const pour=setting.find(o=>o.mat===17);
+assert.ok(pour&&Math.hypot(pour.c[0]-2.682,pour.c[2]-5.388)<.001);
 const {lampField}=require('../web/light.js');
 const field=lampField(scene.lamps);
 assert.equal(field.data.byteLength,field.w*field.h*field.d*4);
@@ -17,7 +32,7 @@ assert.ok(energy(...scene.lamps.slice(32,35))>150,'Hanging light illuminates the
 assert.equal(energy(13,1,14),0,'Far corner stays unlit');
 const html=fs.readFileSync('out/live/index.html','utf8');
 assert.ok(!html.includes('@MAPS@')&&!html.includes('@DATA@'));
-for(const script of ['sim','bounce','light','finish','draw','input']){
+for(const script of ['counter','sim','bounce','light','finish','draw','input']){
   const source=fs.readFileSync('web/'+script+'.js','utf8').replaceAll('\r\n','\n').trim();
   assert.ok(html.replaceAll('\r\n','\n').includes(source),'Check embedded '+script);
 }
