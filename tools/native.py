@@ -42,6 +42,9 @@ def verify(out, width, samples):
         raise ValueError("Unexpected scene, renderer or sampling settings")
     if [row["image"] for row in report["shots"]] != [f"{key}.jpg" for key in SHOTS]:
         raise ValueError("Missing or reordered camera")
+    if (report["probe_grid"] != [22, 12, 23] or report["probe_buffer_bytes"] != 6072 * 64
+            or any(row["diffuse_bounce"] != (row["image"] != "street.jpg") for row in report["shots"])):
+        raise ValueError("Unexpected probe grid or lighting mode")
     seen = []
     for name in SHOTS:
         path = out / f"{name}.jpg"
@@ -58,17 +61,36 @@ def verify(out, width, samples):
             seen.append(plane)
     info = (f"{count:,} solids · {report['light_count']} light sources · "
             f"{report['scene_buffer_bytes']:,} bytes for the three scene buffers. "
+            f"The light grid adds {report['probe_buffer_bytes']:,} bytes. "
             "This excludes process memory, frame buffers and driver allocations.")
     notes = [
         "The New Occidental · standalone Vulkan study", "",
-        "Open any image individually. Both the measurements and the JPEGs come from one native run.",
+        "Tap a picture to open it. Compare the glass around each flame, the sheen on the bar "
+        "and the shaded wood under the gallery. The numbers below describe the new pictures.",
         "", f"{width} × {size[1]} · {samples} samples per pixel · {report['adapter']}", "", info, "",
         "The renderer reads Western's published floor plan and builds its own surfaces and furniture. "
-        "There are no actors or surrounding town in this study. The light and materials are experimental.",
+        "The four interiors use a single bounce from 6,072 lighting probes. Thin walls can leak light. "
+        "There are no actors or surrounding town in this static study.",
         "", "Timings include GPU work and readback on this runner. Software Vulkan timings cannot predict gameplay FPS.",
     ]
     (out / "notes.md").write_text("\n".join(notes)+"\n", encoding="utf8")
     print(info)
+
+
+def check_bounce(binary, spec):
+    """Measure the effect of the probe pass with identical camera and sampling."""
+    from PIL import Image, ImageStat, ImageChops
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory() as tmp:
+        on, off = Path(tmp) / "on", Path(tmp) / "off"
+        for out, flags in [(on, []), (off, ["--direct"])]:
+            subprocess.run([str(binary), "render", str(spec), str(out), "320", "2", *flags], check=True)
+        for name in SHOTS:
+            with Image.open(on / f"{name}.jpg") as a, Image.open(off / f"{name}.jpg") as b:
+                delta = sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3
+                print(f"{name} mean absolute RGB change with probes {delta:.2f}/255")
+                if (name == "street" and delta != 0) or (name != "street" and delta < 0.5):
+                    raise ValueError(f"Unexpected lighting control result for {name}")
 
 
 if __name__ == "__main__":
@@ -86,3 +108,4 @@ if __name__ == "__main__":
                     str(args.width), str(args.samples)], check=True)
     if args.verify:
         verify(args.output, args.width, args.samples)
+        check_bounce(binary.resolve(), args.spec)

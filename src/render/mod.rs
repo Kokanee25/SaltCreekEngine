@@ -54,9 +54,15 @@ const SHOTS: &[Shot] = &[
 ];
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let bounce = args.last().is_none_or(|arg| arg != "--direct");
+    let args = if bounce {
+        args
+    } else {
+        &args[..args.len() - 1]
+    };
     if !(2..=5).contains(&args.len()) {
         return Err(
-            "render SPEC.json OUT [WIDTH] [SAMPLES] [saloon|last-light|lamplight|street|gallery]"
+            "render SPEC.json OUT [WIDTH] [SAMPLES] [saloon|last-light|lamplight|street|gallery] [--direct]"
                 .into(),
         );
     }
@@ -92,7 +98,8 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             continue;
         }
         let start = Instant::now();
-        let raw = gpu.draw(shot, spp)?;
+        let active = bounce && shot.mode != 3;
+        let raw = gpu.draw(shot, spp, active)?;
         let ms = start.elapsed().as_millis();
         let rgb = filter(&raw, w as usize, h as usize);
         let spread = rgb.iter().copied().max().unwrap() - rgb.iter().copied().min().unwrap();
@@ -107,10 +114,11 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             jpeg_encoder::ColorType::Rgb,
         )?;
         eprintln!("{filename} {ms} ms");
-        shots.push(json!({"image":filename,"render_readback_ms":ms,"eye":shot.eye.to_array(),"focus":shot.focus.to_array(),"vertical_fov":shot.fov}));
+        shots.push(json!({"image":filename,"render_readback_ms":ms,"eye":shot.eye.to_array(),"focus":shot.focus.to_array(),"vertical_fov":shot.fov,"diffuse_bounce":active}));
     }
     let report = json!({"building":spec["id"],"renderer":"SaltCreekEngine Vulkan","adapter":gpu.adapter,
  "dimensions":[w,h],"samples_per_pixel":spp,"primitives":count,"bvh_nodes":bvh.len(),"light_count":scene.lights.len(),
+ "probe_grid":gpu::GRID,"probe_buffer_bytes":gpu::PROBE_BYTES,
  "scene_buffer_bytes":bytes,"import_and_bvh_ms":setup,"shots":shots});
     fs::write(
         out.join("native.json"),

@@ -66,6 +66,9 @@ fn hit_time(s:Item,o:vec3f,d:vec3f)->f32{
 }
 // Secondary visibility rays traverse glass and lamp chimneys.
 fn trace(o:vec3f,d:vec3f,limit:f32,shadow:bool)->Hit{
+ return intersect(o,d,limit,shadow,false);
+}
+fn intersect(o:vec3f,d:vec3f,limit:f32,shadow:bool,glass:bool)->Hit{
  var best=Hit(limit,none);
  let iv=reciprocal(d);
  var i=0u;
@@ -79,6 +82,7 @@ fn trace(o:vec3f,d:vec3f,limit:f32,shadow:bool)->Hit{
   let id=n.leaf-1u;
   let s=solids[id];
   if s.paint.w==4. && (shadow ||cam.up.w!=3.){continue;}
+  if !glass && s.paint.w==8.{continue;}
   if shadow && s.paint.w==3.{continue;}
   let t=hit_time(s,o,d);
   if t<best.t{best=Hit(t,id);if shadow{return best;}}
@@ -98,10 +102,27 @@ fn normal(s:Item,p:vec3f)->vec3f{
  }else{n=u/s.halfsize.xyz;}
  return normalize(rotate(s.inverse*vec4f(-1,-1,-1,1),n));
 }
+// Round the shading normal at milled edges while keeping visibility rays
+// on the geometric face. Radius is limited by the thinnest dimension.
+fn finish(s:Item,p:vec3f,n:vec3f)->vec3f{
+ let h=s.halfsize.xyz;
+ let r=min(mn(h)*.42,select(.008,.014,s.paint.w==7.));
+ var q=rotate(s.inverse,n);
+ if s.center.w==0.{
+  let inset=h-r;
+  q=normalize(p-clamp(p,-inset,inset));
+ }else if s.center.w==1.{
+  let v=max(vec2f(length(p.xz),abs(p.y))-h.xy+r,vec2f(0.));
+  let side=p.xz/max(.00001,length(p.xz));
+  q=normalize(vec3f(side.x*v.x,sign(p.y)*v.y,side.y*v.x));
+ }
+ let world=rotate(s.inverse*vec4f(-1,-1,-1,1),q);
+ return select(world,-world,dot(world,n)<0.);
+}
 // Board grain follows each member's long axis in its own space.
 fn base(s:Item,p:vec3f,n:vec3f)->vec3f{
  var c=s.paint.xyz;
- if s.paint.w==1.{
+ if s.paint.w==1. || s.paint.w==7.{
   let h=s.halfsize.xyz;
   let key=hash(vec3f(s.halfsize.w,1.,3.));
   var uv=vec2f(p.x,p.y+p.z);
@@ -110,18 +131,36 @@ fn base(s:Item,p:vec3f,n:vec3f)->vec3f{
   uv+=vec2f(key*15.,key*2.);
   let warp=noise(uv*vec2f(2.1,6.));
   let knots=noise(uv*vec2f(1.67,3.88));
-  let grain=uv.y*87.+warp*1.6+knots*3.8+1.3*sin(uv.x*2.4);
+  let knot=length((fract(uv*vec2f(.68,2.31))-.5)*vec2f(9.,5.));
+  let heart=(1.-smoothstep(.06,.68,knot))*smoothstep(.52,.83,knots);
+  let grain=uv.y*112.+heart*5.+warp*1.6+knots*3.8+1.3*sin(uv.x*2.4);
   let rings=.5+.5*sin(grain*2.2+sin(grain*.63));
   let lines=noise(vec2f(uv.x*7.,grain*3.8));
   let tint=.73+key*.32+warp*.29+(lines-.5)*.39-.23*pow(rings,4.);
-  c*=tint*(1.-.38*smoothstep(.815,.98,knots));
+  c*=tint*(1.-.68*heart);
+  let pore=noise(vec2f(uv.x*12.,grain*4.75));
+  c*=1.-.38*smoothstep(.69,.88,pore);
   c*=.78+.34*noise(uv*vec2f(.75,8.3));
   let edge=h-abs(p);
   let edge2=max(min(edge.x,edge.y),min(max(edge.x,edge.y),edge.z));
-  if s.center.w==0.{c*=.47+.53*smoothstep(.0,.005,edge2);}
+  if s.center.w==0.{
+   let wear=(1.-smoothstep(.0,.018,edge2))*smoothstep(.34,.89,lines);
+   c=mix(c,vec3f(.52,.31,.159),wear*.59);
+   c*=.52+.48*smoothstep(.0,.003,edge2);
+  }
+ }else if s.paint.w==2.{
+  let oxide=noise(vec2f(p.x+p.z,p.y+p.z)*27.);
+  c*=.75+.33*oxide;
+  if c.x>.32{c=mix(c,vec3f(.08,.10,.042),.58*smoothstep(.71,.95,oxide));}
  }else if s.paint.w==6.{
-  c*=.32+noise(p.xz*1.1)*.52+noise(p.xz*48.)*.29+noise(p.xz*7.)*.32;
-  c*=.63+.37*smoothstep(.0,.108,abs(abs(p.z+7.6+sin(p.x*.27)*.21)-.79));
+  let soil=noise(p.xz*.65)*.46+noise(p.xz*3.)*.22+noise(p.xz*14.)*.17+noise(p.xz*59.)*.15;
+  c=mix(vec3f(.128,.063,.032),vec3f(.59,.403,.253),smoothstep(.19,.78,soil));
+  let road=p.z+6.8+sin(p.x*.27)*.28+noise(p.xz*5.)*.047;
+  let rut=min(abs(abs(road)-.763),abs(abs(road-.53)-.78));
+  c*=.45+.55*smoothstep(.0,.196,rut);
+  c*=.49+.74*noise(p.xz*101.)+.19*noise(p.xz*24.);
+  c*=.77+.23*smoothstep(.0,1.1,abs(road));
+  c=mix(c,vec3f(.363,.247,.147),.88*smoothstep(13.,57.,length(p.xz-vec2f(6.,0.))));
  }else if s.paint.w==0.{c*=.83+.29*noise(vec2f(p.x+p.z,p.y+p.z)*159.);}
  return c;
 }
@@ -135,7 +174,10 @@ fn sky(d:vec3f,night:bool)->vec3f{
  for(var i=0;i<3;i++){
   let p=normalize(d.xz+vec2f(1.e-7))+f32(i)*6.;
   let slope=.105-.043*f32(i)+.081*(noise(p*7.)-.5)+.039*(noise(p*21.)-.5)+.011*(noise(p*88.)-.5)+.004*noise(p*413.);
-  let land=mix(vec3f(.53,.52,.54),vec3f(.179,.134,.108),f32(i)*.5)*(.92+.19*noise(p*127.));
+  let uvRock=vec2f(atan2(d.z,d.x),d.y)*vec2f(1.28,.83)+f32(i);
+  let ridge=abs(noise(uvRock*35.)-.5)+.31*noise(uvRock*171.)+.13*noise(uvRock*461.);
+  let tint=mix(vec3f(.48,.52,.595),vec3f(.208,.178,.136),f32(i)*.5);
+  let land=mix(tint*(.82+.42*ridge),vec3f(.74,.626,.48),.35*clamp(7.*(slope-d.y),0.,1.));
   result=mix(result,land,1.-smoothstep(slope-.002,slope+.003,d.y));
  }
  return result;
@@ -145,13 +187,134 @@ fn glint(n:vec3f,v:vec3f,l:vec3f,rough:f32)->f32{
  let nh=max(0.,dot(h,n));
  let a=rough*rough;
  let f=nh*nh*(a-1.)+1.;
- return a/(3.14159*f*f+.0001);
+ let nv=max(.001,dot(n,v));
+ let nl=max(.001,dot(n,l));
+ let masking=nl*sqrt(nv*nv*(1.-a)+a)+nv*sqrt(nl*nl*(1.-a)+a);
+ // Height-correlated Smith visibility times GGX distribution, scaled
+ // by pi because direct lighting already includes the Lambert factor.
+ return min(64.,a/(2.*masking*f*f+.00001));
 }
-fn shade(o:vec3f,d:vec3f)->vec3f{
+// First-order directional irradiance, in linear RGB. Each workgroup gathers
+// one location. A probe records light returned from the first opaque hit,
+// including off-screen surfaces, and daylight arriving through openings.
+struct Probe { mean:vec4f, x:vec4f, y:vec4f, z:vec4f }
+@group(0) @binding(5) var<storage,read_write> probes:array<Probe>;
+var<workgroup> moments:array<Probe,64>;
+const dims=vec3u(22,12,23);
+const origin=vec3f(.27,1.19,.29);
+const pitch=vec3f(.58,.61,.58);
+fn cell(ix:vec3u)->u32{return ix.x+dims.x*(ix.y+dims.y*ix.z);}
+fn solar()->vec3f {
+ return normalize(select(select(vec3f(.57,.305,-.98),vec3f(.98,.285,-.34),cam.up.w==1.),vec3f(.95,.52,-.51),cam.up.w==3.));
+}
+fn sun_color()->vec3f {
+ return select(vec3f(3.34,2.84,2.32),vec3f(5.3,3.17,1.39),cam.up.w==1.);
+}
+fn lamp_color()->vec3f{return vec3f(1.,.585,.268);}
+fn lamp_power(power:f32,sq:f32)->f32{
+ return power*select(.043,.84,cam.up.w==2.)/(.13+sq*1.1+sq*sq*.109);
+}
+fn gather(o:vec3f,d:vec3f)->vec4f{
+ let h=trace(o,d,34.,false);
+ let night=cam.up.w==2.;
+ if h.id==none {
+  return vec4f(select(vec3f(.56,.76,1.06),vec3f(.029,.055,.122),night),1.);
+ }
+ let s=solids[h.id];
+ let p=o+h.t*d;
+ let n=normal(s,rotate(s.inverse,p-s.center.xyz));
+ // Backfaces imply an origin inside a solid, including ceiling or post.
+ if dot(n,d)>0. || h.t<.035{return vec4f(0.);}
+ if s.paint.w==3.{return vec4f(s.paint.xyz*select(.34,1.9,night),1.);}
+ let bias=p+n*.002;
+ let sun=solar();
+ var flux=vec3f(0.);
+ if !night && dot(n,sun)>0. && trace(bias,sun,60.,true).id==none {
+  flux+=sun_color()*dot(n,sun);
+ }
+ if night {
+  for(var k=0u;k<arrayLength(&lights);k++){
+   let lamp=lights[k];
+   let delta=lamp.xyz-p;
+   let sq=dot(delta,delta);
+   if sq>12. || dot(n,delta)<=0.{continue;}
+   let l=normalize(delta);
+   let amount=lamp_power(lamp.w,sq)*dot(n,l);
+   if amount>.012 && trace(bias,l,sqrt(sq)-.075,true).id==none{
+    flux+=lamp_color()*amount;
+   }
+  }
+ }
+ let reflected=flux*s.paint.rgb*select(.8,.16,s.paint.w==2.);
+ return vec4f(min(reflected,vec3f(1.85)),1.);
+}
+@compute @workgroup_size(64)
+fn bake(@builtin(workgroup_id) ix:vec3u,@builtin(local_invocation_index) k:u32){
+ let o=origin+vec3f(ix)*pitch;
+ var sum=Probe();
+ for(var i=k;i<128u;i+=64u){
+  let y=1.-(f32(i)+.5)/64.;
+  let phi=f32(i)*2.39996323+hash(vec3f(ix))*tau;
+  let r=sqrt(1.-y*y);
+  let dir=vec3f(r*cos(phi),y,r*sin(phi));
+  let incoming=gather(o,dir);
+  sum.mean+=incoming;
+  sum.x+=incoming*dir.x;
+  sum.y+=incoming*dir.y;
+  sum.z+=incoming*dir.z;
+ }
+ moments[k]=sum;
+ workgroupBarrier();
+ for(var stride=32u;stride>0u;stride/=2u){
+  if k<stride{
+   let b=moments[k+stride];
+   moments[k].mean+=b.mean;
+   moments[k].x+=b.x;
+   moments[k].y+=b.y;
+   moments[k].z+=b.z;
+  }
+  workgroupBarrier();
+ }
+ if k==0u{
+  let a=moments[0];
+  let inv=1./max(1.,a.mean.w);
+  probes[cell(ix)]=Probe(vec4f(a.mean.rgb*inv,smoothstep(62.,112.,a.mean.w)),a.x*inv,a.y*inv,a.z*inv);
+ }
+}
+fn irradiance(p:vec3f,n:vec3f)->vec3f{
+ let grid=clamp((p+n*.16-origin)/pitch,vec3f(0.),vec3f(dims)-1.001);
+ let f=fract(grid);
+ var total=vec3f(0.);
+ var weight=0.;
+ for(var i=0u;i<8u;i++){
+  let side=vec3u(i,i>>1u,i>>2u)&vec3u(1u);
+  let w=mix(1.-f,f,vec3f(side));
+  let ix=vec3u(grid)+side;
+  let q=probes[cell(ix)];
+  let facing=smoothstep(-.19,.055,dot(origin+vec3f(ix)*pitch-p,n));
+  let amount=w.x*w.y*w.z*q.mean.w*facing;
+  let first=q.x.rgb*n.x+q.y.rgb*n.y+q.z.rgb*n.z;
+  total+=amount*max(q.mean.rgb*.14,q.mean.rgb+1.72*first);
+  weight+=amount;
+ }
+ return total/max(.08,weight);
+}
+fn fresnel(f0:vec3f,v:vec3f,h:vec3f)->vec3f{
+ return f0+(1.-f0)*pow(1.-clamp(dot(v,h),0.,1.),5.);
+}
+fn shade(o:vec3f,d:vec3f,phase:f32,angle:f32)->vec3f{
  let night=cam.up.w==2.;
  let street=cam.up.w==3.;
- let late=cam.up.w==1.;
- let ray=trace(o,d,far,false);
+ var ray=intersect(o,d,far,false,true);
+ var rim=0.;
+ if ray.id!=none && solids[ray.id].paint.w==8.{
+  let shell=solids[ray.id];
+  let local=rotate(shell.inverse,o+d*ray.t-shell.center.xyz);
+  let incidence=abs(dot(normal(shell,local),d));
+  rim=.035+.82*pow(1.-min(1.,incidence),2.2);
+  // Thin shell approximation. Skip overlapping chimney parts on transmission.
+  ray=trace(o,d,far,false);
+ }
  if ray.id==none{return sky(d,night);}
  let s=solids[ray.id];let kind=s.paint.w;
  let p=o+d*ray.t;
@@ -159,15 +322,19 @@ fn shade(o:vec3f,d:vec3f)->vec3f{
  var n=normal(s,local);
  if dot(n,d)>0.{n= -n;}
  let bias=p+.0017*n;
+ n=finish(s,local,n);
  let v= -d;
  let c=base(s,local,n);
  let metal=kind==2.;
- let polished=metal||kind==5.||kind==4.;
- let rough=select(.53,.184,polished);
+ let polished=metal||kind==5.||kind==4.||kind==7.;
+ let scuff=noise(local.xz*vec2f(21.,6.));
+ var rough=select(.49,.127,polished);
+ if kind==7.{rough=.095+.14*scuff;}
+ if metal && c.x<.21{rough=.43;}
  let spec=select(vec3f(.037),c,metal);
  let indoor=p.z>-.08 && p.x>0. && p.x<12.81 && p.z<22.;
- let sun=normalize(select(select(vec3f(.57,.305,-.98),vec3f(.98,.285,-.34),late),vec3f(.95,.52,-.51),street));
- let sunlight=select(vec3f(3.55,2.93,2.33),vec3f(6.2,3.35,1.27),late);
+ let sun=solar();
+ let sunlight=sun_color();
  let win=vec3f(12.76,3.18,clamp(p.z,4.,11.))-p;
  let front=vec3f(clamp(p.x,2.,10.),3.,.05)-p;
  let side=normalize(win);let face=normalize(front);
@@ -175,6 +342,10 @@ fn shade(o:vec3f,d:vec3f)->vec3f{
  fill+=vec3f(.37,.49,.745)*(.24+.76*max(0.,dot(n,face)))/(1.+.114*dot(front,front));
  fill+=vec3f(.71,.60,.531)*(.21+.79*max(0.,dot(n,side)))/(1.+.12*dot(win,win));
  if night{fill=vec3f(.017,.010,.008)+vec3f(.014,.029,.091)*(.5+.5*max(0.,dot(n,side)));}
+ if indoor && !street{
+  fill*=select(.405,.54,night);
+  if cam.tile.z>0. && p.z<13.5{fill+=irradiance(p,n)*select(1.05,1.45,night);}
+ }
  if !indoor && !night{fill=vec3f(.192,.264,.391)*(.78+.28*n.y);}
  var contact=0.;
  for(var k=0;k<2;k++){
@@ -183,12 +354,15 @@ fn shade(o:vec3f,d:vec3f)->vec3f{
   contact+=smoothstep(.0,.68,h.t);
  }
  let ao=.10+.45*contact;
- var col=c*fill*ao;
+ let diffuse=c*select(1.,.23,metal);
+ var col=diffuse*fill*ao;
  if !night{
-  let l=normalize(sun+random_unit()*.007);
+  let axis=normalize(cross(sun,vec3f(0.,1.,0.)));
+  let disk=axis*cos(angle)+cross(sun,axis)*sin(angle);
+  let l=normalize(sun+disk*(.00465*sqrt(phase)));
   let nl=max(0.,dot(n,l));
   if nl>0. && trace(bias,l,60.,true).id==none{
-   col+=sunlight*nl*(c+spec*glint(n,v,l,rough)*.28);
+   col+=sunlight*nl*(diffuse+fresnel(spec,v,normalize(v+l))*glint(n,v,l,rough)*.64);
   }
  }
  if !street{
@@ -197,17 +371,20 @@ fn shade(o:vec3f,d:vec3f)->vec3f{
    let delta=bulb.xyz-p;
    let sq=dot(delta,delta);
    if sq>42.{continue;}
-   let l=normalize(delta);
+   // Stratify the finite wick over the samples of each camera ray.
+   let offset=vec3f(cos(angle)*.012,(phase-.5)*.045,sin(angle)*.012);
+   let l=normalize(delta+offset);
    let nl=max(0.,dot(l,n));
-   let energy=bulb.w*select(.062,.72,night)/(.13+sq*1.1+sq*sq*.109);
+   let energy=lamp_power(bulb.w,sq);
    if energy<.005{continue;}
-   let radiance=vec3f(1.,.62,.314)*energy;
+   let radiance=lamp_color()*energy;
    var intensity=.125*ao;
    if nl>.001 && (energy<.053 || trace(bias,l,sqrt(sq)-.083,true).id==none){
     intensity+=nl;
-    col+=radiance*spec*glint(n,v,l,rough)*nl*.58;
+    let width=sqrt(rough*rough+.0016/max(.001,sq));
+    col+=radiance*fresnel(spec,v,normalize(v+l))*glint(n,v,l,width)*nl*.73;
    }
-   col+=radiance*c*intensity;
+   col+=radiance*diffuse*intensity;
   }
  }
  if polished{
@@ -219,29 +396,28 @@ fn shade(o:vec3f,d:vec3f)->vec3f{
    reflected=b.paint.xyz*select(.29,.104,night);
    if b.paint.w==3.{reflected=b.paint.xyz*4.;}
   }
-  let fresnel=pow(1.-clamp(dot(n,v),0.,1.),4.);
-  let strength=select(.171,select(.075,.42,c.x>.4),metal);
-  col+=reflected*(strength+fresnel*.18);
+  col+=reflected*fresnel(spec,v,n)*select(.84,.35,rough>.3);
  }
- if kind==3.{col=c*select(.87,6.9,night);}
+ if kind==3.{col=c*select(2.4,14.,night);}
+ col=mix(col,vec3f(.436,.34,.22),rim);
  if kind==4.{col=col*.38+vec3f(.043,.062,.073);}
  let dist=min(19.,ray.t);
  if !street{
   if !night{
    var lit=0.;
    for(var i=0;i<3;i++){
-    let g=o+d*dist*((f32(i)+rand())/3.);
+    let g=o+d*dist*((f32(i)+phase)/3.);
     if trace(g,sun,32.,true).id==none{lit+=1.;}
    }
-   col+=sunlight*lit*.00105*dist;
+   col+=sunlight*lit*.00079*dist;
   }
-  col+=select(vec3f(.074,.067,.066),vec3f(.032,.018,.011),night)*(1.-exp(-dist*.032));
+  col+=select(vec3f(.044,.043,.046),vec3f(.032,.018,.011),night)*(1.-exp(-dist*.032));
   for(var i=0u;i<arrayLength(&lights);i++){
    let q=lights[i].xyz-o;
    let t=dot(q,d);
    if t>.1 && t<ray.t+.11{
     let r=q-t*d;
-    col+=vec3f(1.,.44,.12)*lights[i].w*select(.028,.154,night)*exp(-dot(r,r)*12.);
+    col+=vec3f(1.,.44,.12)*lights[i].w*select(.011,.071,night)*(exp(-dot(r,r)*17.)+1.73*exp(-dot(r,r)*291.));
    }
   }
  }else{col=mix(col,vec3f(.79,.645,.50),1.-exp(-ray.t*.0016));}
@@ -256,11 +432,12 @@ fn main(@builtin(global_invocation_id) gid:vec3u){
  seed=index*1093u+37111u;
  var col=vec3f(0.);
  let count=u32(cam.tile.x);
+ let spin=rand();
  for(var k=0u;k<count;k++){
   let sample=vec2f((f32(k)+rand())/f32(count),fract(f32(k)*.618+rand()/sqrt(f32(count))));
   let uv=(2.*(vec2f(xy)+sample)-size)/size.y;
   let ray=normalize(cam.forward.xyz+cam.eye.w*(uv.x*cam.right.xyz-uv.y*cam.up.xyz));
-  col+=shade(cam.eye.xyz,ray);
+  col+=shade(cam.eye.xyz,ray,(f32(k)+rand())/f32(count),tau*fract(spin+f32(k)*.618034));
  }
  let pos=(vec2f(xy)/size-.5)*2.;
  col*=select(select(1.08,.84,cam.up.w==2.),.697,cam.up.w==3.)*(1.-.153*dot(pos,pos))/f32(count);

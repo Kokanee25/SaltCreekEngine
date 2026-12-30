@@ -49,8 +49,16 @@ Download [the plan](https://raw.githubusercontent.com/Kokanee25/Western/48771c87
 
 Append a camera name such as `lamplight` for one view. Use a fresh output folder for each comparison. The binary with no arguments and the Windows Run.cmd still run the storage trial.
 
+## Compare lighting
+
+The review pairs each new frame with the same camera in [the original five views](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-2-1). Look for the wick inside the glass, the reflection on the counter and light on the undersides of the balcony. The hitching rail, grass and wagon tracks are procedural additions to the empty lot.
+
+To isolate the new lighting pass, render a second time and append `--direct` after the optional camera. For example, run `./saltcreek-engine render saloon_b.json control 1280 8 saloon --direct`. This skips the light grid while retaining the same direct shadows, ambient fill, contact shading and material changes. The street always skips the grid. The `--verify` check also renders small paired controls and checks that each interior changes while the street stays identical.
+
+The grid spans the main room and gallery. At each of 22 × 12 × 23 locations the shader traces 128 directions. It estimates incoming light from openings and a single diffuse bounce from sunlit surfaces by day or lamp-lit surfaces by night. Each location stores the average and three directional terms. Surfaces interpolate the eight nearest samples with a bias toward points in front of the surface. This coarse grid can leak through thin walls and misses some fine detail. The shader still uses an approximate ambient term. Glass chimneys use a single transparent layer without refraction, and reflected surfaces use simplified lighting.
+
 ## What the numbers mean
 
 Rust builds a depth-first bounding volume hierarchy (BVH) and uploads it once per run. Each GPU object uses 64 bytes, each node 32 bytes and each light 16 bytes. A leaf references its solid after sorting. A miss skips the entire subtree. The shader traces geometry, sun visibility, near contact shadows, selected lamp shadows, approximate reflections and samples of light through dusty air. Window fill and indirect lighting use approximations. The result is a static lighting study with no full global illumination solver.
 
-`native.json` reports camera parameters, scene upload sizes, the adapter and timings. The scene total excludes the application, scratch allocations, framebuffer, readback and driver. The per-view timer includes command submission, GPU execution, synchronization and readback. The edge-aware filter and JPEG encoding run afterwards. GitHub uses Mesa's software Vulkan driver on an Ubuntu CPU. Use a hardware render for GPU measurements. Neither set of stills measures interactive gameplay performance.
+`native.json` reports camera parameters, scene upload sizes, the adapter and timings. The 388,608 bytes allocated for the probe grid are reported separately from the scene total. Both exclude the application, scratch allocations, framebuffer, readback and driver. The per-view timer includes command submission, the probe pass where enabled, GPU execution, synchronization and readback. The edge-aware filter and JPEG encoding run afterwards. GitHub uses Mesa's software Vulkan driver on an Ubuntu CPU. Use a hardware render for GPU measurements. Neither set of stills measures interactive gameplay performance.
