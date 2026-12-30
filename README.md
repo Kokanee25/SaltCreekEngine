@@ -1,10 +1,12 @@
 # SaltCreekEngine
 
-## Walk into the Occidental
+## Walk into the Occidental · real-time lighting
 
 [**Download the playable HTML from Releases**](https://github.com/Kokanee25/SaltCreekEngine/releases) · [Controls and build instructions](docs/PLAY.md) · [Build again](https://github.com/Kokanee25/SaltCreekEngine/actions/workflows/play.yml)
 
 Open `occidental.html` in a desktop browser with WebGL 2. Hold **W** for six seconds, drag to look and click when the crosshair turns gold. On a hosted phone build, use the left stick, drag to aim and tap **Fire**. Shoot individual boards out of the wall and watch the light change. Reset with **↻**.
+
+Press **2** for the lamplit bar or **3** for a close look at the glass chimney, brass and counter. **L** switches between sun and lamplight during play or review. **Escape** returns to the spot where you were playing. Touch users can cycle the same cameras with **Views**.
 
 This first-person prototype uses the Rust saloon builder and a real-time browser renderer. The images below are offline lighting studies.
 

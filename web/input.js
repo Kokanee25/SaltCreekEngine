@@ -16,7 +16,7 @@ async function start(data, images){
   let shotTime=-1,sound,noise,prevAmmo,scale=1,tip=0;
   const clamp=Live.clamp;
   function resize(){
-    const factor=scale*Math.min(devicePixelRatio, Math.sqrt((mobile?820000:1550000)/(innerWidth*innerHeight)));
+    const factor=scale*Math.min(devicePixelRatio, Math.sqrt((mobile?1050000:3686400)/(innerWidth*innerHeight)));
     canvas.width=Math.round(innerWidth*factor);canvas.height=Math.round(innerHeight*factor);
   }
   function instructions(){
@@ -43,7 +43,45 @@ async function start(data, images){
     g.gain.setValueAtTime(level,t);g.gain.exponentialRampToValueAtTime(.0001,t+duration);
     s.connect(filter).connect(g).connect(sound.destination);s.start(t);s.stop(t+duration);
   }
+  // Match the native reference cameras without moving or respawning the player.
+  const views=[
+    ['Saloon',[9.9,2.52,3],[2.55,2.4,9.6],63,false],
+    ['Lamplight',[4.6,2.55,4.2],[1,1.9,9],66,true],
+    ['Counter',[3.28,2.39,4.42],[2.47,2.208,5.25],34,true],
+    ['Street',[20.8,3.2,-17.3],[6.6,5.06,2.1],42,false],
+    ['Gallery',[7.62,6.42,11.7],[8.4,1.78,5.2],62,false]
+  ];
+  let view=0,playNight=false;
+  function lighting(night){
+    game.night=night;
+    el('light').textContent=night?'☾ Lamps':'☀ Day';
+  }
+  function camera(i){
+    if(document.pointerLockElement)document.exitPointerLock();
+    if(!view)playNight=!!game.night;
+    stop();view=i;
+    document.body.classList.toggle('review',view!==0);
+    game.shot=null;
+    if(view){
+      const [name,eye,focus,fov,night]=views[i-1];
+      const delta=Live.sub(focus,eye);
+      game.shot={eye,dir:Live.unit(delta),fov,focus:i===3?Math.hypot(...delta):0,sun:i===4?2:i===5?1:0};
+      el('walk').textContent=name+'  ·  Return to game';
+      lighting(night);
+    }else lighting(playNight);
+  }
+  const nextView=()=>camera(view%views.length+1);
+  el('views').onclick=nextView;
+  el('light').onclick=()=>lighting(!game.night);
+  el('walk').onclick=()=>camera(0);
+  function requestedView(){
+    const i=views.findIndex(([name])=>name.toLowerCase()===location.hash.slice(1));
+    if(i>=0)camera(i+1);
+  }
+  addEventListener('hashchange',requestedView);
+  requestedView();
   function shoot(){
+    if(view)return;
     audio();
     const event=game.fire(); if(!event)return;
     shotTime=game.age;
@@ -61,7 +99,7 @@ async function start(data, images){
     el('nub').style.transform='';acc=0;last=0;
   }
   function reset(){
-    stop();game.reset();shotTime=-1;instructions();prevAmmo=undefined;
+    camera(0);stop();game.reset();shotTime=-1;instructions();prevAmmo=undefined;
   }
   function lock(){
     if(document.pointerLockElement)document.exitPointerLock();
@@ -78,6 +116,13 @@ async function start(data, images){
   addEventListener('contextmenu',e=>e.preventDefault());
   addEventListener('keydown',e=>{
     if(e.altKey||e.ctrlKey||e.metaKey)return;
+    if(!e.repeat){
+      if(e.code==='KeyL'){lighting(!game.night);return;}
+      if(e.code==='KeyV'){nextView();return;}
+      if(/^Digit[1-5]$/.test(e.code)){camera(+e.code.at(-1));return;}
+      if(view&&['Escape','Digit0'].includes(e.code)){camera(0);return;}
+    }
+    if(view)return;
     audio();keys.add(e.code);
     if(['Space','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault();
     if(e.repeat)return;
@@ -104,7 +149,7 @@ async function start(data, images){
     if(joystick===e.pointerId){joystick=null;dx=dz=0;el('nub').style.transform='';}
   };
   canvas.onpointerdown=e=>{
-    if(e.button!==0)return;
+    if(e.button!==0||view)return;
     audio();canvas.focus();
     if(document.pointerLockElement){shoot();return;}
     if(e.pointerType==='touch'&&!mobile){mobile=true;instructions();}
@@ -136,6 +181,10 @@ async function start(data, images){
       if(state===6&&prevAmmo===10)burst(0,.075,2100,.16);
       prevAmmo=state;
     }
+    if(view){
+      el('stats').textContent=fps?fps+' FPS':'';
+      return;
+    }
     {
       aimed=!!game.cast()?.obj.board;
       reticle.classList.toggle('ready',aimed);
@@ -153,16 +202,18 @@ async function start(data, images){
   const held=k=>Number(keys.has(k));
   function frame(now){
     const dt=last?Math.min(.1,(now-last)/1000):0;last=now;acc+=dt;
+    if(view)acc=0;
     while(acc>=Live.step){
       game.look((held('ArrowRight')-held('ArrowLeft'))*.032,(held('ArrowDown')-held('ArrowUp'))*.023);
       game.tick(dx+held('KeyD')-held('KeyA'),dz+held('KeyW')-held('KeyS'),keys.has('ShiftLeft'));
       acc-=Live.step;
     }
+    if(view&&scale<1){scale=1;resize();}
     if(!clock)clock=now;
     frames++;
     if(now-clock>=1250){
       fps=Math.round(1000*frames/(now-clock));
-      if(fps<34&&scale>.57){scale=Math.max(.55,scale-.15);resize();}
+      if(fps<34&&!view&&scale>(mobile ? .57 : .81)){scale=Math.max(mobile ? .55 : .8,scale-.1);resize();}
       else if(fps>=57&&scale<.99){scale=Math.min(1,scale+.05);resize();}
       clock=now;frames=0;
     }

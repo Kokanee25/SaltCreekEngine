@@ -13,14 +13,15 @@ WEB = ROOT / "web"
 def pack(out):
     assets = ROOT / "assets/surfaces"
     html = (WEB / "play.html").read_text(encoding="utf8")
-    for name in ("sim.js", "draw.js", "input.js"):
+    for name in ("sim.js", "light.js", "finish.js", "draw.js", "input.js"):
         html = html.replace("/*" + name + "*/", (WEB / name).read_text(encoding="utf8"))
-    for key, path in {
-        "DATA": out / "occidental.bin", "SKY": out / "sky.jpg",
-        "WOOD": assets / "wood_table_001_diff_1k.jpg",
-        "SOIL": assets / "dry_ground_rocks_diff_1k.jpg",
-    }.items():
-        html = html.replace("@" + key + "@", b64encode(path.read_bytes()).decode("ascii"))
+    maps = [assets / (surface + "_" + channel + "_1k.jpg")
+            for surface in ("wood_table_001", "dry_ground_rocks", "wood_table")
+            for channel in ("diff", "nor_gl", "rough")]
+    encoded = [b64encode(path.read_bytes()).decode("ascii")
+               for path in [*maps, out / "sky.jpg"]]
+    html = html.replace("@MAPS@", "','".join(encoded))
+    html = html.replace("@DATA@", b64encode((out / "occidental.bin").read_bytes()).decode("ascii"))
     (out / "index.html").write_text(html, encoding="utf8")
 
 

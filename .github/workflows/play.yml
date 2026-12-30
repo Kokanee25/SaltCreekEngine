@@ -1,7 +1,7 @@
 name: Play the Occidental
 on:
   push:
-    branches: [experiment/occidental-live]
+    branches: [experiment/occidental-live, experiment/occidental-light-and-grain]
   workflow_dispatch:
 
 permissions:
@@ -22,6 +22,7 @@ jobs:
         run: |
           python3 tools/play.py
           node tools/test_play.cjs
+          for script in web/*.js tools/check_live.cjs; do node --check "$script"; done
           cp out/live/index.html occidental.html
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -45,7 +46,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="play-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
-          echo 'Download occidental.html and open it in a desktop browser with WebGL 2. Hold W for six seconds to walk in. Drag to look. Click when the crosshair turns gold.' > notes.md
+          echo 'Use 2 for the lamplit bar, 3 for the close-up or L to change lighting. Escape returns to play.' > notes.md
+          echo >> notes.md
+          echo 'Download occidental.html and open it in a desktop browser with WebGL 2. Hold W for six seconds to walk in. Drag to look. Click when the crosshair turns gold.' >> notes.md
           echo >> notes.md
           echo "Touch controls are available when served over HTTPS. [Controls and limitations]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/docs/PLAY.md)" >> notes.md
           echo "Source $GITHUB_SHA" >> notes.md

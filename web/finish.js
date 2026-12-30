@@ -1,0 +1,122 @@
+// Linear scene colour until the final composite. Use a single shared depth
+// texture for contact shading. Reflections have their own small depth buffers.
+function filmPipeline(gl,program,quad,loc){
+  const hdr=gl.getExtension('EXT_color_buffer_float');
+  const target=(depth=false,mip=false)=>{
+    const f=gl.createFramebuffer(),color=gl.createTexture();
+    const z=depth?gl.createTexture():gl.createRenderbuffer();
+    let w=0,h=0;
+    function bind(unit,tex){
+      gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex);
+    }
+    function resize(x,y){
+      if(x===w&&h===y)return;
+      w=x;h=y;
+      gl.bindFramebuffer(gl.FRAMEBUFFER,f);
+      function init(tex,format,base,type,filter){
+        bind(14,tex);
+        gl.texImage2D(gl.TEXTURE_2D,0,format,w,h,0,base,type,null);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,filter);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,filter);
+        for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);
+      }
+      init(color,hdr?gl.RGBA16F:gl.RGBA8,gl.RGBA,hdr?gl.HALF_FLOAT:gl.UNSIGNED_BYTE,gl.LINEAR);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,color,0);
+      if(depth){
+        init(z,gl.DEPTH_COMPONENT24,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,gl.NEAREST);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.TEXTURE_2D,z,0);
+      }else if(!mip){
+        gl.bindRenderbuffer(gl.RENDERBUFFER,z);
+        gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,w,h);
+        gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,z);
+      }
+      if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Colour buffer unavailable');
+    }
+    return {begin(x,y){resize(Math.max(1,x|0),Math.max(1,y|0));gl.bindFramebuffer(gl.FRAMEBUFFER,f);gl.viewport(0,0,w,h);},
+      depth(unit){bind(unit,z);},
+      bind(unit){bind(unit,color);if(depth)bind(15,z);},
+      pyramid(){bind(15,color);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.generateMipmap(gl.TEXTURE_2D);}};
+  };
+  const source=target(true),light=target(false,true);
+  const common=`#version 300 es
+    precision highp float;
+    in vec2 uv;
+    uniform sampler2D frame;
+    out vec4 outColor;
+    float luma(vec3 c){return dot(c,vec3(.27,.62,.11));}
+    vec3 readAt(vec2 p){return texture(frame,p).rgb;}
+  `;
+  const reduce=program(quad,common+`
+    uniform highp sampler2D depth;
+    uniform float focal;
+    float z(vec2 p){return .030006/(1.0002-texture(depth,p).r);}
+    // Opposing depth samples cancel first-order slope on an unbroken plane.
+    float contact(vec2 p,vec2 d,float here,float radius){
+      vec2 dz=vec2(here-z(p+d),here-z(p-d))/radius;
+      dz*=1.-smoothstep(vec2(1.25),vec2(3.5),abs(dz));
+      return clamp((dz.x+dz.y-.08)*.83,0.,1.);
+    }
+    void main(){
+      vec2 p=uv*.5+.5,texel=1./vec2(textureSize(frame,0));
+      vec3 c=readAt(p);
+      float here=z(p),occ=0.;
+      if(here>.04&&here<20.){
+        float r=min(31.,.16*focal/here);
+        vec2 a=texel*r;
+        float span=r*here/focal;
+        occ=contact(p,vec2(a.x,0),here,span)+contact(p,vec2(0,a.y),here,span)
+           +contact(p,a*.29,here,span*.41)+contact(p,vec2(a.x,-a.y)*.29,here,span*.41);
+      }
+      outColor=vec4(min(vec3(8.),c)*smoothstep(.44,1.35,luma(c)),1.-.155*occ);
+    }`);
+  const finish=program(quad,common+`
+    uniform sampler2D glow;
+    uniform highp sampler2D focusDepth;
+    uniform float focus;
+    uniform float night;
+    void main(){
+      vec2 p=uv*.5+.5,t=1./vec2(textureSize(frame,0));
+      vec3 c=readAt(p);
+      vec3 a=readAt(p+vec2(t.x,0)),b=readAt(p-vec2(t.x,0));
+      vec3 d=readAt(p+vec2(0,t.y)),e=readAt(p-vec2(0,t.y));
+      vec2 slope=abs(vec2(luma(a-b),luma(d-e)));
+      float change=max(slope.x,slope.y);
+      // Filter along a high contrast edge while retaining flat wood detail.
+      vec3 along=mix(a+b,d+e,smoothstep(-.04,.04,slope.x-slope.y))*.5;
+      c=mix(c,along,.42*smoothstep(.021,.18,change));
+      if(focus>0.){
+        float distance=.030006/(1.0002-texture(focusDepth,p).r);
+        float radius=6.*smoothstep(.22,.72,1.-focus/distance);
+        if(radius>.1){
+          vec2 offset=vec2(0.,radius);
+          vec3 blur=c;
+          for(int i=0;i<16;i++){
+            offset=mat2(-.737,.675,-.675,-.737)*offset;
+            blur+=readAt(p+t*offset*sqrt((float(i)+1.)/16.));
+          }
+          c=blur/17.;
+        }
+      }
+      vec4 small=textureLod(glow,p,0.);
+      vec3 bloom=textureLod(glow,p,1.7).rgb*.23+textureLod(glow,p,3.35).rgb*.27+textureLod(glow,p,5.).rgb*.36;
+      c=c*small.a+bloom*mix(.092,.47,night);
+      c*=mix(.89,1.13,night);
+      c=clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);
+      outColor=vec4(pow(c,vec3(.45455)),1.);
+    }`);
+  for(const p of [reduce,finish]){
+    gl.useProgram(p);
+    gl.uniform1i(loc(p,'frame'),14);gl.uniform1i(loc(p,p===reduce?'depth':'glow'),15);
+  }
+  return {target,source,
+    finish(w,h,scale,night,focus){
+      gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);
+      light.begin(w/2,h/2);source.bind(14);gl.useProgram(reduce);
+      gl.uniform1f(loc(reduce,'focal'),h*scale*.5);
+      gl.drawArrays(gl.TRIANGLES,0,3);
+      gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,w,h);
+      light.pyramid();gl.useProgram(finish);source.depth(13);
+      gl.uniform1i(loc(finish,'focusDepth'),13);gl.uniform1f(loc(finish,'focus'),focus);
+      gl.uniform1f(loc(finish,'night'),night);gl.drawArrays(gl.TRIANGLES,0,3);
+    }};
+}
