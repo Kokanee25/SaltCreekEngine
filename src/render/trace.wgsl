@@ -112,6 +112,15 @@ fn intersect(o:vec3f,d:vec3f,limit:f32,shadow:bool,glass:bool)->Hit{
   if shadow && s.paint.w==3.{continue;}
   let t=hit_time(s,o,d);
   if t<best.t{
+   if s.paint.w==20.{
+    // A twig carries a loose spray of leaves. Evaluate the same cutout
+    // at world scale for visibility, shadow, reflection and probe rays.
+    let pos=o+t*d;
+    let q=pos.xz+pos.y*vec2f(.83,-.71);
+    let clump=noise(q*5.7)*.32+noise((pos.xy-pos.z*.47)*12.)*.26+noise(q*32.)*.42;
+    let edge=abs(dot(normalize(pos-s.center.xyz),d));
+    if clump<.644-.15*edge{continue;}
+   }
    if s.paint.w==18.{
     // Use the same sparse leaf mask for camera and shadow rays.
     let pos=o+t*d;
@@ -217,6 +226,18 @@ fn surface(s:Item,p:vec3f,n:vec3f,foot:f32)->Surface{
   }
   c=mix(c,vec3f(.43,.242,.117)*grain,wear*exposed*.73);
   if s.center.w==0.{c*=.46+.54*smoothstep(.0,.003,bevel);}
+ }else if kind==20.{
+  let leaf=tile((p.xz+p.y)*2.8,1,foot*2.8);
+  let variation=noise((p.xy+p.z*.65)*18.);
+  c*=(.22+leaf.r)*(.85+.19*p.y/h.y)*(.45+variation);
+  bump=(leaf.gb-.5)*2.6+vec2f(variation-.5,noise(p.zy*17.)-.5);
+  rough=.78;
+ }else if kind==21.{
+  let bark=vec2f(p.x+p.z,p.y*.11);
+  let ridges=noise(bark*36.)+.43*noise(bark*95.);
+  c*=.38+.91*smoothstep(.32,.91,ridges);
+  bump=vec2f(ridges-.69,.03)*.68;
+  rough=.91;
  }else if kind==18.{
   let leaf=tile((p.xz+p.y)*3.,1,foot);
   c*=(.26+.81*leaf.r)*(.54+.42*(p.y/h.y));
@@ -332,6 +353,7 @@ struct Probe { mean:vec4f, x:vec4f, y:vec4f, z:vec4f }
 @group(0) @binding(5) var<storage,read_write> probes:array<Probe>;
 var<workgroup> moments:array<Probe,64>;
 const dims=vec3u(22,12,23);
+const cells=dims.x*dims.y*dims.z;
 const origin=vec3f(.27,1.19,.29);
 const pitch=vec3f(.58,.61,.58);
 fn cell(ix:vec3u)->u32{return ix.x+dims.x*(ix.y+dims.y*ix.z);}
@@ -387,8 +409,25 @@ fn gather(o:vec3f,d:vec3f)->vec4f{
  let reflected=flux*s.paint.rgb*select(.8,.16,s.paint.w==2.||s.paint.w==15.);
  return vec4f(min(reflected,vec3f(1.85)),1.);
 }
-@compute @workgroup_size(64)
-fn bake(@builtin(workgroup_id) ix:vec3u,@builtin(local_invocation_index) k:u32){
+// Reuse the first pass directions. Only diffuse surface returns contribute
+// here. Sky, direct lamps and emissive geometry are already in bank zero.
+fn secondary(o:vec3f,d:vec3f)->vec3f{
+ let h=trace(o,d,22.,false);
+ if h.id==none || h.t<.035{return vec3f(0.);}
+ let p=o+h.t*d;
+ if any(p<vec3f(0.,.9,0.)) || any(p>vec3f(12.81,8.3,13.5)){return vec3f(0.);}
+ let s=solids[h.id];
+ if s.paint.w==3.{return vec3f(0.);}
+ var n=normal(s,rotate(s.inverse,p-s.center.xyz));
+ if dot(n,d)>0.{
+  if s.center.w!=3.{return vec3f(0.);}
+  n=-n;
+ }
+ let specular=s.paint.w==2.||s.paint.w==15.||s.paint.w==16.;
+ let diffuse=clamp(s.paint.rgb,vec3f(0.),vec3f(.8))*select(.85,.1,specular);
+ return sample_grid(p,n,0u)*diffuse;
+}
+fn integrate(ix:vec3u,k:u32,second:bool){
  let o=origin+vec3f(ix)*pitch;
  var sum=Probe();
  for(var i=k;i<128u;i+=64u){
@@ -396,7 +435,8 @@ fn bake(@builtin(workgroup_id) ix:vec3u,@builtin(local_invocation_index) k:u32){
   let phi=f32(i)*2.39996323+hash(vec3f(ix))*tau;
   let r=sqrt(1.-y*y);
   let dir=vec3f(r*cos(phi),y,r*sin(phi));
-  let incoming=gather(o,dir);
+  var incoming=vec4f(0.);
+  if second {incoming=vec4f(secondary(o,dir),0.);}else{incoming=gather(o,dir);}
   sum.mean+=incoming;
   sum.x+=incoming*dir.x;
   sum.y+=incoming*dir.y;
@@ -416,11 +456,29 @@ fn bake(@builtin(workgroup_id) ix:vec3u,@builtin(local_invocation_index) k:u32){
  }
  if k==0u{
   let a=moments[0];
+  if second{
+   // w remains the original probe validity, including rejected backfaces.
+   let j=cell(ix);
+   let b=probes[j];
+   probes[cells+j]=Probe(b.mean+a.mean/128.,b.x+a.x/128.,b.y+a.y/128.,b.z+a.z/128.);
+   return;
+  }
   let inv=1./max(1.,a.mean.w);
   probes[cell(ix)]=Probe(vec4f(a.mean.rgb*inv,smoothstep(62.,112.,a.mean.w)),a.x*inv,a.y*inv,a.z*inv);
  }
 }
+@compute @workgroup_size(64)
+fn bake(@builtin(workgroup_id) ix:vec3u,@builtin(local_invocation_index) k:u32){
+ integrate(ix,k,false);
+}
+@compute @workgroup_size(64)
+fn propagate(@builtin(workgroup_id) ix:vec3u,@builtin(local_invocation_index) k:u32){
+ integrate(ix,k,true);
+}
 fn irradiance(p:vec3f,n:vec3f)->vec3f{
+ return sample_grid(p,n,select(0u,cells,cam.tile.z>1.));
+}
+fn sample_grid(p:vec3f,n:vec3f,bank:u32)->vec3f{
  let grid=clamp((p+n*.16-origin)/pitch,vec3f(0.),vec3f(dims)-1.001);
  let f=fract(grid);
  var total=vec3f(0.);
@@ -429,7 +487,7 @@ fn irradiance(p:vec3f,n:vec3f)->vec3f{
   let side=vec3u(i,i>>1u,i>>2u)&vec3u(1u);
   let w=mix(1.-f,f,vec3f(side));
   let ix=vec3u(grid)+side;
-  let q=probes[cell(ix)];
+  let q=probes[bank+cell(ix)];
   let facing=smoothstep(-.19,.055,dot(origin+vec3f(ix)*pitch-p,n));
   let amount=w.x*w.y*w.z*q.mean.w*facing;
   let first=q.x.rgb*n.x+q.y.rgb*n.y+q.z.rgb*n.z;
@@ -557,7 +615,12 @@ fn shade(eye:vec3f,d:vec3f,phase:f32,angle:f32)->vec3f{
   let disk=axis*cos(angle)+cross(sun,axis)*sin(angle);
   let l=normalize(sun+disk*(.00465*sqrt(phase)));
   let nl=max(0.,dot(n,l));
-  if nl>0. && trace(bias,l,60.,true).id==none{
+  if kind==20.{
+   // A thin leaf transmits some sun toward the shaded side.
+   if trace(p+l*.003,l,60.,true).id==none{
+    col+=sunlight*diffuse*(.29+.65*nl+.23*max(0.,-dot(n,l)));
+   }
+  }else if nl>0. && trace(bias,l,60.,true).id==none{
    col+=sunlight*nl*(diffuse+fresnel(spec,v,normalize(v+l))*glint(n,v,l,rough)*.64);
   }
  }

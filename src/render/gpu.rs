@@ -6,7 +6,8 @@ use wgpu::{util::DeviceExt, *};
 // XYZ lattice dimensions. One RGB constant, three first moments and validity
 // are packed into four 16-byte vectors per location.
 pub const GRID: [u32; 3] = [22, 12, 23];
-pub const PROBE_BYTES: u64 = (GRID[0] * GRID[1] * GRID[2]) as u64 * 64;
+// Two disjoint banks. Propagation reads only the completed first bank.
+pub const PROBE_BYTES: u64 = 2 * (GRID[0] * GRID[1] * GRID[2]) as u64 * 64;
 
 #[test]
 fn shader_grid_matches_host_allocation() {
@@ -15,7 +16,7 @@ fn shader_grid_matches_host_allocation() {
     assert!(shader.contains(&format!("const dims=vec3u({x},{y},{z});")));
     assert_eq!(
         PROBE_BYTES,
-        u64::from(x * y * z) * 4 * std::mem::size_of::<glam::Vec4>() as u64
+        2 * u64::from(x * y * z) * 4 * std::mem::size_of::<glam::Vec4>() as u64
     );
 }
 
@@ -26,8 +27,7 @@ pub(super) struct Gpu {
     queue: Queue,
     pipeline: ComputePipeline,
     group: BindGroup,
-    bake: ComputePipeline,
-    bake_group: BindGroup,
+    transport: [(ComputePipeline, BindGroup); 2],
     frame: Buffer,
     stage: Buffer,
     params: Buffer,
@@ -89,14 +89,6 @@ impl Gpu {
             compilation_options: Default::default(),
             cache: None,
         });
-        let bake = device.create_compute_pipeline(&ComputePipelineDescriptor {
-            label: Some("Diffuse transport"),
-            layout: None,
-            module: &module,
-            entry_point: Some("bake"),
-            compilation_options: Default::default(),
-            cache: None,
-        });
         let triangles = readonly(bytemuck::cast_slice(&scene.triangles));
         let mut entries: Vec<_> = [&solids, &index, &lamps, &frame, &params, &probes]
             .iter()
@@ -134,18 +126,28 @@ impl Gpu {
             .into_iter()
             .filter(|e| e.binding != 3 && e.binding != 6)
             .collect();
-        let bake_group = device.create_bind_group(&BindGroupDescriptor {
-            label: Some("Irradiance grid"),
-            layout: &bake.get_bind_group_layout(0),
-            entries: &bake_entries,
+        let transport = ["bake", "propagate"].map(|entry| {
+            let pipeline = device.create_compute_pipeline(&ComputePipelineDescriptor {
+                label: Some(entry),
+                layout: None,
+                module: &module,
+                entry_point: Some(entry),
+                compilation_options: Default::default(),
+                cache: None,
+            });
+            let group = device.create_bind_group(&BindGroupDescriptor {
+                label: Some(entry),
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &bake_entries,
+            });
+            (pipeline, group)
         });
         Ok(Self {
             device,
             queue,
             pipeline,
             group,
-            bake,
-            bake_group,
+            transport,
             frame,
             stage,
             params,
@@ -154,7 +156,7 @@ impl Gpu {
             adapter,
         })
     }
-    pub fn draw(&self, shot: &Shot, spp: u32, bounce: bool) -> Result<Vec<u8>, Box<dyn Error>> {
+    pub fn draw(&self, shot: &Shot, spp: u32, bounces: u32) -> Result<Vec<u8>, Box<dyn Error>> {
         let dir = (shot.focus - shot.eye).normalize();
         let right = dir.cross(Vec3::Y).normalize();
         let up = right.cross(dir);
@@ -169,18 +171,20 @@ impl Gpu {
                 glam::vec4(
                     spp as f32,
                     offset as f32,
-                    u32::from(bounce) as f32,
+                    bounces as f32,
                     shot.focus_distance(),
                 ),
             ];
             self.queue
                 .write_buffer(&self.params, 0, bytemuck::cast_slice(&uniforms));
             let mut commands = self.device.create_command_encoder(&Default::default());
-            if offset == 0 && bounce {
-                let mut pass = commands.begin_compute_pass(&Default::default());
-                pass.set_pipeline(&self.bake);
-                pass.set_bind_group(0, &self.bake_group, &[]);
-                pass.dispatch_workgroups(GRID[0], GRID[1], GRID[2]);
+            if offset == 0 {
+                for (pipeline, group) in &self.transport[..bounces as usize] {
+                    let mut pass = commands.begin_compute_pass(&Default::default());
+                    pass.set_pipeline(pipeline);
+                    pass.set_bind_group(0, group, &[]);
+                    pass.dispatch_workgroups(GRID[0], GRID[1], GRID[2]);
+                }
             }
             {
                 let mut pass = commands.begin_compute_pass(&Default::default());
