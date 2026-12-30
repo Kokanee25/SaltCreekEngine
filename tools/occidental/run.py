@@ -14,7 +14,9 @@ def main():
     ap.add_argument("godot", type=Path, help="Godot 4.7.2 editor executable alongside the native library")
     ap.add_argument("pack", type=Path, help="Western build-9079 executable with embedded pack")
     ap.add_argument("output", type=Path)
-    ap.add_argument("--quick", action="store_true", help="Low resolution diagnostic pass")
+    modes = ap.add_mutually_exclusive_group()
+    modes.add_argument("--quick", action="store_true", help="Low resolution diagnostic pass")
+    modes.add_argument("--software", action="store_true", help="Full-size visual checks with short sampling for CPU rendering")
     args = ap.parse_args()
     dest = args.output.resolve()
     dest.mkdir(exist_ok=True, parents=True)
@@ -24,7 +26,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="occidental-") as home:
         env = dict(os.environ, APPDATA=home, LOCALAPPDATA=home, XDG_DATA_HOME=home,
                    XDG_CONFIG_HOME=home, XDG_CACHE_HOME=home, OCC_OUTPUT=str(dest),
-                   OCC_QUICK="1" if args.quick else "0")
+                   OCC_QUICK="1" if args.quick else "0", OCC_SOFTWARE="1" if args.software else "0")
         cmd = [str(exe), "--main-pack", str(pack), "--script", str(HERE / "capture.gd"),
                "--log-file", str(dest / "godot.log"), "--windowed", "--resolution", "640x360",
                "--rendering-driver", "vulkan", "--audio-driver", "Dummy", "--disable-vsync",

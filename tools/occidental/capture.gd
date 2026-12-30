@@ -11,6 +11,7 @@ const COUNTER := [Vector3(4.6, 2.55, 4.2), Vector3(1.0, 1.9, 9.0), 66.0]
 var added: Array[SpotLight3D] = []
 var out: String
 var quick := false
+var software := false
 var vp: SubViewport
 var b: Node3D
 var clock: Node
@@ -28,6 +29,7 @@ var shafts_api
 func _initialize() -> void:
 	out = OS.get_environment("OCC_OUTPUT")
 	quick = OS.get_environment("OCC_QUICK") == "1"
+	software = OS.get_environment("OCC_SOFTWARE") == "1"
 	if out.is_empty() or not ClassDB.class_exists("FireCore") or DisplayServer.get_name() == "headless":
 		push_error("Output directory, native plugin and Forward+ display required")
 		quit(2)
@@ -78,7 +80,7 @@ func _run() -> void:
 	for person in get_nodes_in_group("people"):
 		person.process_mode = Node.PROCESS_MODE_DISABLED
 	report = {"device": RenderingServer.get_video_adapter_name(), "engine": Engine.get_version_info().string,
-		"size":[vp.size.x,vp.size.y], "members": b.get_members().size(), "shots":shots}
+		"size":[vp.size.x,vp.size.y], "members": b.get_members().size(), "software":software, "shots":shots}
 	print("OCC ready ",report)
 	for scene in CASES:
 		var key: String = scene[0]
@@ -101,9 +103,14 @@ func _run() -> void:
 				ss.redo()
 			await _ticks(75)
 			await room_api.settle(self)
+		# Keep 24 unpaused steps in a full capture. On software Vulkan, only
+		# submit the last two to the viewport before freezing the scene.
+		if software:
+			await _ticks(22)
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-		await _draw(10 if quick else 24)
+		await _draw(2 if software else (10 if quick else 24))
 		paused = true
+		var settle_frames := 3 if software else (6 if quick else 12)
 		if key == "cloud":
 			_cloud()
 		if key in ["gold","breach"]:
@@ -120,18 +127,18 @@ func _run() -> void:
 					for mesh in person.find_children("*","VisualInstance3D",true,false):
 						_edit(mesh,"visible",false)
 			print("OCC side view actor roots ",actors.size())
-		await _draw(6 if quick else 12)
+		await _draw(settle_frames)
 		await _capture(key,"A",h)
 		var marker := undo.size()
 		_treatment(key)
-		await _draw(6 if quick else 12)
+		await _draw(settle_frames)
 		await _capture(key,"B",h)
 		for lamp in added:
 			lamp.free()
 		added.clear()
 		_restore(marker)
 		if not quick:
-			await _draw(12)
+			await _draw(settle_frames)
 			await _capture(key,"reset",h)
 		_restore(0)
 		paused = false
@@ -258,7 +265,7 @@ func _capture(key: String, mode: String, h: float) -> void:
 	var gpu := []
 	var rid := vp.get_viewport_rid()
 	var before := Time.get_ticks_usec()
-	for i in (2 if quick else 10):
+	for i in (2 if quick or software else 10):
 		await process_frame
 		var now := Time.get_ticks_usec()
 		samples.append((now-before)/1000.0)

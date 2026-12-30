@@ -20,6 +20,7 @@ SCENES = {
 def measure(folder, report):
     result = {}
     rows = report["shots"]
+    samples = 2 if report.get("software") else 10
     if len(rows) != 15 or report["members"] != 7025 or report["size"] != [1280, 720]:
         raise ValueError("Expected five full A / B / reset sets in the furnished saloon")
     for key, (_, clock, _) in SCENES.items():
@@ -43,7 +44,7 @@ def measure(folder, report):
             raise ValueError(f"Lighting was not restored for {key}")
         frames = []
         for s in shots:
-            if (len(s["frame_ms"]) != 10 or s["draws"] <= 0 or
+            if (len(s["frame_ms"]) != samples or s["draws"] <= 0 or
                     any(t <= 0 or not isfinite(t) for t in s["frame_ms"])):
                 raise ValueError(f"Invalid timing or draw count for {key}")
             with Image.open(folder / f"{key}-{s['mode']}.png") as im:
@@ -131,7 +132,8 @@ def make_pdf(folder, report, results):
     device = report["device"]
     para(526, f"{device}  /  {report['size'][0]} x {report['size'][1]}  /  Forward+")
     para(572, f"{report['members']:,} structural pieces. The last scene breaks {results['breach']['shots'][0]['broken']} of them. Late sun and broken wall hide patrons for a clear view. Overcast changes the light only. The weather stays the same.")
-    para(655, "Each timing covers ten paused frames. The figures describe this renderer and machine only. A software Vulkan run measures CPU rendering. It cannot predict gaming GPU performance.")
+    frames = "two" if report.get("software") else "ten"
+    para(655, f"Each timing covers {frames} paused frames. The figures describe this renderer and machine only. A software Vulkan run measures CPU rendering. It cannot predict gaming GPU performance.")
     text(15,745,"No Unreal or Lumen render is included.", "Helvetica-Bold", 12, gold)
     c.showPage()
     c.save()
