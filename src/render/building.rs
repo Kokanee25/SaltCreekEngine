@@ -5,7 +5,7 @@ use std::f32::consts::FRAC_PI_4;
 const Y: Vec3 = Vec3::Y;
 
 impl Scene {
-    pub fn structure(&mut self, s: &Value) {
+    pub fn structure(&mut self, s: &Value, live: bool) {
         let floor = num(&s["levels"]["ground"]["top"]);
         let upper = num(&s["levels"]["upper"]["top"]);
         let top = num(&s["levels"]["plate"]);
@@ -236,9 +236,27 @@ impl Scene {
                         }
                         let n = ((r - l) / 0.171).ceil() as i32;
                         let w = (r - l) / n as f32;
-                        piece(x, (low + high) * 0.5, 0., r - l, high - low, 0.098, DARK);
+                        // The offline wall has a backing slab and separate finishes.
+                        // In play, one solid owns both faces and the collision shape.
+                        if !live {
+                            piece(x, (low + high) * 0.5, 0., r - l, high - low, 0.098, DARK);
+                        }
                         for k in 0..n {
                             let u = l + (k as f32 + 0.5) * w;
+                            if live {
+                                let mut paint = if exterior { RED } else { PINE };
+                                paint[3] = if exterior { 23. } else { 24. };
+                                piece(
+                                    u,
+                                    (low + high) * 0.5,
+                                    0.,
+                                    w - 0.0004,
+                                    high - low,
+                                    if exterior { 0.153 } else { 0.132 },
+                                    paint,
+                                );
+                                continue;
+                            }
                             piece(
                                 u,
                                 (low + high) * 0.5,
@@ -269,6 +287,9 @@ impl Scene {
                                     [0.67, 0.531, 0.365, 11.],
                                 );
                             }
+                        }
+                        if live {
+                            continue;
                         }
                         for (height, th) in
                             [(base + 0.1, 0.19), (base + 1.05, 0.082), (end - 0.12, 0.21)]

@@ -1,5 +1,13 @@
 # SaltCreekEngine
 
+## Walk into the Occidental
+
+[**Download the playable HTML from Releases**](https://github.com/Kokanee25/SaltCreekEngine/releases) · [Controls and build instructions](docs/PLAY.md) · [Build again](https://github.com/Kokanee25/SaltCreekEngine/actions/workflows/play.yml)
+
+Open `occidental.html` in a desktop browser with WebGL 2. Hold **W** for six seconds, drag to look and click when the crosshair turns gold. On a hosted phone build, use the left stick, drag to aim and tap **Fire**. Shoot individual boards out of the wall and watch the light change. Reset with **↻**.
+
+This first-person prototype uses the Rust saloon builder and a real-time browser renderer. The images below are offline lighting studies.
+
 ## The Occidental bar · one square metre
 
 [**Open the three-image study**](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/bar-1-1) · [Render again](https://github.com/Kokanee25/SaltCreekEngine/actions/workflows/bar.yml) · [Study notes](docs/BAR.md)

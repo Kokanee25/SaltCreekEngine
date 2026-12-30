@@ -52,6 +52,9 @@ pub(super) fn xyz(v: &Value) -> Vec3 {
 }
 impl Scene {
     pub fn import(s: &Value) -> Result<Self, &'static str> {
+        Self::import_mode(s, false)
+    }
+    pub(super) fn import_mode(s: &Value, live: bool) -> Result<Self, &'static str> {
         if s["format"] != 1
             || s["id"] != "saloon_b"
             || s["front"]["sign"] != "THE NEW OCCIDENTAL"
@@ -62,7 +65,7 @@ impl Scene {
             return Err("Expected the pinned New Occidental format 1 specification");
         }
         let mut sc = Self::default();
-        sc.structure(s);
+        sc.structure(s, live);
         sc.furnish(s);
         Ok(sc)
     }
