@@ -13,7 +13,7 @@ pub(super) struct Vertex {
 }
 pub(super) type Triangle = [Vertex; 3];
 impl Vertex {
-    fn new(p: Vec3, n: Vec3) -> Self {
+    pub(super) fn new(p: Vec3, n: Vec3) -> Self {
         assert!(p.is_finite() && n.is_normalized());
         // Octahedral encoding, two signed normalized 16-bit components.
         let v = n / n.abs().element_sum();
@@ -48,7 +48,13 @@ impl Scene {
         self.items.last_mut().unwrap().half.w = self.triangles.len() as f32;
         self.triangles.push(vertices);
     }
-    fn grid(&mut self, cols: usize, rows: usize, paint: Paint, f: impl Fn(usize, usize) -> Vertex) {
+    pub(super) fn grid(
+        &mut self,
+        cols: usize,
+        rows: usize,
+        paint: Paint,
+        f: impl Fn(usize, usize) -> Vertex,
+    ) {
         for j in 0..rows {
             for i in 0..cols {
                 let (a, b, c, d) = (f(i, j), f(i + 1, j), f(i + 1, j + 1), f(i, j + 1));

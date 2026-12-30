@@ -6,6 +6,7 @@ mod material;
 mod mesh;
 mod props;
 mod scene;
+mod terrain;
 mod vegetation;
 use glam::{vec3, Vec3};
 use scene::Scene;
@@ -71,6 +72,13 @@ const SHOTS: &[Shot] = &[
         fov: 34.,
         mode: 2,
     },
+    Shot {
+        name: "road",
+        eye: vec3(19.35, 0.62, -8.08),
+        focus: vec3(7., 2.25, -4.15),
+        fov: 58.,
+        mode: 3,
+    },
 ];
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
@@ -81,7 +89,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     };
     if !(2..=5).contains(&args.len()) {
         return Err(
-            "render SPEC.json OUT [WIDTH] [SAMPLES] [saloon|last-light|lamplight|street|gallery|counter] [--direct|--single]"
+            "render SPEC.json OUT [WIDTH] [SAMPLES] [saloon|last-light|lamplight|street|gallery|counter|road] [--direct|--single]"
                 .into(),
         );
     }
@@ -97,6 +105,10 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let mut scene = Scene::import(&spec)?;
     let start_trees = scene.items.len();
     scene.cottonwoods();
+    let grove = scene.items.len() - start_trees;
+    let old_faces = scene.triangles.len();
+    scene.road();
+    let road_faces = scene.triangles.len() - old_faces;
     let count = scene.items.len();
     let bvh = scene.build();
     let setup = start.elapsed().as_millis();
@@ -144,7 +156,7 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         shots.push(json!({"image":filename,"render_readback_ms":ms,"eye":shot.eye.to_array(),"focus":shot.focus.to_array(),"vertical_fov":shot.fov,"lens_focus_m":shot.focus_distance(),"samples":samples,"diffuse_bounce":active>0,"bounce_count":active}));
     }
     let report = json!({"building":spec["id"],"renderer":"SaltCreekEngine Vulkan","adapter":gpu.adapter,
- "dimensions":[w,h],"samples_per_pixel":spp,"primitives":count,"grove_primitives":count-start_trees,"bvh_nodes":bvh.len(),"light_count":scene.lights.len(),
+ "dimensions":[w,h],"samples_per_pixel":spp,"primitives":count,"grove_primitives":grove,"road_triangles":road_faces,"bvh_nodes":bvh.len(),"light_count":scene.lights.len(),
  "triangle_count":scene.triangles.len(),"triangle_bytes":std::mem::size_of_val(&scene.triangles[..]),
  "environment_bytes":environment::BYTES,"material_layers":material::LAYERS,"material_texture_bytes":material::BYTES,"probe_grid":gpu::GRID,"probe_buffer_bytes":gpu::PROBE_BYTES,
  "scene_buffer_bytes":bytes,"import_and_bvh_ms":setup,"shots":shots});

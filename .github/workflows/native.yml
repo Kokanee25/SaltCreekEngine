@@ -1,7 +1,7 @@
 name: Native Occidental
 on:
   push:
-    branches: [experiment/occidental-canopy, main]
+    branches: [experiment/occidental-road, main]
     paths:
       - "src/render/**"
       - "assets/surfaces/*.jpg"
@@ -66,15 +66,16 @@ jobs:
           cd stills
           tag="native-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
           base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag"
-          previous="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/native-8-1"
-          for scene in street saloon last-light lamplight gallery counter; do
+          previous="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/native-10-1"
+          printf '\n## Wagon road · new camera\n\n[![Road](%s/road.jpg)](%s/road.jpg)\n\n' "$base" "$base" >> notes.md
+          for scene in street counter saloon last-light lamplight gallery; do
             printf '\n## %s\n\n**New**\n\n[![%s](%s/%s.jpg)](%s/%s.jpg)\n\n' "${scene^}" "$scene" "$base" "$scene" "$base" "$scene" >> notes.md
-            printf '**Previous · one bounce and valley scrub**\n\n[![Previous %s](%s/%s.jpg)](%s/%s.jpg)\n\n' "$scene" "$previous" "$scene" "$previous" "$scene" >> notes.md
+            printf '**Previous · flat road and original finishes**\n\n[![Previous %s](%s/%s.jpg)](%s/%s.jpg)\n\n' "$scene" "$previous" "$scene" "$previous" "$scene" >> notes.md
           done
           echo "Source $GITHUB_SHA" >> notes.md
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --prerelease --latest=false --title "The New Occidental · Vulkan $tag" \
-            --notes-file notes.md saloon.jpg last-light.jpg lamplight.jpg street.jpg gallery.jpg counter.jpg native.json
+            --notes-file notes.md saloon.jpg last-light.jpg lamplight.jpg street.jpg gallery.jpg counter.jpg road.jpg native.json
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   phone:
@@ -96,7 +97,7 @@ jobs:
           echo "[Run and logs]($repo/actions/runs/$GITHUB_RUN_ID) · $GITHUB_SHA" > reply.md
           if [[ -n "$TAG" ]]; then
             echo "[Open the gallery]($repo/releases/tag/$TAG)" >> reply.md
-            for scene in counter saloon last-light lamplight street gallery; do
+            for scene in road street counter saloon last-light lamplight gallery; do
               echo "- [$scene]($repo/releases/download/$TAG/$scene.jpg)" >> reply.md
             done
           else

@@ -7,7 +7,8 @@ Choose a release beginning with **native**. Each picture opens separately. The r
 | Image | What to check |
 | --- | --- |
 | counter.jpg | Fluted lamp, refracted glass, liquid depth and close-up grain |
-| street.jpg | Silhouettes of the cottonwoods and dappled shadows on the balcony |
+| street.jpg | Faded siding and worn porch steps in front of the saloon |
+| road.jpg | New low view of the wheel channels, gravel and opposite fence |
 | saloon.jpg | Sightline from the windows to the bar, stove and stage |
 | last-light.jpg | Corner entrance and light across the stair and card table |
 | lamplight.jpg | Bottle silhouettes and highlights on the counter |
@@ -30,7 +31,7 @@ python tools/package.py
 python tools/native.py
 ```
 
-The second command downloads and checks the plan once, builds the locked dependencies and writes the six JPEGs and measurements into `out/native/`. Add `--verify` with Pillow installed to check image dimensions, contrast, distinct cameras and file sizes. To reuse an existing copy of the exact plan, pass `--spec path/to/saloon_b.json`. Use the trusted, pinned plan only. The importer is specific to its layout.
+The second command downloads and checks the plan once, builds the locked dependencies and writes the seven JPEGs and measurements into `out/native/`. Add `--verify` with Pillow installed to check image dimensions, contrast, distinct cameras and file sizes. To reuse an existing copy of the exact plan, pass `--spec path/to/saloon_b.json`. Use the trusted, pinned plan only. The importer is specific to its layout.
 
 ## Run an extracted desktop build
 
@@ -52,11 +53,13 @@ Append a camera name such as `lamplight` for one view. Use a fresh output folder
 
 ## Compare lighting
 
-All six views use the camera poses, lens settings and sample counts from the [previous single-bounce study](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-8-1). The counter uses a 15 mm aperture focused through the camera target, with twice the requested samples up to 32. Other views use a pinhole camera.
+The new road view places the camera 0.62 m above the zero datum. The six matched views use the camera poses, lens settings and sample counts from the [previous cottonwood study](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-10-1). The counter uses a 15 mm aperture focused through the camera target, with twice the requested samples up to 32. Other views use a pinhole camera.
 
 ### Surface and geometry study
 
-The renderer embeds [three Poly Haven material sets and a daylight panorama](../assets/surfaces/README.md). Each surface uses diffuse, OpenGL normal and roughness inputs at 1024 × 1024. The renderer linearizes the diffuse maps and packs roughness into their alpha channels before filtering. The GPU holds seven 512 × 512 layers, including procedural patina and ten mip levels down to 1 × 1. The floor samples narrow strips of the plank scan. The counter, stained wood and painted trim follow the grain of the finer scan. The road combines dry soil with procedural ruts and color variation.
+The renderer embeds [three Poly Haven material sets and a daylight panorama](../assets/surfaces/README.md). Each surface uses diffuse, OpenGL normal and roughness inputs at 1024 × 1024. The renderer linearizes the diffuse maps and packs roughness into their alpha channels before filtering. The GPU holds seven 512 × 512 layers, including procedural patina and ten mip levels down to 1 × 1. The floor samples narrow strips of the plank scan. The counter, stained wood and painted trim follow the grain of the finer scan. Weathering follows the grain and sawn edges, with vertical stains aligned across siding boards. The floor has a worn path through the saloon. The varnish on the bar carries broken glass rings and fine scratches.
+
+The road mesh covers 40 × 9 m. Its 5,184 triangles follow four wheel channels with denser rows at the banks. The geometry participates in primary, shadow and reflection rays. World-space texture coordinates continue across the road and flat lot. Two scales of the dry ground scan vary the gravel and soil, with darker material and reduced roughness in the ruts. The 1,120 loose stones sit on the triangulated surface. Ruts are static and do not simulate soil movement or wagon physics.
 
 The renderer decodes the 2048 × 1024 Radiance file to linear RGB9E5 at startup. Daylight views use this panorama for the distant landscape, reflections and ambient light, including sky samples seen by the diffuse probes. It rotates with the benchmark sun's azimuth. The original sun elevations remain fixed. The distant landscape is a placeholder, and the direct sun is a separate light. There is no matched Unreal frame.
 
@@ -82,7 +85,7 @@ The default interior render uses two diffuse passes. Add `--single` to stop afte
 
 The grid spans the main room and gallery. At each of 22 × 12 × 23 locations the first pass traces 128 directions to collect light from openings, emissive surfaces and directly illuminated materials. Each probe stores the mean and three directional terms. A second dispatch traces the same directions to nearby surfaces. At each hit it samples the finished first grid with the surface normal, weights that light by diffuse reflectance and accumulates it in a separate bank together with the first result. It skips sky and emissive hits. Surfaces interpolate eight probes with a bias toward locations in front of the surface. This approximation can leak through thin walls and misses fine indirect shadows.
 
-`--verify` renders all three modes at 320 × 180. It checks for a measurable image change with each pass, a positive mean luma gain on the second pass in every interior and identical decoded street images. The street always bypasses both passes.
+`--verify` renders all three modes at 320 × 180. It checks for a measurable image change with each pass, a positive mean luma gain on the second pass in every interior and identical decoded images for each of the two exteriors. Both exterior views bypass the interior grid.
 
 ### Scene buffers
 

@@ -16,7 +16,9 @@ SHOTS = {
     "street": "Street entrance",
     "gallery": "From the gallery",
     "counter": "Brass, glass and wood",
+    "road": "Wagon ruts at wheel height",
 }
+EXTERIORS = {"street.jpg", "road.jpg"}
 
 
 def plan(path):
@@ -45,14 +47,16 @@ def verify(out, width, samples):
         raise ValueError("Missing or reordered camera")
     if (report["probe_grid"] != [22, 12, 23] or report["probe_buffer_bytes"] != 2 * 6072 * 64
             or not 0 < report["grove_primitives"] < count
-            or any(row["bounce_count"] != (0 if row["image"] == "street.jpg" else 2) for row in report["shots"])
-            or any(row["diffuse_bounce"] != (row["image"] != "street.jpg") for row in report["shots"])):
+            or any(row["bounce_count"] != (0 if row["image"] in EXTERIORS else 2) for row in report["shots"])
+            or any(row["diffuse_bounce"] != (row["image"] not in EXTERIORS) for row in report["shots"])):
         raise ValueError("Unexpected probe grid or lighting mode")
     if report["material_layers"] != 7 or report["material_texture_bytes"] != 7 * 1398100:
         raise ValueError("Expected seven complete 512-pixel RGBA8 mip chains")
     if report["environment_bytes"] != 2048 * 1024 * 4:
         raise ValueError("Unexpected daylight panorama size")
     faces = report["triangle_count"]
+    if not 0 < report['road_triangles'] < faces:
+        raise ValueError('Missing road mesh')
     if not 0 < faces < count or report["triangle_bytes"] != faces*48:
         raise ValueError("Missing mesh or unexpected triangle layout")
     if report["scene_buffer_bytes"] != count*64 + (2*count-1)*32 + report["light_count"]*16 + faces*48:
@@ -83,8 +87,8 @@ def verify(out, width, samples):
             "This excludes process memory, frame buffers and driver allocations.")
     notes = [
         "The New Occidental · standalone Vulkan study", "",
-        "Tap any picture to open it. Each pair uses the same camera. Compare the trees and their "
-        "shadows on the balcony, then look under the gallery and along the shaded bar. "
+        "Open the new low road view to see the wheel ruts. The other six views are paired with "
+        "the previous study. Compare the painted siding, wooden steps and reflections on the bar. "
         "The numbers below describe the new images.",
         "", "Surface maps from [Poly Haven](https://polyhaven.com/license) · "
         "[sources and credits](https://github.com/Kokanee25/SaltCreekEngine/tree/main/assets/surfaces)",
@@ -108,7 +112,7 @@ def check_bounce(binary, spec):
             subprocess.run([str(binary), "render", str(spec), str(out), "320", "2", *flags], check=True)
             report = json.loads((out / "native.json").read_text())
             for row in report["shots"]:
-                if row["bounce_count"] != (0 if row["image"] == "street.jpg" else expected):
+                if row["bounce_count"] != (0 if row["image"] in EXTERIORS else expected):
                     raise ValueError("Wrong control mode")
         for name in SHOTS:
             def load(folder):
@@ -122,9 +126,9 @@ def check_bounce(binary, spec):
             gain = ImageStat.Stat(second.convert("L")).mean[0] - ImageStat.Stat(first.convert("L")).mean[0]
             print(f"{name} mean absolute RGB change /255, first {initial:.3f}, "
                   f"second {extra:.3f}, second mean luma gain {gain:.3f}")
-            if name == "street":
+            if f"{name}.jpg" in EXTERIORS:
                 if initial or extra:
-                    raise ValueError("Street changed with interior lighting")
+                    raise ValueError(f"{name} changed with interior lighting")
             elif initial < 0.5 or extra < 0.02 or gain <= 0:
                 raise ValueError(f"Unexpected lighting control result for {name}")
 
@@ -135,7 +139,7 @@ if __name__ == "__main__":
     p.add_argument("--output", type=Path, default=Path("out/native"))
     p.add_argument("--width", type=int, default=1280)
     p.add_argument("--samples", type=int, default=8)
-    p.add_argument("--verify", action="store_true", help="Check the six JPEGs with Pillow")
+    p.add_argument("--verify", action="store_true", help="Check the seven JPEGs with Pillow")
     args = p.parse_args()
     plan(args.spec)
     subprocess.run(["cargo", "build", "--release", "--locked"], check=True)
