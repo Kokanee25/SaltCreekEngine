@@ -7,6 +7,20 @@ const scene = Live.unpack(data.buffer.slice(data.byteOffset, data.byteOffset + d
 const game = new Live.Game(scene);
 const ticks = (n, forward=0) => { for(let i=0;i<n;i++)game.tick(0,forward); };
 assert.equal(scene.boards,1569);
+assert.equal(scene.lamps.length,24*4);
+assert.ok(scene.lamps[3]>1 && scene.lamps[7]>1,'Counter lamps come first');
+const {lampField}=require('../web/light.js');
+const field=lampField(scene.lamps);
+assert.equal(field.data.byteLength,field.w*field.h*field.d*4);
+const energy=(x,y,z)=>field.data[4*((Math.floor(z/.16)*field.h+Math.floor(y/.16))*field.w+Math.floor(x/.16))+3];
+assert.ok(energy(...scene.lamps.slice(32,35))>150,'Hanging light illuminates the field');
+assert.equal(energy(13,1,14),0,'Far corner stays unlit');
+const html=fs.readFileSync('out/live/index.html','utf8');
+assert.ok(!html.includes('@MAPS@')&&!html.includes('@DATA@'));
+for(const script of ['sim','light','finish','draw','input']){
+  const source=fs.readFileSync('web/'+script+'.js','utf8').replaceAll('\r\n','\n').trim();
+  assert.ok(html.replaceAll('\r\n','\n').includes(source),'Check embedded '+script);
+}
 assert.equal(Live.step,1/60);
 ticks(360,1);
 assert.ok(game.entered && game.pos[2]>4.8 && Math.abs(game.pos[1]-.95)<.01);

@@ -6,6 +6,20 @@ Hold forward from the road for about six seconds. Walk up the steps and through 
 - On a computer, open the downloaded HTML in a browser. Use WASD, left Shift to run, and drag to look or select Capture mouse. Click or use Space to fire at the centre. R reloads and T restores the saloon. Escape releases the mouse.
 - Six rounds per load. The revolver reloads automatically when empty. Reloading the page clears all damage.
 
+## Compare the light
+
+Use **L** or the sun/moon button to change lighting. **V** or **Views** steps through five live cameras. Select **Return to game** or press Escape to resume. Reviews pause the simulation without discarding damage or moving your character. The display returns to the previous gameplay lighting on exit.
+
+| Key | Camera and optional URL fragment | What to inspect |
+| --- | --- | --- |
+| 1 | Saloon `#saloon` | Daylight on the card tables and stove |
+| 2 | Lamplight `#lamplight` | Pools of warm light and back-bar mirrors |
+| 3 | Counter `#counter` | Brass, chimney glass, bottle labels and varnish |
+| 4 | Street `#street` | Painted boards and dusty window reflections |
+| 5 | Gallery `#gallery` | Light across both storeys |
+
+The views use the [Vulkan reference](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-14-1) camera positions and vertical fields of view. Use a 16×9 window to match framing. Review cameras render at the full configured pixel budget. Gameplay adapts to frame time, so compare both frame rate and actual drawing-buffer size.
+
 ## Build
 
 Use stable Rust, Python 3.10+ and Node 20+ from the repository root.
@@ -18,10 +32,14 @@ python -m http.server 8000 --bind 127.0.0.1 --directory out/live
 
 Open http://127.0.0.1:8000/ on the build machine. The first command verifies the same pinned public plan as the native renderer. Use `--spec PATH` for a local copy or `--repack` after changing only the web code. The resulting `out/live/index.html` includes all geometry, scripts, textures and sky. Host just this file over HTTPS for phone play. The Play the Occidental action on main creates a downloadable prerelease.
 
+For an optional browser test, run `node tools/check_live.cjs` with Chrome and the Playwright package available. You can pass a downloaded HTML path. It exercises the live page at a 1280 × 720 viewport, reports the internal widths, mean browser frame rate and 95th percentile frame interval during the approach, fires, switches views and resets. It needs no server.
+
 ## Scope
 
 Rust compiles the plan, street and cottonwoods into a little-endian scene. In this variant the 1,569 wall boards replace the continuous wall backing. Each has an ID within this export. The 60 Hz JavaScript simulation uses the same shapes for walking, shot queries and rendering. The first solid hit wins. A detached board leaves the stationary draw list, collision grid queries and sunlight shadow pass together. The spatial grid keeps the original records for reset.
 
-WebGL 2 draws instanced geometry, textured surfaces, a sky panorama, sunlight and local lamps at adaptive resolution. The FPS counter measures displayed browser frames separately from the simulation. Visual quality differs from the offline path tracer. See the [surface credits](../assets/surfaces/README.md).
+WebGL 2 renders depth before shading visible surfaces. It samples the three sets of albedo, normal and roughness maps from the offline study. Sunlight and the two counter lamps have shadow maps refreshed on board removal. The other 22 fixed lamps contribute to an interpolated light field sampled every 16 cm. It stores incident energy and an average direction. These lamps have no individual shadows and can leak through thin walls.
+
+The counter and rear mirrors use planar reflections rendered at one third of each screen dimension with simplified shading. Glass uses blended highlights. The renderer adds contact shading, shafts of sunlight, bloom, edge filtering and a filmic colour curve. The counter camera also has depth of field. HDR uses floating-point colour where supported. The browser path approximates diffuse bounce and refraction. The FPS counter measures displayed browser frames separately from the simulation. Visual quality differs from the offline path tracer. See the [surface credits](../assets/surfaces/README.md).
 
 Collision and stairs are approximate. Doors, glass, posts and furniture stay fixed. Loose boards and splinters use a short gravity animation with a simplified landing height. They cannot block another shot. No structural collapse, projectile penetration, saves or NPCs yet. The Node checks use the exported scene and cover entry, occlusion, a walkable breach, reset and ammunition. Browser and device performance require separate checks.
