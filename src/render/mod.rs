@@ -2,6 +2,7 @@
 mod building;
 mod environment;
 mod gpu;
+pub(crate) mod live;
 mod material;
 mod mesh;
 mod props;

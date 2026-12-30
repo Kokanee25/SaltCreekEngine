@@ -18,7 +18,7 @@ fn pack(rgb: [u8; 3], e: u8) -> u32 {
     m(rgb[0]) | (m(rgb[1]) << 9) | (m(rgb[2]) << 18) | ((exp as u32) << 27)
 }
 
-fn decode() -> Vec<u32> {
+pub(super) fn decode() -> Vec<u32> {
     let mut data = DATA
         .strip_prefix(b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1024 +X 2048\n")
         .expect("fixed Radiance header");

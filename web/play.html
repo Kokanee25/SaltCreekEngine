@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<link rel="icon" href="data:,">
+<title>The Occidental · Salt Creek</title>
+<style>
+:root{color-scheme:dark;--ink:#fff4d9;--gold:#f6c879;--paper:rgba(26,17,12,.76);--x:max(22px,env(safe-area-inset-left),env(safe-area-inset-right));--y:max(19px,env(safe-area-inset-top),env(safe-area-inset-bottom))}
+*{box-sizing:border-box;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+body{margin:0;overflow:hidden;background:#211711;color:var(--ink);font:16px Georgia,serif;text-shadow:0 1px 4px #211006}
+canvas,.shade{position:fixed;inset:0;width:100%;height:100%}
+canvas{outline:none;cursor:crosshair}
+.shade{background:radial-gradient(ellipse,#14090100 38%,#14090129 90%,#0b050441),linear-gradient(#140a035c,transparent 20%,transparent 76%,#140a0370);pointer-events:none}
+header,footer,#guide,#feedback,#reticle{position:fixed;pointer-events:none}
+header{inset:var(--y) var(--x) auto;display:flex;align-items:center;gap:12px}
+.brand{text-transform:uppercase;font-size:clamp(16px,2.1vw,23px);letter-spacing:.13em;font-weight:700}
+small,.small,button,#stats,#ammo{font:600 12px/1.3 system-ui,sans-serif;letter-spacing:.12em;text-transform:uppercase}
+small{display:block;color:var(--gold);margin-bottom:2px;font-size:11px;letter-spacing:.28em}
+#stats{margin-left:auto;text-align:right;font-variant-numeric:tabular-nums;line-height:1.6;letter-spacing:.07em}
+button{pointer-events:auto;min-height:44px;min-width:44px;padding:0 13px;border-radius:4px;color:var(--ink);border:1px solid #f6deb362;cursor:pointer;background:var(--paper)}
+button:hover,button:active{background:#714627}
+#reset{font-size:23px;padding:0}
+#reticle{top:50%;left:50%;width:24px;height:24px;transform:translate(-50%,-50%);color:white;filter:drop-shadow(0 1px 2px #190d05);transition:transform .1s}
+#reticle.ready{color:#ffce6f;transform:translate(-50%,-50%) scale(1.17)}
+#reticle.hit{transform:translate(-50%,-50%) scale(1.75)}
+#feedback{top:calc(50% + 26px);left:50%;transform:translateX(-50%);font-size:13px;color:var(--gold);white-space:nowrap;text-shadow:0 1px 3px #000,0 1px 8px #000}
+#guide{bottom:calc(var(--y) + 47px);left:50%;transform:translateX(-50%);max-width:85%;width:max-content;text-align:center;background:linear-gradient(90deg,transparent,#190e07b8 15%,#190e07b8 85%,transparent);padding:9px 45px;font-size:17px;line-height:1.38;transition:opacity .5s}
+footer{inset:auto var(--x) var(--y);display:flex;align-items:center;gap:15px}
+.keys{display:flex;gap:18px;flex-wrap:wrap;font:14px system-ui,sans-serif}
+.keys b{font-size:12px;letter-spacing:.08em;color:var(--gold);margin-right:4px}
+#ammo{margin-left:auto;text-align:right}
+#rounds{display:flex;gap:5px;justify-content:flex-end;margin-bottom:5px}
+#rounds i{height:17px;width:7px;border-radius:4px 4px 0 0;background:linear-gradient(#dba570 33%,#f9d58b 35% 83%,#95663f 86% 91%,#ffeab0 92%);box-shadow:0 1px 3px #110801}
+#rounds i.empty{background:#261c1488;border:1px solid #f4deb58c}
+#stick,#fire{display:none;position:fixed;bottom:var(--y);border-radius:50%;background:#21130c5e;border:1px solid #faebcca6}
+#stick{left:var(--x);width:118px;height:118px;box-shadow:inset 0 0 0 6px #23170d33}
+#nub{position:absolute;inset:32%;border:1px solid #fff0cfaa;border-radius:50%;background:#fdf2d961;box-shadow:0 3px 12px #20150b40}
+#fire{right:var(--x);width:91px;height:91px;font-size:15px;border:2px solid #f5cb86;box-shadow:inset 0 0 0 5px #39200959;text-shadow:0 1px 4px black}
+#fire:active{background:#b44a18bd}
+.touch #stick,.touch #fire{display:block}
+.touch .keys,.touch #lock{display:none}
+.touch footer{right:calc(var(--x) + 106px);gap:9px}
+.touch #guide{bottom:calc(var(--y) + 125px);font-size:16px}
+#fatal{display:none;position:fixed;top:20%;left:10%;width:80%;padding:24px;background:#24160c;white-space:pre-wrap}
+@media(max-width:800px){header{gap:7px}.brand{letter-spacing:.06em}.keys{gap:5px;font-size:13px}footer{gap:6px}button{padding:0 8px}#stats{font-size:11px}}
+@media(max-height:500px){:root{--y:12px}.touch #guide{bottom:20px;max-width:42%;padding:6px 17px;font-size:15px}.touch footer{flex-direction:column;align-items:flex-end}.touch #stick{width:104px;height:104px}}
+@media(max-width:520px){.touch footer{flex-direction:column;align-items:flex-end}.brand{font-size:14px}small{font-size:10px}.touch #guide{padding:9px 22px}#stats{letter-spacing:0}.keys{display:none}}
+</style>
+</head>
+<body>
+<canvas id="game" tabindex="0" aria-label="The Occidental saloon, first-person walk and shoot"></canvas>
+<div class="shade"></div>
+<header>
+<div class="brand"><small>Salt Creek · 1882</small>The Occidental</div>
+<div id="stats"></div>
+<button id="lock">Capture mouse</button>
+<button id="reset" aria-label="Reset scene" title="Reset scene (T)">↻</button>
+</header>
+<svg id="reticle" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1v6m0 10v6M1 12h6m10 0h6" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
+<div id="feedback" class="small"></div>
+<div id="guide">Loading the Occidental…</div>
+<footer>
+<div class="keys"><span><b>WASD</b> Walk</span><span><b>DRAG</b> Look</span><span><b>CLICK</b> Fire</span><span><b>R</b> Reload</span></div>
+<div id="ammo"><div id="rounds"></div><span id="count"></span></div>
+<button id="reload">Reload</button>
+</footer>
+<div id="stick" role="application" aria-label="Movement stick"><div id="nub"></div></div>
+<button id="fire">Fire</button>
+<div id="fatal" role="alert"></div>
+<script>
+'use strict';
+/*sim.js*/
+/*draw.js*/
+/*input.js*/
+start('@DATA@',['@WOOD@','@SOIL@','@SKY@']).catch(error=>{
+  document.getElementById('fatal').style.display='block';
+  document.getElementById('fatal').textContent=error.message;
+  console.error(error);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,70 @@
+// Exercise the actual Rust export and the same simulation used by the browser.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const Live = require('../web/sim.js');
+const data = fs.readFileSync('out/live/occidental.bin');
+const scene = Live.unpack(data.buffer.slice(data.byteOffset, data.byteOffset + data.length));
+const game = new Live.Game(scene);
+const ticks = (n, forward=0) => { for(let i=0;i<n;i++)game.tick(0,forward); };
+assert.equal(scene.boards,1569);
+assert.equal(Live.step,1/60);
+ticks(360,1);
+assert.ok(game.entered && game.pos[2]>4.8 && Math.abs(game.pos[1]-.95)<.01);
+assert.ok(game.cast().obj.board, 'Straight ahead on entering');
+game.pitch=0;
+game.yaw=.8;
+const frameShot=game.fire();
+assert.ok(frameShot.board);
+ticks(60);
+assert.ok(!game.cast().obj.board && game.cast().distance>frameShot.hit.distance,
+  'Window frame remains behind the last board');
+game.reset();
+ticks(360,1);
+game.pitch=0;
+game.yaw=.84;
+const target=game.cast().obj;
+assert.ok(target.board && target.mat===23);
+const shot=game.fire();
+assert.ok(shot.board && shot.hit.obj===target);
+assert.deepEqual(scene.objects.filter(o=>o.removed),[target]);
+assert.equal(game.fire(),undefined,'Hammer cannot fire again immediately');
+assert.equal(game.ammo,5);
+assert.ok(game.effects.some(e=>e.board));
+game.load();
+ticks(30);
+assert.equal(game.fire(),undefined,'Cannot shoot while reloading');
+ticks(600);
+assert.equal(game.effects.length,0);
+assert.equal(game.ammo,6);
+assert.ok(!game.cast() || game.cast().distance>shot.hit.distance+1,'Clear sightline');
+game.reset();
+assert.ok(!target.removed && !game.entered && !game.removed);
+
+// A single missing plank is too narrow. Three neighbours open a walkable gap.
+game.pitch=game.yaw=0;
+function porch(x){
+  game.pos=[x,.95,-.52];
+  game.eyeY=2.57;
+}
+porch(.422);
+ticks(38,1);
+assert.ok(game.pos[2]<0,'Intact wall blocks entry');
+for(const x of [.422,.253,.591]){
+  porch(x);
+  assert.ok(game.fire().board);
+  ticks(28);
+  porch(.422);
+  ticks(38,1);
+  if(game.removed<3)assert.ok(game.pos[2]<0);
+}
+assert.ok(game.pos[2]>.9 && game.removed===3);
+game.reset();
+game.pitch=1.4;
+for(let i=0;i<6;i++){
+  assert.equal(game.fire().board,false);
+  ticks(18);
+}
+assert.ok(game.ammo===0 && game.reload>0 && game.removed===0);
+ticks(60);
+assert.equal(game.ammo,6);
+console.log('Passed entrance, targeting, gap, collision, reset, cooldown and reload checks');
