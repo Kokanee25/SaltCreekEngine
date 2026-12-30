@@ -97,7 +97,8 @@ impl Gpu {
             compilation_options: Default::default(),
             cache: None,
         });
-        let entries: Vec<_> = [&solids, &index, &lamps, &frame, &params, &probes]
+        let triangles = readonly(bytemuck::cast_slice(&scene.triangles));
+        let mut entries: Vec<_> = [&solids, &index, &lamps, &frame, &params, &probes]
             .iter()
             .enumerate()
             .map(|(n, buf)| BindGroupEntry {
@@ -106,6 +107,10 @@ impl Gpu {
             })
             .collect();
         let (tiles, sampler) = super::material::upload(&device, &queue);
+        entries.push(BindGroupEntry {
+            binding: 8,
+            resource: triangles.as_entire_binding(),
+        });
         let mut shaded = entries.clone();
         shaded.push(BindGroupEntry {
             binding: 6,
@@ -115,12 +120,20 @@ impl Gpu {
             binding: 7,
             resource: BindingResource::Sampler(&sampler),
         });
+        let environment = super::environment::upload(&device, &queue);
+        shaded.push(BindGroupEntry {
+            binding: 9,
+            resource: BindingResource::TextureView(&environment),
+        });
         let group = device.create_bind_group(&BindGroupDescriptor {
             label: None,
             layout: &pipeline.get_bind_group_layout(0),
             entries: &shaded,
         });
-        let bake_entries: Vec<_> = entries.into_iter().filter(|e| e.binding != 3).collect();
+        let bake_entries: Vec<_> = shaded
+            .into_iter()
+            .filter(|e| e.binding != 3 && e.binding != 6)
+            .collect();
         let bake_group = device.create_bind_group(&BindGroupDescriptor {
             label: Some("Irradiance grid"),
             layout: &bake.get_bind_group_layout(0),

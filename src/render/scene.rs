@@ -23,6 +23,7 @@ pub(super) struct Node {
 #[derive(Default)]
 pub(super) struct Scene {
     pub items: Vec<Item>,
+    pub triangles: Vec<super::mesh::Triangle>,
     pub lights: Vec<Vec4>,
 }
 pub(super) type Paint = [f32; 4];

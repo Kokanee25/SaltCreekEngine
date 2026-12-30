@@ -1,7 +1,9 @@
 //! Offline Vulkan renderer. Coordinates are metres, +Y up, +Z into the lot.
 mod building;
+mod environment;
 mod gpu;
 mod material;
+mod mesh;
 mod props;
 mod scene;
 use glam::{vec3, Vec3};
@@ -98,9 +100,10 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let setup = start.elapsed().as_millis();
     let bytes = std::mem::size_of_val(&scene.items[..])
         + std::mem::size_of_val(&bvh[..])
+        + std::mem::size_of_val(&scene.triangles[..])
         + std::mem::size_of_val(&scene.lights[..]);
     eprintln!(
-        "Loaded {count} primitives, {} nodes, {} lights, {bytes} geometry/index/light bytes",
+        "Loaded {count} primitives, {} nodes, {} lights, {bytes} scene buffer bytes",
         bvh.len(),
         scene.lights.len()
     );
@@ -140,7 +143,8 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     }
     let report = json!({"building":spec["id"],"renderer":"SaltCreekEngine Vulkan","adapter":gpu.adapter,
  "dimensions":[w,h],"samples_per_pixel":spp,"primitives":count,"bvh_nodes":bvh.len(),"light_count":scene.lights.len(),
- "material_texture_bytes":material::BYTES,"probe_grid":gpu::GRID,"probe_buffer_bytes":gpu::PROBE_BYTES,
+ "triangle_count":scene.triangles.len(),"triangle_bytes":std::mem::size_of_val(&scene.triangles[..]),
+ "environment_bytes":environment::BYTES,"material_layers":material::LAYERS,"material_texture_bytes":material::BYTES,"probe_grid":gpu::GRID,"probe_buffer_bytes":gpu::PROBE_BYTES,
  "scene_buffer_bytes":bytes,"import_and_bvh_ms":setup,"shots":shots});
     fs::write(
         out.join("native.json"),

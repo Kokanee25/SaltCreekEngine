@@ -46,8 +46,15 @@ def verify(out, width, samples):
     if (report["probe_grid"] != [22, 12, 23] or report["probe_buffer_bytes"] != 6072 * 64
             or any(row["diffuse_bounce"] != (row["image"] != "street.jpg") for row in report["shots"])):
         raise ValueError("Unexpected probe grid or lighting mode")
-    if report["material_texture_bytes"] != 4194300:
-        raise ValueError("Expected three complete RGBA8 mip chains")
+    if report["material_layers"] != 7 or report["material_texture_bytes"] != 7 * 1398100:
+        raise ValueError("Expected seven complete 512-pixel RGBA8 mip chains")
+    if report["environment_bytes"] != 2048 * 1024 * 4:
+        raise ValueError("Unexpected daylight panorama size")
+    faces = report["triangle_count"]
+    if not 0 < faces < count or report["triangle_bytes"] != faces*48:
+        raise ValueError("Missing mesh or unexpected triangle layout")
+    if report["scene_buffer_bytes"] != count*64 + (2*count-1)*32 + report["light_count"]*16 + faces*48:
+        raise ValueError("Unexpected GPU scene buffer count")
     for row in report["shots"]:
         close = row["image"] == "counter.jpg"
         if row["samples"] != (min(32, 2*samples) if close else samples) or (row["lens_focus_m"] > 0) != close:
@@ -66,15 +73,19 @@ def verify(out, width, samples):
             if any(ImageStat.Stat(ImageChops.difference(plane, prev)).mean[0] < 5 for prev in seen):
                 raise ValueError(f"Duplicate shot {name}")
             seen.append(plane)
-    info = (f"{count:,} solids · {report['light_count']} light sources · "
-            f"{report['scene_buffer_bytes']:,} bytes for the three scene buffers. "
+    info = (f"{count-faces:,} analytic shapes · {faces:,} triangles · {report['light_count']} light sources · "
+            f"{report['scene_buffer_bytes']:,} bytes for the four scene buffers. "
             f"The light grid adds {report['probe_buffer_bytes']:,} bytes and "
-            f"the three texture layers add {report['material_texture_bytes']:,} bytes including mipmaps. "
+            f"the seven texture layers add {report['material_texture_bytes']:,} bytes including mipmaps. "
+            f"The panorama uses {report['environment_bytes']:,} bytes. "
             "This excludes process memory, frame buffers and driver allocations.")
     notes = [
         "The New Occidental · standalone Vulkan study", "",
-        "Tap an image to open it. Start with the close-up, then compare the wood grain, "
-        "mirrors and balcony trim against the previous five views. These numbers describe the new frames.",
+        "Tap any picture to open it. Each pair uses the same camera. Check the lamp silhouette, "
+        "the liquid in the glasses, the ground outside and the curtain folds near the stairs. "
+        "The numbers below describe the new images.",
+        "", "Surface maps from [Poly Haven](https://polyhaven.com/license) · "
+        "[sources and credits](https://github.com/Kokanee25/SaltCreekEngine/tree/main/assets/surfaces)",
         "", f"{width} × {size[1]} · {samples} samples per pixel ({min(32,2*samples)} at the counter) · {report['adapter']}", "", info, "",
         "The renderer reads Western's published floor plan and builds its own surfaces and furniture. "
         "The interiors use a single bounce from 6,072 lighting probes. Thin walls can leak light. "

@@ -81,6 +81,7 @@ impl Scene {
                 top
             };
             let length = a.distance(b);
+            let mut curtains = Vec::new();
             let mut piece =
                 |center: f32, y: f32, off: f32, width: f32, height: f32, depth: f32, c: Paint| {
                     if width > 0.0001 && height > 0.0001 {
@@ -179,25 +180,11 @@ impl Scene {
                             // Gathered cloth at each edge with the centre left open.
                             piece(x, high + 0.095, -0.223, w + 0.54, 0.029, 0.029, BRASS);
                             for e in [-1., 1.] {
-                                for j in 0..9 {
-                                    let along = (j as f32 - 4.) * 0.029;
-                                    let c = [0.174 + 0.05 * (j % 2) as f32, 0.009, 0.012, 0.];
-                                    for k in 0..10 {
-                                        let f = (k as f32 + 0.5) / 10.;
-                                        let fold = (f - 0.38).abs();
-                                        let u = x + e
-                                            * (w * 0.5 - 0.129 * fold + along * (0.56 + fold));
-                                        piece(
-                                            u,
-                                            bottom + 0.026 + h * f,
-                                            -0.218 - 0.023 * (j % 2) as f32,
-                                            0.041,
-                                            h * 0.103,
-                                            0.051,
-                                            c,
-                                        );
-                                    }
-                                }
+                                curtains.push((
+                                    a + tangent * (x + e * w * 0.5) + Y * bottom,
+                                    tangent * e,
+                                    h,
+                                ));
                                 piece(
                                     x + e * (w * 0.5 - 0.01),
                                     bottom + h * 0.38,
@@ -292,6 +279,9 @@ impl Scene {
                         }
                     }
                 }
+            }
+            for (base, axis, height) in curtains {
+                self.curtain(base, axis, normal, height);
             }
         }
         let corners = &s["corner"];
