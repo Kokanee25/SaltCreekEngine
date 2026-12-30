@@ -2,7 +2,15 @@
 
 [**Run tests from your phone**](https://github.com/Kokanee25/SaltCreekEngine/issues/new?template=test.md&title=Run%20engine%20tests) · [Results](https://github.com/Kokanee25/SaltCreekEngine/issues?q=is%3Aissue%20%22Run%20engine%20tests%22%20in%3Atitle) · [Latest desktop build](https://github.com/Kokanee25/SaltCreekEngine/releases/latest)
 
-## Phone workflow
+## Trial 02 · The New Occidental
+
+[**Open the lighting reviews**](https://github.com/Kokanee25/SaltCreekEngine/releases?q=occidental) · [Run another test](https://github.com/Kokanee25/SaltCreekEngine/issues/new?template=lighting.md&title=Run%20Occidental%20lighting) · [How it works](tools/occidental/README.md)
+
+Open **Occidental.pdf** on your phone. The first five pages compare midday, late sun, overcast light, oil lamps and a broken wall. Pick **A**, **B** or **same** for each pair. A shows Western's reference lighting. B changes the fill, indirect lighting and shadows in the same Godot scene. The last page gives the test conditions. There is no Unreal render in this trial.
+
+To repeat the test, the owner can submit the issue with its title unchanged. GitHub replies on that issue with the new PDF or a link to the failure log. The hosted runner renders in software. Use the images to judge lighting and a local GPU to measure hardware performance.
+
+## Phone workflow for the storage trial
 
 1. As the repository owner, tap **Run tests from your phone**. Submit the issue with its title unchanged. In GitHub Mobile you can also create an issue titled **Run engine tests**.
 2. Check the same issue for the Windows and Linux result, storage table, tested commit and logs. All issues and replies are public.
@@ -26,4 +34,4 @@ Both packages include Report.md. Look for all three rows and the message confirm
 
 With stable Rust and Python 3.10+ on Windows or Linux, run `python tools/package.py` from the repository root. The script runs native tests, builds the executable, packages it and verifies the extracted copy. Output goes to `dist/`. For unit tests alone use `cargo test --release --locked`.
 
-CI uses standard GitHub-hosted runners. Temporary artifacts expire after one day. Releases include only the two desktop packages and their checksums.
+CI uses standard GitHub-hosted runners. Temporary artifacts expire after one day. Desktop releases include only the two packages and their checksums. Lighting reviews use separate prereleases.

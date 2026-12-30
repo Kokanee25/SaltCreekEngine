@@ -30,6 +30,8 @@ The capture adapts [Western's lighting bake-off](https://github.com/Kokanee25/We
 
 ## Reproduce
 
+The full report checks for the 7,025 structural pieces from this build, 15 images at 1280 × 720, ten frame samples per image, the planned times, matching camera angles and a return to the reference light settings. The late sun and broken wall share a camera but differ by 45 minutes. These two views hide patrons after the simulation settles so a bystander cannot block the lens. Compare A against B within each page when judging lighting.
+
 1. Download the [Godot 4.7.2 editor](https://github.com/godotengine/godot/releases/tag/4.7.2-stable) and Western 9079 for the same OS. Extract to a dedicated test folder. Put the editor beside the exported game and its native library. On Windows include the console executable and its matching GUI executable.
 2. Install Python 3.10+, Pillow and ReportLab. From the engine repo, run the command below with a new output directory. It creates a temporary user profile, invokes the game and checks the matched images. The Linux CI steps pin both downloads by SHA-256.
 3. Inspect the PDF and metrics. Keep the temporary PNGs, logs and the Western runtime outside source control. Only the public review PDF and metrics go on a separate prerelease. No videos or paid GPU services are used.

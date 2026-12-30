@@ -2,6 +2,7 @@
 import json
 import sys
 from pathlib import Path
+from math import isfinite
 from statistics import median
 from PIL import Image, ImageChops, ImageStat
 from reportlab.pdfgen import canvas
@@ -19,13 +20,20 @@ SCENES = {
 def measure(folder, report):
     result = {}
     rows = report["shots"]
-    if len(rows) != 15 or report["members"] < 1000:
+    if len(rows) != 15 or report["members"] != 7025 or report["size"] != [1280, 720]:
         raise ValueError("Expected five full A / B / reset sets in the furnished saloon")
-    for key in SCENES:
+    for key, (_, clock, _) in SCENES.items():
         shots = [r for r in rows if r["case"] == key]
         if [r["mode"] for r in shots] != ["A", "B", "reset"]:
             raise ValueError(f"Incomplete sequence for {key}")
         a, b, reset = shots
+        h, m = map(int, clock.split(":"))
+        if a["hour"] != h + m / 60 or not a["view"] or not 0 < a["fov"] < 180:
+            raise ValueError(f"Wrong time or camera for {key}")
+        if key in ("cloud", "breach"):
+            ref = result["noon" if key == "cloud" else "gold"]["shots"][0]
+            if (a["view"], a["fov"]) != (ref["view"], ref["fov"]):
+                raise ValueError(f"Wrong reference angle for {key}")
         for prop in ("view", "fov", "broken", "hour"):
             if len({s[prop] for s in shots}) != 1:
                 raise ValueError(f"Unmatched {prop} for {key}")
@@ -35,6 +43,9 @@ def measure(folder, report):
             raise ValueError(f"Lighting was not restored for {key}")
         frames = []
         for s in shots:
+            if (len(s["frame_ms"]) != 10 or s["draws"] <= 0 or
+                    any(t <= 0 or not isfinite(t) for t in s["frame_ms"])):
+                raise ValueError(f"Invalid timing or draw count for {key}")
             with Image.open(folder / f"{key}-{s['mode']}.png") as im:
                 if list(im.size) != report["size"] or ImageStat.Stat(im).stddev[0] < 3:
                     raise ValueError(f"Invalid image for {key}")
@@ -119,7 +130,7 @@ def make_pdf(folder, report, results):
     text(15,502,"TEST CONDITIONS", "Helvetica-Bold",11,gold)
     device = report["device"]
     para(526, f"{device}  /  {report['size'][0]} x {report['size'][1]}  /  Forward+")
-    para(572, f"{report['members']:,} structural members. The last scene breaks {results['breach']['shots'][0]['broken']} pieces of the side wall. The overcast study changes the light only. The sky and weather simulation stay in place.")
+    para(572, f"{report['members']:,} structural pieces. The last scene breaks {results['breach']['shots'][0]['broken']} of them. Late sun and broken wall hide patrons for a clear view. Overcast changes the light only. The weather stays the same.")
     para(655, "Each timing covers ten paused frames. The figures describe this renderer and machine only. A software Vulkan run measures CPU rendering. It cannot predict gaming GPU performance.")
     text(15,745,"No Unreal or Lumen render is included.", "Helvetica-Bold", 12, gold)
     c.showPage()

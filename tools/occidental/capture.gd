@@ -106,6 +106,20 @@ func _run() -> void:
 		paused = true
 		if key == "cloud":
 			_cloud()
+		if key in ["gold","breach"]:
+			# A collapse can put bystanders directly in front of the lens.
+			# Hide only their visuals after physics settles, across the whole triplet.
+			var actors := get_nodes_in_group("people")
+			var folk: Node = valley.get("folk")
+			if folk != null:
+				actors.append(folk)
+			for person in actors:
+				if person is Node3D:
+					_edit(person,"visible",false)
+				else:
+					for mesh in person.find_children("*","VisualInstance3D",true,false):
+						_edit(mesh,"visible",false)
+			print("OCC side view actor roots ",actors.size())
 		await _draw(6 if quick else 12)
 		await _capture(key,"A",h)
 		var marker := undo.size()
