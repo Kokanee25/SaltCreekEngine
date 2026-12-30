@@ -1,8 +1,28 @@
 # SaltCreekEngine
 
+## The New Occidental · standalone Vulkan renderer
+
+[**Open the five pictures**](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-1-1) · [Request a fresh render](https://github.com/Kokanee25/SaltCreekEngine/issues/new?template=native.md&title=Render%20the%20Occidental) · [Run locally](docs/OCCIDENTAL.md)
+
+SaltCreekEngine now reads Western's published building plan directly. Rust constructs the saloon and a Vulkan compute shader traces the scene. No Godot installation or exported game is needed. These are static renders with procedural props and materials. The town and people are absent.
+
+### First phone review
+
+Each link opens one 1280 × 720 JPEG under 270 KB.
+
+- [Street entrance](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-1-1/street.jpg)
+- [Saloon floor](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-1-1/saloon.jpg)
+- [Late sun by the stairs](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-1-1/last-light.jpg)
+- [Oil lamps at the bar](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-1-1/lamplight.jpg)
+- [From the gallery](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-1-1/gallery.jpg)
+
+The owner can submit **Render the Occidental** to receive a fresh gallery on the same issue. Changes to the native rendering code on main also publish new [phone reviews](https://github.com/Kokanee25/SaltCreekEngine/releases?q=native). The [measurements](https://github.com/Kokanee25/SaltCreekEngine/releases/download/native-1-1/native.json) in the first review come from a software Vulkan runner.
+
+## Earlier experiments
+
 [**Run tests from your phone**](https://github.com/Kokanee25/SaltCreekEngine/issues/new?template=test.md&title=Run%20engine%20tests) · [Results](https://github.com/Kokanee25/SaltCreekEngine/issues?q=is%3Aissue%20%22Run%20engine%20tests%22%20in%3Atitle) · [Latest desktop build](https://github.com/Kokanee25/SaltCreekEngine/releases/latest)
 
-[**View the New Occidental on your phone**](https://github.com/Kokanee25/SaltCreekEngine/releases/download/occidental-5-1/Occidental.pdf) · [Measurements](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/occidental-5-1)
+[Godot reference comparison (23 MB PDF)](https://github.com/Kokanee25/SaltCreekEngine/releases/download/occidental-5-1/Occidental.pdf) · [Measurements](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/occidental-5-1)
 
 ## Trial 02 · The New Occidental
 
