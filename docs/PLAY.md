@@ -8,7 +8,7 @@ Hold forward from the road for about six seconds. Walk up the steps and through 
 
 ## Compare the light
 
-Use **L** or the sun/moon button to change lighting. **V** or **Views** steps through five live cameras. Select **Return to game** or press Escape to resume. Reviews pause the simulation without discarding damage or moving your character. The display returns to the previous gameplay lighting on exit.
+Use **L** or the sun/moon button to change lighting. Press **G** or select **Bounce** in a review view to compare with and without the new indirect light. Try **1** in daylight and look beneath the gallery. Try **2** at night and inspect the woodwork below the bar lamps. Direct lights, the minimum ambient term, atmospheric scatter and reflections remain active either way. **V** or **Views** steps through five live cameras. Select **Return to game** or press Escape to resume. Reviews pause the simulation without discarding damage or moving your character. The display returns to the previous gameplay lighting on exit.
 
 | Key | Camera and optional URL fragment | What to inspect |
 | --- | --- | --- |
@@ -32,13 +32,21 @@ python -m http.server 8000 --bind 127.0.0.1 --directory out/live
 
 Open http://127.0.0.1:8000/ on the build machine. The first command verifies the same pinned public plan as the native renderer. Use `--spec PATH` for a local copy or `--repack` after changing only the web code. The resulting `out/live/index.html` includes all geometry, scripts, textures and sky. Host just this file over HTTPS for phone play. The Play the Occidental action on main creates a downloadable prerelease.
 
-For an optional browser test, run `node tools/check_live.cjs` with Chrome and the Playwright package available. You can pass a downloaded HTML path. It exercises the live page at a 1280 × 720 viewport, reports the internal widths, mean browser frame rate and 95th percentile frame interval during the approach, fires, switches views and resets. It needs no server.
+For an optional browser test, run `node tools/check_live.cjs` with Chrome and the Playwright package available. You can pass a downloaded HTML path. It compares lit pixels before and after toggling bounce and checks that restoring it recovers the same image. It exercises the live page at a 1280 × 720 viewport, reports the internal widths, mean browser frame rate and 95th percentile frame interval during the approach, fires, switches views and resets. It needs no server.
 
 ## Scope
 
 Rust compiles the plan, street and cottonwoods into a little-endian scene. In this variant the 1,569 wall boards replace the continuous wall backing. Each has an ID within this export. The 60 Hz JavaScript simulation uses the same shapes for walking, shot queries and rendering. The first solid hit wins. A detached board leaves the stationary draw list, collision grid queries and sunlight shadow pass together. The spatial grid keeps the original records for reset.
 
 WebGL 2 renders depth before shading visible surfaces. It samples the three sets of albedo, normal and roughness maps from the offline study. Sunlight and the two counter lamps have shadow maps refreshed on board removal. The other 22 fixed lamps contribute to an interpolated light field sampled every 16 cm. It stores incident energy and an average direction. These lamps have no individual shadows and can leak through thin walls.
+
+### Indirect lighting and wear
+
+The live renderer rasterizes structural solids into 15 cm occupancy cells. Opening a gap changes those cells. A GPU pass traces up to 64 directions from each of 30 × 18 × 48 probes, spaced 45 cm apart. A ray can see the sky or collect a diffuse reflection from a surface lit by the sun and lamps. The renderer spreads this over eight frames, blends changed samples after damage and reuses the result until a wall or light setting changes. Direct shadow maps change on the first rendered frame. The flame-lit counter adds a small analytic area-light approximation for the patch of varnish under each lamp.
+
+This is one approximate diffuse bounce with a short ray range, coarse geometry and simplified reflectance. Small leaks are possible at corners and thin surfaces. The grid omits glass, fine detail, triangle meshes and flying debris. The daylight shadow filter estimates blocker distance from two depth comparisons. Lamp filtering stays inside each atlas face. Neither method resolves a physical area light exactly.
+
+Paint chips follow timber edges, runoff follows gravity, and wear along the route across the porch changes the floor finish. The weathering is fixed. Moving through the scene does not leave new footprints.
 
 The counter and rear mirrors use planar reflections rendered at one third of each screen dimension with simplified shading. Glass uses blended highlights. The renderer adds contact shading, shafts of sunlight, bloom, edge filtering and a filmic colour curve. The counter camera also has depth of field. HDR uses floating-point colour where supported. The browser path approximates diffuse bounce and refraction. The FPS counter measures displayed browser frames separately from the simulation. Visual quality differs from the offline path tracer. See the [surface credits](../assets/surfaces/README.md).
 

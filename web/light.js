@@ -36,6 +36,44 @@ const sunProjection=`
   }`;
 if(typeof module!=='undefined')module.exports={lampField};
 
+const lampVisibility=`
+  // The two counter lamps each own six perspective tiles in one depth atlas.
+  float lampShadow(vec3 delta,int lamp){
+    vec3 mag=abs(delta);
+    int i=mag.x>mag.y&&mag.x>mag.z?0:mag.y>mag.z?1:2;
+    float z=mag[i];
+    if(z<.115||z>5.)return 1.;
+    vec2 xy=i==0?delta.yz:i==1?delta.zx:delta.xy;
+    vec2 tile=vec2(float(i),float(2*lamp)+(delta[i]<0.?1.:0.));
+    vec2 face=xy*(.5/z)+.5;
+    vec2 atlas=vec2(3.,4.);
+    float depth=(1.-.11/(z-.004))*(5./4.89);
+    vec3 q=vec3((tile+clamp(face,.002,.998))/atlas,depth-.00052);
+    // Approximate the extended flame. Bound every tap to the current face.
+    float spread=1.-texture(lanterns,q-vec3(0.,0.,.022/z));
+    float extent=min(.50-max(abs(face.x-.5),abs(face.y-.5)),.005+.010*spread);
+    vec2 radius=max(0.,extent-.0016)/atlas;
+    vec3 a=vec3(radius*vec2(.91,.35),0),b=vec3(radius*vec2(-.35,.91),0);
+    return .2*(texture(lanterns,q)+texture(lanterns,q+a)+texture(lanterns,q-a)+
+               texture(lanterns,q+b)+texture(lanterns,q-b));
+  }
+`;
+// 30 x 18 x 48 probes packed in rectangular slices. The extra half cell
+// around each lookup keeps bilinear samples within their own slice.
+const probeLookup=`
+  uniform highp sampler2D indirect;
+  vec4 probeAt(vec2 xy,float z){
+    vec2 base=vec2(mod(z,8.),floor(z/8.))*vec2(30.,18.);
+    return textureLod(indirect,(base+xy)/vec2(240.,108.),0.);
+  }
+  vec3 bounceAt(vec3 p){
+    vec3 c=clamp((p+vec3(.9,0.,.45))/.45,vec3(.5),vec3(29.5,17.5,47.5));
+    float z=c.z-.5;
+    vec4 e=mix(probeAt(c.xy,floor(z)),probeAt(c.xy,min(47.,floor(z)+1.)),fract(z));
+    // Reject probes located inside solids. Fall back to weak fill in tight corners.
+    return e.rgb*e.rgb*1.8/max(.18,e.a*e.a);
+  }`;
+
 const surfaceShader=`#version 300 es
   precision highp float;
   precision highp sampler2DShadow;
@@ -49,7 +87,10 @@ const surfaceShader=`#version 300 es
   uniform sampler2DShadow shades,lanterns;
   uniform vec4 lamps[2];
   uniform highp sampler3D field;
-  uniform float flash,night;
+  uniform float flash,night,gi;
+  uniform vec3 playerEye;
+  uniform mat3 handBasis;
+  ${probeLookup}
   uniform vec2 viewport;
   uniform int mode;
   out vec4 result;
@@ -57,27 +98,21 @@ const surfaceShader=`#version 300 es
   float sunlit(vec3 p,vec3 n){
     vec3 s=sunlight(p+n*.014)*.5+.5;
     if(any(greaterThan(abs(s.xy-.5),vec2(.499))))return 1.;
-    s.z-=.00055+.0009*(1.-abs(n.y));
-    vec2 d=vec2(.78/float(textureSize(shades,0).x),0.);
-    return .25*(texture(shades,s+vec3(d.xy,0))+texture(shades,s-vec3(d.xy,0))+
-                texture(shades,s+vec3(d.yx,0))+texture(shades,s-vec3(d.yx,0)));
+    // Compare the centre ray at two depths above the receiver. A distant
+    // blocker widens the filter, while touching objects keep a tight edge.
+    float slope=1.-abs(n.y);
+    s.z-=.00048+.00087*slope;
+    float spread=1.-.5*(texture(shades,s-vec3(0,0,.037))+texture(shades,s-vec3(0,0,.155)));
+    vec2 radius=(.64+spread*1.65)/vec2(textureSize(shades,0));
+    vec3 a=vec3(radius*vec2(.924,.383),0);
+    vec3 b=vec3(radius*vec2(-.383,.924),0);
+    vec3 c=vec3(radius*vec2(.29,.65),0);
+    vec3 d=vec3(radius*vec2(-.65,.29),0);
+    return .125*(texture(shades,s+a)+texture(shades,s-a)+texture(shades,s+b)+texture(shades,s-b)
+      +texture(shades,s+c)+texture(shades,s-c)+texture(shades,s+d)+texture(shades,s-d));
   }
 
-  // The two counter lamps each own six perspective tiles in one depth atlas.
-  float lampShadow(vec3 delta,int lamp){
-    vec3 a=abs(delta);
-    int i=a.x>a.y&&a.x>a.z?0:a.y>a.z?1:2;
-    float z=a[i];
-    if(z<.115||z>5.)return 1.;
-    vec2 xy=i==0?delta.yz:i==1?delta.zx:delta.xy;
-    vec2 tile=vec2(float(i),float(2*lamp)+(delta[i]<0.?1.:0.));
-    vec2 uv=(tile+clamp(xy*(.5/z)+.5,.002,.998))/vec2(3.,4.);
-    float depth=(1.-.11/(z-.005))*(5./4.89);
-    vec2 penumbra=vec2(.00064,.00048)*smoothstep(.18,.78,z);
-    vec3 q=vec3(uv,depth-.0008);
-    return .25*(texture(lanterns,q+vec3(penumbra,0))+texture(lanterns,q-vec3(penumbra,0))+
-      texture(lanterns,q+vec3(penumbra.x,-penumbra.y,0))+texture(lanterns,q+vec3(-penumbra.x,penumbra.y,0)));
-  }
+  ${lampVisibility}
   vec3 environment(vec3 r){
     vec2 uv=vec2(atan(r.x,r.z)*.159155+.4,.5-asin(clamp(r.y,-1.,1.))*.31831);
     vec3 sky=textureLod(pano,uv,2.5).rgb;
@@ -116,6 +151,30 @@ const surfaceShader=`#version 300 es
     if((rule<.009||abs(rule-.029)<.005)&&a.x<.29)c=vec3(.44,.21,.059);
     return c;
   }
+  // Stains follow gravity and continuous world coordinates. Chips follow
+  // each piece's local grain so cut ends don't share the same wear pattern.
+  vec3 weather(vec3 c,vec3 p,vec2 st,float edge,float dirt,float band,bool exterior,inout float rough){
+    vec2 across=vec2(p.x+p.z,p.y);
+    float wash=texture(soil,across*vec2(.34,.11)).g;
+    float streak=texture(wood,st.yx*vec2(.28,2.36)+key).r;
+    float speck=texture(soil,st*4.86+key).g;
+    float base=(1.-smoothstep(.04,.57,band))*(.53+wash);
+    float stain=smoothstep(.36,.68,streak*.78+dirt*.35+.26*base);
+    float exposed=smoothstep(.44,.68,(1.-dirt)*.41+edge*.33+speck*.31+.11*base-.095*key);
+    vec3 bare=vec3(.245,.124,.059)*(.54+1.2*streak);
+    if(exterior){
+      float sunFade=smoothstep(.27,.72,wash*.59+streak*.45+.18*key);
+      c=mix(c,c*.61+vec3(.16,.113,.068),sunFade*.61);
+      c=mix(c,bare,exposed*.88);
+      c*=1.-.46*stain-.19*base;
+      c=mix(c,vec3(.134,.083,.045),base*speck*.57);
+    }else{
+      c=mix(c,bare,.27*exposed)*(.96-.3*base-.2*stain);
+    }
+    rough=clamp(rough+.19*exposed+.11*base-.09*stain,.21,.94);
+    return c;
+  }
+
   void main(){
     vec3 p=world,geom=normalize(normal),n=geom,v=normalize(eye-p);
     float m=surface.a;
@@ -168,12 +227,22 @@ const surfaceShader=`#version 300 es
         }
       }else if(floorboard){
         float nails=length(vec2(abs(st.x)-width+.035,abs(st.y)-max(h.x,h.z)+.025));
-        c*=.68+.52*dirt;
+        // Boots polish the route from the porch to the bar. Dirt and
+        // splashes collect at the threshold and in the board joints.
+        vec2 path=p.xz-vec2(10.9,2.55);
+        float aisle=abs(dot(path,vec2(.31,.95)));
+        float tread=(1.-smoothstep(.25,1.62,min(aisle,abs(path.x-.13*path.y))))*
+                    (1.-smoothstep(4.,9.,p.z));
+        float tracks=texture(soil,p.xz*.44).r;
+        float mud=(1.-smoothstep(-.12,3.,p.z))*smoothstep(.32,.62,tracks+.16*(.6-dirt));
+        c*=.53+.53*dirt+.16*tread;
+        c=mix(c,vec3(.102,.058,.031)*(.75+tracks),mud*.76);
+        float seamDirt=1.-smoothstep(.002,.016,width-abs(st.x));
+        c*=1.-seamDirt*(.17+.35*dirt);
         c=mix(vec3(.033,.024,.017),c,smoothstep(.003,.006,nails));
-        rough=.17+.71*gloss;
+        rough=clamp(.19+.71*gloss+.17*seamDirt-.14*tread+.1*mud,.19,.92);
       }else if(m==9.||board){
-        float wear=smoothstep(.52,.83,1.-dirt+edge*.22);
-        c=mix(c,vec3(.31,.153,.065),wear*(interior?.22:.57));
+        c=weather(c,p,st,edge,dirt,band,!interior,rough);
         c*=.77+.45*dirt;
         if(board){
           float nail=length(vec2(st.x,mod(band+.61,1.34)-.67));
@@ -200,8 +269,15 @@ const surfaceShader=`#version 300 es
       bump=(texture(soilN,uv).rg-.5)*vec2(1.52,-1.52);
       rough=mix(.38,texture(soilR,uv).r,dry);
     }else if(metal){
-      float pit=texture(soil,(p.xy+p.z*vec2(.51,.73))*5.3).r;
-      c*=.49+.96*pit;
+      vec2 patina=(local.xy+local.z*vec2(.51,.73))*5.3;
+      float pit=texture(soil,patina).r;
+      float oxide=smoothstep(.63,.88,1.-pit+.12*texture(soil,patina*.17).r);
+      c*=.47+.95*pit;
+      if(m==2.)c=mix(c,c.r>.28?vec3(.073,.099,.069):vec3(.081,.04,.025),.54*oxide);
+      if(hand){
+        float rim=1.-smoothstep(.0002,.0018,halfDim.y-abs(local.y));
+        c=mix(c,vec3(.33,.31,.25),rim*pit*.82);
+      }
       rough=m==15.?.12:(c.x>.32?.125:.25)+.16*pit;
     }else if(bottle||m==5.||glass){rough=.14;}
     else if(m==14.)c=label(local,c);
@@ -211,51 +287,68 @@ const surfaceShader=`#version 300 es
     }else if(m==0.)c*=.79+.44*texture(soil,(p.xy+p.z)*3.1).r;
     vec3 slope=tx*bump.x+ty*bump.y;
     n=normalize(n+slope-geom*dot(geom,slope));
+    if(hand){
+      n=handBasis*n;geom=handBasis*geom;v=handBasis*v;
+    }
+    vec3 point=hand?playerEye+handBasis*world:p;
     vec3 r=reflect(-v,n);
     float nv=sat(dot(n,v)),grazing=pow5(1.-nv);
     vec3 f0=m==15.?c*.025:metal?c:vec3(bottle?.065:.036);
     vec3 base=metal?c*.14:bottle?c*.44:glass?vec3(0.):c;
     vec3 sun=normalize(solar);
-    float windowLight=exp(-max(0.,min(p.z,12.8-p.x))*.54);
-    vec3 ambient=inside?vec3(.198,.151,.115)+vec3(.27,.33,.47)*windowLight:vec3(.38,.44,.56)*(.73+.27*n.y);
-    if(hand)ambient=vec3(.37,.31,.25);
-    ambient=mix(ambient,inside?vec3(.044,.029,.025):vec3(.036,.052,.092),night);
+    vec3 ambient=mix(vec3(.32,.37,.47)*(.73+.27*n.y),vec3(.036,.052,.092),night);
+    bool inRoom=hand?point.x>0.&&point.x<12.8&&point.z>0.&&point.z<21.9:inside;
+    if(inRoom){
+      vec3 at=point+geom*.245;
+      vec3 fill=bounceAt(at);
+      vec3 minimum=mix(vec3(.058,.052,.052),vec3(.022,.017,.02),night);
+      ambient=minimum+gi*fill*mix(vec3(1.15,1.24,1.4),vec3(1.22,1.27,1.24),night);
+    }
     vec3 col=base*ambient;
     if(night<.5&&(leaf||dot(n,sun)>0.)){
-      float vis=hand?.23:sunlit(p,geom);
+      float vis=sunlit(point,geom);
       vec3 lit=leaf?base*(.32+.73*sat(dot(n,sun))):direct(n,v,sun,base,f0,rough,.038);
       col+=vec3(3.34,2.84,2.32)*lit*vis;
     }
-    if(inside||hand){
-      vec3 point=hand?eye:world;
+    if(inRoom){
       vec3 lampLight=vec3(1.,.515,.209)*mix(.18,.73,night);
       vec4 incoming=texture(field,point/(vec3(textureSize(field,0))*.16));
       vec3 moment=incoming.xyz*2.-1.;
       float strength=sat(length(moment));
-      vec3 source=hand?normalize(vec3(-.5,.84,-.35)):moment/max(.002,strength);
+      vec3 source=moment/max(.002,strength);
       vec3 approx=direct(n,v,source,base,f0,rough,.093)*strength;
-      col+=lampLight*(4.*incoming.a*incoming.a)*(approx+base*(vec3(.17,.11,.065)+.3*(1.-strength)));
+      col+=lampLight*(4.*incoming.a*incoming.a)*(approx+base*.3*(1.-strength));
       for(int i=0;i<2;i++){
         vec3 delta=lamps[i].xyz-point;
         float d=dot(delta,delta);
         if(d>=24.)continue;
         vec3 l=delta*inversesqrt(max(.0001,d));
-        if(hand)l=normalize(vec3(-.5,.84,-.35));
+
         float power=lamps[i].w*(1.-smoothstep(14.,24.,d))/(.145+1.1*d+.109*d*d);
-        float shadow=!hand?lampShadow(-delta+geom*.006,i):1.;
-        // Warm diffuse fill approximates light reflected by the woodwork.
-        vec3 bounce=base*vec3(.19,.103,.062)*(.68+.26*n.y);
+        float shadow=lampShadow(-delta+geom*.006,i);
         vec3 spec=direct(n,v,l,base,f0,rough,.025+.065/(1.+d*6.));
-        col+=lampLight*power*(spec*mix(.09,1.,shadow)+bounce);
+        col+=lampLight*power*spec*mix(.035,1.,shadow);
+        // Resolve the bright patch of varnish under each counter lamp at
+        // sub-probe scale. A small area source reflects the lamp upwards.
+        if(gi>.5&&point.y>2.046&&d<1.25){
+          vec3 litWood=vec3(lamps[i].x,2.045,lamps[i].z);
+          vec3 toPatch=litWood-point;
+          float height=point.y-litWood.y;
+          float weight=height/(height+.052)/(.18+dot(toPatch,toPatch));
+          float facing=clamp(.34+.64*dot(n,normalize(toPatch)),0.,1.);
+          vec3 reflectance=base+f0*(metal?.8:.21);
+          col+=lampLight*lamps[i].w*reflectance*vec3(.26,.115,.046)*weight*facing;
+        }
       }
     }
     if(metal||bottle||glass||m==7.){
       vec3 env=environment(r);
-      if(inside&&!pane){
+      if(inRoom&&!pane){
         float stripe=smoothstep(.976,1.,sin(r.x*13.+r.z*8.));
         env=mix(vec3(.038,.018,.01),vec3(.23,.094,.026),sat(r.y))+
             vec3(.59,.39,.2)*stripe*smoothstep(.02,.19,r.y);
       }
+      if(hand&&inRoom)env*=mix(vec3(1.3,1.26,1.31),vec3(.73,.54,.38),night);
       vec2 uv=gl_FragCoord.xy/viewport;
       if(mode==0&&m==15.){
         vec2 delta=1./vec2(textureSize(mirrorMap,0));
@@ -272,7 +365,14 @@ const surfaceShader=`#version 300 es
     col+=vec3(1.,.48,.14)*flash*(base+.2)*2.7/(1.+dot(eye-p,eye-p));
     if(glass){
       float a=pane?.13+.61*grazing:.038+.43*grazing;
-      if(pane)col*=.25;
+      if(pane){
+        vec2 streaks=vec2(p.x+p.z,p.y);
+        float spots=smoothstep(.43,.67,texture(soil,streaks*1.8).r);
+        float runs=smoothstep(.19,.48,texture(wood,streaks.yx*vec2(.53,1.65)).r);
+        float grime=spots*runs;
+        col=col*.25+mix(vec3(.058,.045,.032),vec3(.008),night)*grime;
+        a+=.16*grime;
+      }
       result=vec4(col+vec3(.034,.028,.018)*a,a);return;
     }
     if(!hand&&inside){
@@ -289,6 +389,11 @@ const surfaceShader=`#version 300 es
         col+=vec3(3.34,2.84,2.32)*dust*range*.00029;
       }
     }
-    float haze=hand?0.:smoothstep(15.,63.,length(p-eye));
-    result=vec4(mix(col,mix(vec3(.74,.68,.59),vec3(.019,.035,.072),night),haze),1.);
+    float haze=hand?0.:smoothstep(21.,96.,length(p-eye));
+    vec3 horizon=mix(vec3(.64,.59,.53),vec3(.019,.035,.072),night);
+    if(haze>.02){
+      vec3 sky=environment(-v)*mix(vec3(1.238,1.215,1.15),vec3(.63,.71,.83),night);
+      horizon=mix(horizon,sky,smoothstep(.07,.98,haze));
+    }
+    result=vec4(mix(col,horizon,haze),1.);
   }`;

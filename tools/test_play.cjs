@@ -17,7 +17,7 @@ assert.ok(energy(...scene.lamps.slice(32,35))>150,'Hanging light illuminates the
 assert.equal(energy(13,1,14),0,'Far corner stays unlit');
 const html=fs.readFileSync('out/live/index.html','utf8');
 assert.ok(!html.includes('@MAPS@')&&!html.includes('@DATA@'));
-for(const script of ['sim','light','finish','draw','input']){
+for(const script of ['sim','bounce','light','finish','draw','input']){
   const source=fs.readFileSync('web/'+script+'.js','utf8').replaceAll('\r\n','\n').trim();
   assert.ok(html.replaceAll('\r\n','\n').includes(source),'Check embedded '+script);
 }
@@ -54,6 +54,14 @@ assert.ok(!game.cast() || game.cast().distance>shot.hit.distance+1,'Clear sightl
 game.reset();
 assert.ok(!target.removed && !game.entered && !game.removed);
 
+const {voxelRoom}=require('../web/bounce.js');
+const room=voxelRoom(scene);
+const intact=room.rebuild().slice();
+// Both layers of the front wall should clear at eye height. Retain the
+// adjacent boards, even with the light grid coarser than the collision mesh.
+const blocked=(grid,x,z)=>grid[4*(x+room.w*(17+room.h*z))+3];
+for(const z of [7,8])assert.ok(blocked(intact,12,z));
+
 // A single missing plank is too narrow. Three neighbours open a walkable gap.
 game.pitch=game.yaw=0;
 function porch(x){
@@ -66,6 +74,13 @@ assert.ok(game.pos[2]<0,'Intact wall blocks entry');
 for(const x of [.422,.253,.591]){
   porch(x);
   assert.ok(game.fire().board);
+  if(game.removed===1){
+    const open=room.rebuild();
+    for(const z of [7,8]){
+      assert.equal(blocked(open,12,z),0);
+      assert.ok(blocked(open,11,z)&&blocked(open,13,z));
+    }
+  }
   ticks(28);
   porch(.422);
   ticks(38,1);
@@ -73,6 +88,7 @@ for(const x of [.422,.253,.591]){
 }
 assert.ok(game.pos[2]>.9 && game.removed===3);
 game.reset();
+assert.deepEqual(room.rebuild(),intact,'Reset must restore every voxel');
 game.pitch=1.4;
 for(let i=0;i<6;i++){
   assert.equal(game.fire().board,false);

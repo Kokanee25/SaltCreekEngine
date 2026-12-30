@@ -19,6 +19,24 @@ async function run(){
     await ready();
     assert.equal(await page.locator('#fatal').textContent(),'');
     assert.match(await page.locator('#walk').innerText(),/lamplight/i);
+    // Sample the same fixed camera after the eight probe passes settle.
+    const brightness=()=>page.evaluate(async()=>{
+      for(let i=0;i<11;i++)await new Promise(requestAnimationFrame);
+      const canvas=document.querySelector('canvas'),gl=canvas.getContext('webgl2');
+      const pixels=new Uint8Array(canvas.width*canvas.height*4);
+      gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+      let total=0;
+      for(let i=0;i<pixels.length;i+=16)total+=pixels[i]+pixels[i+1]+pixels[i+2];
+      return total;
+    });
+    const lit=await brightness();
+    await page.locator('#bounce').click();
+    const direct=await brightness();
+    assert.ok(direct>0 && lit>direct*1.01,'Expected visible indirect light');
+    await page.keyboard.press('KeyG');
+    const restored=await brightness();
+    assert.ok(Math.abs(lit-restored)<lit*.002,'Bounce switch must restore the same image');
+    console.log('Lamplit view with bounce, without, restored',lit,direct,restored);
     await page.keyboard.press('Digit3');
     assert.match(await page.locator('#walk').innerText(),/counter/i);
     await page.locator('#walk').click();

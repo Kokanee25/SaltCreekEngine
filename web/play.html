@@ -47,6 +47,8 @@ footer{inset:auto var(--x) var(--y);display:flex;align-items:center;gap:15px}
 @media(max-height:500px){:root{--y:12px}.touch #guide{bottom:20px;max-width:42%;padding:6px 17px;font-size:15px}.touch footer{flex-direction:column;align-items:flex-end}.touch #stick{width:104px;height:104px}}
 @media(max-width:520px){.touch footer{flex-direction:column;align-items:flex-end}.brand{font-size:14px}small{font-size:10px}.touch #guide{padding:9px 22px}#stats{letter-spacing:0}.keys{display:none}}
 #walk{display:none;position:fixed;bottom:var(--y);left:50%;transform:translateX(-50%);background:#20150ce6}
+#bounce{display:none}
+.review #bounce{display:block}
 .review #walk{display:block}
 .review header{justify-content:flex-end}
 .review .brand,.review #reset,.review #lock,.review #reticle,.review footer,.review #guide,.review #stick,.review #fire,.review #feedback{display:none}
@@ -61,6 +63,7 @@ footer{inset:auto var(--x) var(--y);display:flex;align-items:center;gap:15px}
 <header>
 <div class="brand"><small>Salt Creek · 1882</small>The Occidental</div>
 <div id="stats"></div>
+<button id="bounce" title="Toggle indirect lighting (G)" aria-pressed="true">Bounce on</button>
 <button id="light" title="Switch lighting (L)">☀ Day</button>
 <button id="views" title="Cycle reference views (V)">Views</button>
 <button id="lock">Capture mouse</button>
@@ -81,6 +84,7 @@ footer{inset:auto var(--x) var(--y);display:flex;align-items:center;gap:15px}
 <script>
 'use strict';
 /*sim.js*/
+/*bounce.js*/
 /*light.js*/
 /*finish.js*/
 /*draw.js*/
