@@ -1,0 +1,104 @@
+name: Build and test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-${{ github.event_name }}-${{ github.event.issue.number || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'issues' }}
+
+jobs:
+  test:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'pull_request' ||
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[build]'))) ||
+      (github.event_name == 'issues' && github.event.issue.user.login == github.repository_owner && github.event.issue.title == 'Run engine tests')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test, package and smoke test the extracted build
+        shell: bash
+        run: |
+          python tools/package.py "$RUNNER_OS"
+          cat out/Report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-${{ runner.os }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: engine-*
+          merge-multiple: true
+          path: dist
+      - name: Publish desktop downloads after both builds pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cmp dist/Linux.md dist/Windows.md
+          cd dist
+          sha256sum *.zip > SHA256SUMS.txt
+          tag="build-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
+          echo >> Linux.md
+          echo "On Windows, extract the ZIP and open Run.cmd. On Linux, extract the ZIP and run ./saltcreek-engine." >> Linux.md
+          echo >> Linux.md
+          echo "Tested commit $GITHUB_SHA" >> Linux.md
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Salt Creek Engine · $tag" --notes-file Linux.md --latest \
+            SaltCreekEngine-Windows.zip SaltCreekEngine-Linux.zip SHA256SUMS.txt
+
+  reply:
+    needs: test
+    if: >-
+      always() && github.event_name == 'issues' && github.event.issue.user.login == github.repository_owner &&
+      github.event.issue.title == 'Run engine tests'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.test.result == 'success'
+        with:
+          name: engine-Linux
+          path: results
+      - name: Return the result to the phone request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+          RESULT: ${{ needs.test.result }}
+        run: |
+          echo "**Windows and Linux · $RESULT**" > reply.md
+          echo >> reply.md
+          if [[ "$RESULT" == success ]]; then cat results/Linux.md >> reply.md; fi
+          echo >> reply.md
+          echo "[Run and logs]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) · [PC downloads]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest)" >> reply.md
+          echo >> reply.md
+          echo "Tested commit $GITHUB_SHA" >> reply.md
+          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file reply.md

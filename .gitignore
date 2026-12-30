@@ -1,0 +1,10 @@
+/.local/
+/target/
+/out/
+.godot/
+*.mp4
+*.mov
+*.webm
+*.env
+__pycache__/
+/dist/

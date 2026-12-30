@@ -1,1 +1,29 @@
 # SaltCreekEngine
+
+[**Run tests from your phone**](https://github.com/Kokanee25/SaltCreekEngine/issues/new?template=test.md&title=Run%20engine%20tests) · [Results](https://github.com/Kokanee25/SaltCreekEngine/issues?q=is%3Aissue%20%22Run%20engine%20tests%22%20in%3Atitle) · [Latest desktop build](https://github.com/Kokanee25/SaltCreekEngine/releases/latest)
+
+## Phone workflow
+
+1. As the repository owner, tap **Run tests from your phone**. Submit the issue with its title unchanged. In GitHub Mobile you can also create an issue titled **Run engine tests**.
+2. Check the same issue for the Windows and Linux result, storage table, tested commit and logs. All issues and replies are public.
+3. [Review a change](https://github.com/Kokanee25/SaltCreekEngine/issues/new?template=review.md) or [leave feedback](https://github.com/Kokanee25/SaltCreekEngine/issues/new?template=idea.md). Use the development chat for anything private.
+
+To test another branch, open [Actions → Build and test](https://github.com/Kokanee25/SaltCreekEngine/actions/workflows/build.yml) in a browser and select **Run workflow**. Pull requests and branch commits containing `[build]` also run checks. Only a passing push to main publishes a release.
+
+## Trial 01 · Building storage
+
+The Rust benchmark creates 1, 10 and 50 synthetic buildings with 15,697 pieces each. It checks damage isolation and a 32-byte budget per record. The table measures the record buffers alone. Geometry, physics, furnishings and total application memory are outside this trial. The playable hotel is still future work.
+
+## Try it on desktop
+
+- [Windows ZIP](https://github.com/Kokanee25/SaltCreekEngine/releases/latest/download/SaltCreekEngine-Windows.zip) — extract the ZIP and open **Run.cmd**.
+- [Linux ZIP](https://github.com/Kokanee25/SaltCreekEngine/releases/latest/download/SaltCreekEngine-Linux.zip) — extract and run `./saltcreek-engine`.
+- [Checksums](https://github.com/Kokanee25/SaltCreekEngine/releases/latest/download/SHA256SUMS.txt) — compare with the downloaded ZIPs.
+
+Both packages include Report.md. Look for all three rows and the message confirming that only one piece took damage per run.
+
+## Develop locally
+
+With stable Rust and Python 3.10+ on Windows or Linux, run `python tools/package.py` from the repository root. The script runs native tests, builds the executable, packages it and verifies the extracted copy. Output goes to `dist/`. For unit tests alone use `cargo test --release --locked`.
+
+CI uses standard GitHub-hosted runners. Temporary artifacts expire after one day. Releases include only the two desktop packages and their checksums.
