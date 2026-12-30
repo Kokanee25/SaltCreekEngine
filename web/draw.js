@@ -219,7 +219,7 @@ function renderer(canvas, scene, textures) {
   const opaqueMesh=triangleBatch(tris),glassMesh=triangleBatch(clearTris);
   let eye,dir,aspect,scale,rev=-1;
   const model=(type,c,h,q,paint)=>groups[type].put([...c,type,...h,0,...conj(q),...paint]);
-  function drawWorld(game,mode,origin,forward){
+  function drawWorld(game,mode,origin,forward,region){
     const lamp=mode===5,depthOnly=mode===1;
     const reflected=mode===3||mode===4;
     const horizontal=unit(cross(forward||dir,[0,1,0])),vertical=cross(horizontal,forward||dir);
@@ -228,6 +228,11 @@ function renderer(canvas, scene, textures) {
     const tan=lamp?1.415:Math.sqrt(aspect*aspect+1)/scale;
     for(const o of solids){
       if(o.removed)continue;
+      if(depthOnly&&region){
+        const [x,y,z]=o.c,h=o.size;
+        if(Math.abs(x-y*region.sx-region.x)>region.rx+h[0]+Math.abs(region.sx)*h[1]||
+           Math.abs(z-y*region.sz-region.z)>region.rz+h[2]+Math.abs(region.sz)*h[1])continue;
+      }
       if(!depthOnly){
         const x=o.c[0]-origin[0],y=o.c[1]-origin[1],z=o.c[2]-origin[2];
         const t=x*forward[0]+y*forward[1]+z*forward[2],r=o.rad;
@@ -266,19 +271,45 @@ function renderer(canvas, scene, textures) {
     }
   }
   let sunIndex=-1;
-  function shadows(game,sun){
+  function shadows(game,sun,sameSun){
+    // Only one recorded removal can be updated incrementally. Reset,
+    // multiple edits between frames and the initial draw need a full map.
+    const removed=game.revision===rev+1&&game.last?.board&&game.last.hit.obj.removed?
+      game.last.hit.obj:null;
+    let region;
+    if(removed&&sameSun){
+      const [x,y,z]=removed.c,h=removed.size;
+      const sx=sun[0]/sun[1],sz=sun[2]/sun[1];
+      const rx=h[0]+Math.abs(sx)*h[1]+.08,rz=h[2]+Math.abs(sz)*h[1]+.08;
+      region={sx,sz,x:x-y*sx,z:z-y*sz,rx,rz};
+      const x0=Math.floor((region.x+23-rx)*shadowSize/44);
+      const y0=Math.floor((region.z+8-rz)*shadowSize/48);
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(x0,y0,Math.ceil(rx*shadowSize/22)+1,Math.ceil(rz*shadowSize/24)+1);
+      region.rx+=.06;region.rz+=.06;
+    }
     gl.useProgram(shadow);gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
     gl.uniform3fv(loc(shadow,'solar'),sun);
     gl.uniform1i(loc(shadow,'mode'),1);
     gl.viewport(0,0,shadowSize,shadowSize);gl.clear(gl.DEPTH_BUFFER_BIT);
-    drawWorld(game,1);
+    drawWorld(game,1,null,null,region);
+    gl.disable(gl.SCISSOR_TEST);
     if(game.revision===rev)return;
-    gl.bindFramebuffer(gl.FRAMEBUFFER,atlas);gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,atlas);
+    gl.enable(gl.SCISSOR_TEST);
     gl.uniform1i(loc(shadow,'mode'),5);
     for(let i=0;i<2;i++){
       const origin=scene.lamps.subarray(4*i,4*i+3);
       gl.uniform3fv(loc(shadow,'eye'),origin);
       for(let j=0;j<3;j++)for(let s=0;s<2;s++){
+        if(removed){
+          // Conservative sphere/face test matching the five-metre atlas.
+          const a=removed.c.map((x,k)=>x-origin[k]);
+          const distance=a[j]*(s?-1:1),r=removed.rad;
+          if(distance< -r||distance>5+r||Math.hypot(...a)>5+r||
+             Math.max(Math.abs(a[(j+1)%3]),Math.abs(a[(j+2)%3]))>distance+Math.SQRT2*r)continue;
+        }
+        gl.scissor(j*tile,(i*2+s)*tile,tile,tile);gl.clear(gl.DEPTH_BUFFER_BIT);
         const matrix=new Float32Array(9),f=[0,0,0];f[j]=s?-1:1;
         matrix[3*j+2]=f[j];matrix[3*((j+1)%3)]=1;matrix[3*((j+2)%3)+1]=1;
         gl.uniformMatrix3fv(loc(shadow,'camera'),false,matrix);
@@ -286,6 +317,7 @@ function renderer(canvas, scene, textures) {
         drawWorld(game,5,origin,f);
       }
     }
+    gl.disable(gl.SCISSOR_TEST);
     gl.bindFramebuffer(gl.FRAMEBUFFER,null);rev=game.revision;
   }
   // First-person revolver in camera space. Local +Z follows the bore.
@@ -346,7 +378,7 @@ function renderer(canvas, scene, textures) {
     gl.enable(gl.DEPTH_TEST);
     const setup=game.shot?.sun||0;
     const sun=[[.57,.305,-.98],[.98,.285,-.34],[.95,.52,-.51]][setup];
-    if(game.revision!==rev||setup!==sunIndex){shadows(game,sun);sunIndex=setup;}
+    if(game.revision!==rev||setup!==sunIndex){shadows(game,sun,setup===sunIndex);sunIndex=setup;}
     bounce(game,sun,setup,night);
     gl.useProgram(main);gl.uniform3fv(loc(main,'solar'),sun);
     gl.uniform1f(loc(main,'gi'),game.directOnly?0:1);

@@ -32,7 +32,7 @@ python -m http.server 8000 --bind 127.0.0.1 --directory out/live
 
 Open http://127.0.0.1:8000/ on the build machine. The first command verifies the same pinned public plan as the native renderer. Use `--spec PATH` for a local copy or `--repack` after changing only the web code. The resulting `out/live/index.html` includes all geometry, scripts, textures and sky. Host just this file over HTTPS for phone play. The Play the Occidental action on main creates a downloadable prerelease.
 
-For an optional browser test, run `node tools/check_live.cjs` with Chrome and the Playwright package available. You can pass a downloaded HTML path. It compares lit pixels before and after toggling bounce and checks that restoring it recovers the same image. It exercises the live page at a 1280 × 720 viewport, reports the internal widths, mean browser frame rate and 95th percentile frame interval during the approach, fires, switches views and resets. It needs no server.
+For an optional browser test, run `node tools/check_live.cjs` with Chrome and the Playwright package available. You can pass a downloaded HTML path. It compares lit pixels before and after toggling bounce and checks that restoring it recovers the same image. It exercises the live page at a 1280 × 720 viewport, reports the internal widths, mean browser frame rate and 95th percentile frame interval during the approach, fires, reports the slowest of 12 frames starting at impact, switches views and resets. It needs no server.
 
 ## Scope
 
@@ -42,7 +42,7 @@ WebGL 2 renders depth before shading visible surfaces. It samples the three sets
 
 ### Indirect lighting and wear
 
-The live renderer rasterizes structural solids into 15 cm occupancy cells. Opening a gap changes those cells. A GPU pass traces up to 64 directions from each of 30 × 18 × 48 probes, spaced 45 cm apart. A ray can see the sky or collect a diffuse reflection from a surface lit by the sun and lamps. The renderer spreads this over eight frames, blends changed samples after damage and reuses the result until a wall or light setting changes. Direct shadow maps change on the first rendered frame. The flame-lit counter adds a small analytic area-light approximation for the patch of varnish under each lamp.
+The live renderer rasterizes structural solids into 15 cm occupancy cells. Opening a gap changes those cells. A GPU pass traces up to 64 directions from each of 30 × 18 × 48 probes, spaced 45 cm apart. A ray can see the sky or collect a diffuse reflection from a surface lit by the sun and lamps. The renderer spreads this over eight frames, blends changed samples after damage and reuses the result until a wall or light setting changes. Direct shadow maps change on the first rendered frame. A single removed board invalidates its projected rectangle in the sun map and only the lamp faces its bounds can reach. Reset and multiple edits between frames trigger full redraws. The flame-lit counter adds a small analytic area-light approximation for the patch of varnish under each lamp.
 
 This is one approximate diffuse bounce with a short ray range, coarse geometry and simplified reflectance. Small leaks are possible at corners and thin surfaces. The grid omits glass, fine detail, triangle meshes and flying debris. The daylight shadow filter estimates blocker distance from two depth comparisons. Lamp filtering stays inside each atlas face. Neither method resolves a physical area light exactly.
 
