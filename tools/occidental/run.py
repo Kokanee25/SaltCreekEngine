@@ -1,0 +1,46 @@
+"""Run the Occidental benchmark against a verified Western release, isolated from player saves."""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("godot", type=Path, help="Godot 4.7.2 editor executable alongside the native library")
+    ap.add_argument("pack", type=Path, help="Western build-9079 executable with embedded pack")
+    ap.add_argument("output", type=Path)
+    ap.add_argument("--quick", action="store_true", help="Low resolution diagnostic pass")
+    args = ap.parse_args()
+    dest = args.output.resolve()
+    dest.mkdir(exist_ok=True, parents=True)
+    if any(dest.glob("*.png")) or (dest / "metrics.json").exists():
+        ap.error("Use a fresh output directory to avoid mixing runs")
+    exe, pack = args.godot.resolve(strict=True), args.pack.resolve(strict=True)
+    with tempfile.TemporaryDirectory(prefix="occidental-") as home:
+        env = dict(os.environ, APPDATA=home, LOCALAPPDATA=home, XDG_DATA_HOME=home,
+                   XDG_CONFIG_HOME=home, XDG_CACHE_HOME=home, OCC_OUTPUT=str(dest),
+                   OCC_QUICK="1" if args.quick else "0")
+        cmd = [str(exe), "--main-pack", str(pack), "--script", str(HERE / "capture.gd"),
+               "--log-file", str(dest / "godot.log"), "--windowed", "--resolution", "640x360",
+               "--rendering-driver", "vulkan", "--audio-driver", "Dummy", "--disable-vsync",
+               "--fixed-fps", "60", "--quit-after", "4000", "--", "--deterministic", "--region=saloon,30"]
+        with (dest / "run.log").open("w", encoding="utf-8") as log:
+            with subprocess.Popen(cmd, cwd=exe.parent, env=env, stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True, errors="replace") as process:
+                for line in process.stdout:
+                    print(line, end="", flush=True)
+                    log.write(line)
+        lines = (dest / "run.log").read_text(encoding="utf-8")
+        if process.returncode or "OCC COMPLETE" not in lines or "SCRIPT ERROR:" in lines:
+            raise SystemExit("Capture failed. Inspect run.log")
+    if not args.quick:
+        subprocess.run([sys.executable, str(HERE / "report.py"), str(dest)], check=True)
+
+
+if __name__ == "__main__":
+    main()

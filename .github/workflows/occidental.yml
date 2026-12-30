@@ -1,0 +1,93 @@
+name: Occidental lighting
+on:
+  workflow_dispatch:
+  push:
+    branches: [experiment/occidental-lighting]
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+concurrency:
+  group: occidental-lighting
+  cancel-in-progress: false
+
+jobs:
+  render:
+    if: >-
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[light]')) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'issues' && github.event.issue.user.login == github.repository_owner && github.event.issue.title == 'Run Occidental lighting')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install software Vulkan and report dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y mesa-vulkan-drivers xvfb xauth python3-reportlab python3-pil
+      - name: Load the pinned public game and editor
+        run: |
+          mkdir -p "$RUNNER_TEMP/occ"
+          cd "$RUNNER_TEMP/occ"
+          curl -fsSL --retry 3 -o western.tar.gz https://github.com/Kokanee25/Western/releases/download/build-9079/SaltCreek-linux.tar.gz
+          echo 'e6e4fa22077d810e3ad434f1b14ec2c7b72ac50070f4f36c091c6a570d212c8e  western.tar.gz' | sha256sum -c -
+          tar xzf western.tar.gz
+          curl -fsSL --retry 3 -o godot.zip https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
+          echo 'cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  godot.zip' | sha256sum -c -
+          unzip -q godot.zip
+          ls -lah
+      - name: Render matched views of the New Occidental
+        run: |
+          base="$RUNNER_TEMP/occ"
+          pack="$(find "$base" -name SaltCreek.x86_64 -print -quit)"
+          test -f "$pack"
+          editor="$(dirname "$pack")/godot"
+          mv "$base"/Godot_v4.7.2-stable_linux.x86_64 "$editor"
+          chmod +x "$editor"
+          export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp*.json' -print -quit)"
+          test -f "$VK_DRIVER_FILES"
+          xvfb-run -a /usr/bin/python3 tools/occidental/run.py "$editor" "$pack" out/occidental
+          cat out/occidental/results.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lighting-report
+          path: |
+            out/occidental/Occidental.pdf
+            out/occidental/results.md
+            out/occidental/metrics.json
+          retention-days: 1
+          if-no-files-found: error
+
+  review:
+    needs: render
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      issues: write
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lighting-report
+          path: report
+      - name: Publish a review separate from the latest desktop build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: |
+          cd report
+          tag="occidental-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/Occidental.pdf"
+          echo "[Open the five lighting comparisons]($url)" > notes.md
+          echo >> notes.md
+          cat results.md >> notes.md
+          echo >> notes.md
+          echo "Source $GITHUB_SHA" >> notes.md
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Occidental lighting · $tag" --notes-file notes.md --prerelease --latest=false Occidental.pdf metrics.json
+          if [[ -n "$ISSUE" ]]; then
+            gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body-file notes.md
+          fi
