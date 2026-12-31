@@ -1,22 +1,99 @@
-# SaltCreekEngine master list
+# SaltCreekEngine development checklist
 
-**Resume here · Step 5 is on hold.** Sean will confirm when Western [#2324](https://github.com/Kokanee25/Western/issues/2324) and the run-to-completion collapse decision in [#2323](https://github.com/Kokanee25/Western/issues/2323) have both landed. Wait for that confirmation. Then verify a Western revision containing both changes before exporting or repeating the comparison. A green engine build does not lift this hold.
+**Next action · Verify the Western build.** The [solver PR](https://github.com/Kokanee25/Western/pull/2327) and [uncapped collapse](https://github.com/Kokanee25/Western/issues/2326) must both reach Western main. Step 5 is on hold until Sean confirms both changes. Wait for that confirmation before exporting or replaying the three buildings.
 
-[Collapse priorities](#collapse-comes-first) · [Timber tests](#timber-and-damage-work) · [Current evidence](#current-evidence) · [Next tests](#before-rendering) · [Balcony experiment](#balcony-sag-and-progressive-failure) · [Native rendering](#native-window-and-path-tracing) · [Full game inventory](SYSTEMS.md) · [Session handoff](#session-handoff)
+**Current milestone · Match all 12 structural cases.** The [archived comparison](COLLAPSE.csv) matched 9 of 12 failure sets and 7 of 12 sequences including timing. The fixes in [#36](https://github.com/Kokanee25/SaltCreekEngine/pull/36) still need the full comparison. Salt Creek stays in Godot.
 
-Salt Creek stays in Godot. This experiment asks whether the same damage and destruction can run with less memory and CPU time while delivering the intended lighting. Keep one working branch. Finish or close the current pull request before starting another. Hold new rendering work and dressing until the full simulation comparison and scale test are published.
+[1 · Collapse](#collapse-comes-first) → [2 · Scale](#scale-test) → [3 · One balcony](#balcony-sag-and-progressive-failure) → [4 · Playable Occidental](#native-window-and-path-tracing) → [5 · Lighting](#lighting-checklist) → [6 · Decision](#engine-decision)
+
+[Earlier tests](#timber-and-damage-work) · [Archived results](#current-evidence) · [Session handoff](#session-handoff)
+
+Work down the list in order on one active branch. Check a box only with a linked result and tested revision. A failed test stays open with its first disagreement and next action. The [game inventory](SYSTEMS.md) stays separate from this plan. Pause unrelated experiments, art and dressing.
 
 ## Collapse comes first
 
-Freeze new experiments. [Balcony PR #35](https://github.com/Kokanee25/SaltCreekEngine/pull/35) is parked. Keep its isolated results separate from the rigid control. The only active work is [closing these differences](COLLAPSE.md#collapse-investigation).
+**1A · Establish the reference**
 
-- [ ] **Impact damage.** Verify both Occidental corners. Explain the five extra failures and the missing stone. Synthetic impact and stale-queue controls pass.
-- [ ] **Timing.** Rechecking surviving neighbours and sharing empty rounds accounts for the archived 42-tick hotel gap and 9-tick barber gap on paper. Verify every release tick from intact input.
-- [ ] **Hotel member.** The far corner matched 429 of 430 IDs. Identify the first different landing and explain why the two targets differed. Equal totals fail the check.
+- [x] Reproduce the queue and impact bugs on small test cases. [PR #36](https://github.com/Kokanee25/SaltCreekEngine/pull/36) passed [Windows and Linux packaging](https://github.com/Kokanee25/SaltCreekEngine/actions/runs/53047806783) and [Jolt and replay checks](https://github.com/Kokanee25/SaltCreekEngine/actions/runs/53047806786) at [3d6c55e](https://github.com/Kokanee25/SaltCreekEngine/commit/3d6c55e76a461f6234cf8e319ada0c5fe42c0f9e). [What these controls prove](COLLAPSE.md#collapse-investigation).
+- [ ] Verify the native load solver from [#2324](https://github.com/Kokanee25/Western/issues/2324) is merged via [#2327](https://github.com/Kokanee25/Western/pull/2327). Record the merge commit.
+- [ ] Verify [#2326](https://github.com/Kokanee25/Western/issues/2326) implements [Sean’s decision](https://github.com/Kokanee25/Western/issues/2323). Find a passing Western test that goes beyond 64 rounds and settles without a workaround.
+- [ ] After Sean confirms both, pin one Western revision containing both changes. Record the actual build and SaltCreekEngine commit. Export the Occidental, hotel and barber’s from that build. Keep captures, IDs and traces private.
 
-After Sean confirms both Western changes, verify the revision and run the [strict comparison](COLLAPSE.md#reproduce) on all three buildings. Require exact failure IDs, order, ticks, lost bearings and settled outcomes in all 12 cases. Keep shot parity and the scale test separately visible. Record what caused each discrepancy and the before/after evidence here.
+**1B · Close the three differences (original Step 5)**
 
-Only after closing those differences, finish **one** transfer candidate. Bind the bending and nail model to an actual exported porch or balcony using authored members, connections and post IDs. Repeat the post loss and moving load with Western’s rigid control. Measure deflection, release order, collision and foot alignment, memory and step cost. Deliver a reproducible test and integration note for Western review. Keep uncalibrated fastener values explicit. No unrelated prototypes or changes to Western.
+Run the [strict comparison](COLLAPSE.md#reproduce) from intact building data. Use the same release commands, random seeds and 60 Hz clock on both sides. For each difference, record the earliest disagreement, cause, fix and result after rerunning. The counts below are historical clues.
+
+- [ ] **Occidental impacts.** Explain the five extra failures near the first corner and the missing stone at the far corner. Compare the falling piece, contact tick, target and energy against the break threshold.
+- [ ] **Hotel and barber timing.** Verify every release tick. The queue changes predict corrections of 42 and 9 ticks respectively. Matching the last tick alone is insufficient.
+- [ ] **Hotel far corner.** Identify the swapped member and explain the first different contact. Both runs reported 430 failures but only 429 IDs matched.
+
+**1C · Prove the result**
+
+- [ ] Publish a 12-row comparison. Each building needs a forced break, sole-support loss, near corner and far corner. Require identical failure IDs, order, ticks and lost bearings, with both queues idle, no overloaded or hanging members and all debris accounted for at rest.
+- [ ] Report intact load errors and seeded shots separately. Compare hit IDs, ticks and energy. The earlier shot score was 14 of 17. Resolve any wrong outcomes before using those scenarios for timing.
+- [ ] Save the evidence and merge the verified fixes after review. Keep [balcony PR #35](https://github.com/Kokanee25/SaltCreekEngine/pull/35) parked until the rigid comparison is complete.
+
+## Scale test
+
+**2 · Measure the verified rigid build before adding flex.** Keep the old 4 ms collapse target parked. The mini PC is useful for debugging only.
+
+- [ ] Run 1, 5, 20 and 50 Occidentals, first with one building active, then all active. Check intact, six shots, a forced break and a full wall collapse. Inactive buildings must stay unchanged.
+- [ ] Verify each outcome before accepting a time. Run three trials per case. Report mean, p95 and worst step, shot and collapse ticks, active bodies, bytes per member including links, shared model bytes and peak process RAM.
+- [ ] Publish the results with revisions and machine details. Compare against Godot on the same machine before attributing a bottleneck. Keep the old [capped trials](FOUNDATIONS.md) separate.
+
+## Balcony sag and progressive failure
+
+**3 · Finish one real porch or balcony for Western review.**
+
+The single-joist solver and three-fastener control run independently of Western. The rigid comparison stays unchanged by these options. A full balcony in the playable saloon remains open.
+
+Western checks bending stress and joint capacity. Released rigid beams can swing down. Ageing can give timber a pre-existing curve. None of those behaviours demonstrates a supported beam flexing under a changing load. See the Western [load check](https://github.com/Kokanee25/Western/blob/bb4d5888cbe5056ba3b00d2fc754841b8cd9d34a/src/structures/structural_analysis.gd#L979-L994), [balcony joints](https://github.com/Kokanee25/Western/blob/bb4d5888cbe5056ba3b00d2fc754841b8cd9d34a/src/structures/building_stairs.gd#L202-L211) and [ageing](https://github.com/Kokanee25/Western/blob/bb4d5888cbe5056ba3b00d2fc754841b8cd9d34a/src/structures/building_age.gd#L14-L20).
+
+**Test scene** — remove one balcony post. Measure the free edge as weight shifts. Move a known load across the deck, remove it, then overload the damaged bay. Let the remaining connections determine whether it recovers, hangs, twists or tears away.
+
+- [x] Single joist with a removable post. Checked tip and centre loads, unloading to self-weight, span, section depth and material stiffness against elastic solutions.
+- [x] Measured permanent slip, force balance and sequential nail pull-out. Transferred a detached test joist to Jolt once using its fitted centre, rotation and velocities.
+- [ ] Choose one actual exported bay. Map posts, joists, boards and connections by stable ID. Flag missing fastener data and label assumed strength values. Do not infer attachments from proximity.
+- [ ] Run the same post removal and moving load in Western and in Rust with flex disabled. Keep this rigid result as the control.
+- [ ] Review the parked [isolated balcony control](https://github.com/Kokanee25/SaltCreekEngine/pull/35) before connecting a real bay. Check partial attachment, twisting and grain separation on the exported members.
+- [ ] With flex enabled, record deflection and recovery, nail slip, release order and load transferred to neighbours. Verify each detached piece enters Jolt once.
+- [ ] Keep the visible deck, foot placement, collision and shot rays aligned as it moves. Check an undamaged neighbouring bay and compare the same replay with deformation disabled.
+- [ ] Try waking only affected spans. Measure memory, awake members and step cost against the rigid baseline before considering wider use.
+- [ ] Deliver a repeatable test, measurements, limitations and a short integration note. Sean decides whether to bring it into Western. Changes to Western require separate approval.
+
+## Native window and path tracing
+
+**4 · Walk into the Occidental and shoot a real board.** Start after publishing the scale results and completing the balcony handoff.
+
+- [ ] **Task 9** – Open a native window with a compute path tracer from the first visible scene. Begin with a configurable internal resolution, one camera path per pixel per frame, direct lighting and one indirect bounce. Use the [existing traversal](../src/render/trace.wgsl) as a starting point. Check compute, storage and texture limits at startup. Keep the software BVH path for supported compute adapters. Hardware ray queries are an optional future backend after capability and hit-parity tests.
+
+- [ ] **Task 10** – Walk through the entrance and shoot a board using the same 60 Hz Rust simulation. The tracer must consume the live member transforms and cut geometry. Update or refit the acceleration structure after damage.
+- [ ] Test the same rays against the simulation and the traced scene before and after a hole, removal and collapse. A board vanishing while an old shadow or reflection persists is a failure.
+
+## Lighting checklist
+
+**5 · Compare every change to the same offline scene.** Keep the raw one-sample baseline. Add one stage at a time after the interactive test. Publish a matched frame pair and the measured cost before checking each box.
+
+- [ ] **Temporal reuse.** Reproject with camera and object motion. Check depth, normals, member identity and geometry revision. Reject disocclusions and reset history on cuts. Invalidate lighting on unchanged surfaces affected by removed occluders. Begin with a full history reset on damage as a correctness control.
+- [ ] **Direct lighting.** Resample candidate lights over time and nearby pixels. Test fresh visibility after damage. See [Bitterli et al. 2020](https://research.nvidia.com/labs/rtr/publication/bitterli2020spatiotemporal/).
+- [ ] **Indirect lighting.** Reconnect and revalidate reused indirect samples separately. Check for leaks through intact walls and stale light after collapse. See [Ouyang et al. 2021](https://research.nvidia.com/publication/2021-06_restir-gi-path-resampling-real-time-path-tracing).
+- [ ] **Denoising.** Estimate variance, then test edge-aware filtering and adaptive history lengths. Track ghosting at fresh holes, thin boards and moving edges. See [Schied et al. 2017](https://research.nvidia.com/labs/rtr/publication/schied2017spatiotemporal/) and [Schied et al. 2018](https://doi.org/10.1145/3233301).
+- [ ] **Reconstruction.** Compare lower-resolution tracing plus temporal upscaling against the same camera at native resolution. Include the reconstruction cost and record both pixel sizes.
+
+Implement from published ideas and cite the source beside each implementation. Verify licence compatibility and provide attribution before integrating third-party code or an upscaler.
+
+### Evidence at every stage
+
+- Pair the live frame with the offline path tracer at the same simulation tick, geometry, camera, field of view, materials, lights, exposure and output resolution. The current offline plan and browser model differ. First make the reference consume the same frozen scene. Mark mismatched pairs incomparable. Record the reference sample count and residual noise.
+- Include the doorway, intact wall, six shots and separate collapse. Compare motion as well as still frames. Report first frame after damage, time to settle and fixed-exposure error. Use identical input replays for three trials with and without each stage.
+- Report machine, GPU, driver, backend, internal and output dimensions, sample count, frame time (mean, p95, worst), simulation, CPU submission, BVH update, GPU pass timings where supported, draws, dispatches, process RAM and VRAM. Flag missing measurements. A software adapter can check correctness. Reserve the performance verdict for representative gaming hardware.
+
+## Engine decision
+
+**6 · Decide whether to keep building a standalone engine.** Reserve the verdict for representative gaming hardware.
+
+- [ ] Compare the same members, cameras, settings and damage outcomes against Godot on the same machine. Use a 1920 × 1080 output and disclose internal resolution. Proposed limits are 14 ms per frame, 4 ms of render CPU and half the matched Godot RAM per member. Keep the render CPU budget separate from the parked collapse target.
+- [ ] Publish the side-by-side results, including any missed targets. Stop for Sean’s decision before expanding scope. If the build misses the targets, preserve useful findings for Western review.
 
 ## Timber and damage work
 
@@ -46,9 +123,8 @@ cargo test --release --locked -p saltcreek-sim --example western_scale -- --igno
 - [x] [Foundation collisions and historical 50-building trials](FOUNDATIONS.md) merged in [#31](https://github.com/Kokanee25/SaltCreekEngine/pull/31). Those trials stop structural damage at the old cutoff.
 - [x] [#32](https://github.com/Kokanee25/SaltCreekEngine/pull/32) merged falling assemblies, damage from landing impacts and a Rust queue without the 64-round limit. [Tested revision](https://github.com/Kokanee25/SaltCreekEngine/commit/f657c45fee74bd318bba4ebc431dfe20475d33ac) · [Report](COLLAPSE.md) · [All 12 cases](COLLAPSE.csv).
 - [x] Western 9079 baseline across 25,276 members. All 136 sole-support failures matched by ID, order and tick. Nine of twelve structural tests matched the failed IDs, seven also matched order and tick. Four references required a local workaround to keep Godot running. Preserve these numbers as historical evidence.
-- [ ] Full agreement remains open. Recheck the two Occidental corners and the hotel's far corner first. The latter had equal totals but one different member. Compare timing at the hotel and barber's near corners. Shot sequences matched 14 of 17. Investigate mismatches before tuning.
 
-## Phase 1 status
+## Prototype status
 
 | Evidence | Status |
 | --- | --- |
@@ -59,57 +135,12 @@ cargo test --release --locked -p saltcreek-sim --example western_scale -- --igno
 | Shadow PC and gaming desktop | Unmeasured |
 | Native playable Occidental | Outstanding |
 
-## Before rendering
+## Supporting checks
 
 1. Keep the [browser regression](RUNTIME.md) on PRs and main. Test the doorway, east wall, six shots and separate corner release at 720p and 1080p. Keep its 14-tick settling difference visible.
 2. When Shadow is available, repeat with default pacing and frame-limit flags disabled. Verify the adapter and publish reviewed results. This can wait. Reserve the mini PC and software adapters for diagnostics. Never use their timings as a gaming standard or equate 60 simulation ticks with 60 fps.
 3. [Member identity across edits](OCCIDENTAL-EXPORT.md#member-identity-across-edits) passed controlled moves, resizing, insertion and replacement. All 7,025 original slots shifted in the archived valley test. All 14 impacts still matched. Separately verify that Western preserves IDs across a real source revision when suitable exports are available. Never infer a replacement by proximity.
-4. Track remaining Rust physics work separately. Check material resistance and shot timing, cut and hole geometry, collision shapes, debris sleep, contact order and breakup of falling groups on impact. Retain the [archived contact control](CONTACTS.md) for regression checks.
-5. **Blocked on Western and Sean's confirmation.** Follow the comparison below. Keep the old 4 ms collapse target parked. No decision about playability follows from this headless run.
-
-### Step 5 comparison and scale test
-
-- [ ] Record both repository revisions and the actual Western build. Capture fresh Occidental, hotel and barber exports from the same merged Western revision. Use its normal queue without the local workaround. Keep private captures and per-member traces local. If unavailable, regenerate them from Western rather than inferring members from geometry.
-- [ ] Run the same loads, seeded shots, forced break, sole-support loss and near and far releases on each side. Use [the live study](COLLAPSE.md#reproduce). Check IDs, order, ticks, lost bearings, residual loads, hanging members, impacts and bodies at rest. Record the first disagreement. A timeout or a wrong outcome invalidates a performance comparison.
-- [ ] Repeat with 1, 5, 20 and 50 Occidentals, one active and all active. Verify intact, shot, forced break and a full wall collapse. Run three trials, reporting mean, p95 and worst step time, bytes per member including links, peak process memory and active bodies. Time both implementations on the same machine before assigning a bottleneck.
-- [ ] Publish aggregate outcomes, conditions and limitations. Keep the archived results separate. Review the remaining differences before opening the native window.
-
-## Balcony sag and progressive failure
-
-**Paused pending collapse parity.** The single-joist solver and three-fastener control run independently of Western. The rigid comparison stays unchanged by these options. A full balcony in the playable saloon remains open.
-
-Western checks bending stress and joint capacity. Released rigid beams can swing down. Ageing can give timber a pre-existing curve. None of those behaviours demonstrates a supported beam flexing under a changing load. See the Western [load check](https://github.com/Kokanee25/Western/blob/bb4d5888cbe5056ba3b00d2fc754841b8cd9d34a/src/structures/structural_analysis.gd#L979-L994), [balcony joints](https://github.com/Kokanee25/Western/blob/bb4d5888cbe5056ba3b00d2fc754841b8cd9d34a/src/structures/building_stairs.gd#L202-L211) and [ageing](https://github.com/Kokanee25/Western/blob/bb4d5888cbe5056ba3b00d2fc754841b8cd9d34a/src/structures/building_age.gd#L14-L20).
-
-**Test scene** — remove one balcony post. Measure the free edge as weight shifts. Move a known load across the deck, remove it, then overload the damaged bay. Let the remaining connections determine whether it recovers, hangs, twists or tears away.
-
-- [x] Single joist with a removable post. Checked tip and centre loads, unloading to self-weight, span, section depth and material stiffness against elastic solutions.
-- [x] Measured permanent slip, force balance and sequential nail pull-out. Transferred a detached test joist to Jolt once using its fitted centre, rotation and velocities.
-- [ ] Review the parked [isolated balcony control](https://github.com/Kokanee25/SaltCreekEngine/pull/35) before connecting a real bay. Check partial attachment, twisting and grain separation on the exported members.
-- [ ] Keep the visible deck, foot placement, collision and shot rays aligned as it moves. Check an undamaged neighbouring bay and compare the same replay with deformation disabled.
-- [ ] Try waking only affected spans. Measure memory, awake members and step cost against the rigid baseline before considering wider use.
-
-## Native window and path tracing
-
-**Task 9** opens a native window with a compute path tracer from the first visible scene. Begin with a configurable internal resolution, one camera path per pixel per frame, direct lighting and one indirect bounce. Use the [existing traversal](../src/render/trace.wgsl) as a starting point. Check compute, storage and texture limits at startup. Keep the software BVH path for supported compute adapters. Hardware ray queries are an optional future backend after capability and hit-parity tests.
-
-**Task 10** walks through the entrance and shoots a board using the same 60 Hz Rust simulation. The tracer must consume the live member transforms and cut geometry. Update or refit the acceleration structure after damage. Test the same rays against the simulation and the traced scene before and after a hole, removal and collapse. A board vanishing while an old shadow or reflection persists is a failure.
-
-Keep the raw one-sample baseline available. Add one stage at a time after the interactive test.
-
-1. **Temporal reuse.** Reproject with camera and object motion. Check depth, normals, member identity and geometry revision. Reject disocclusions and reset history on cuts. Invalidate lighting on unchanged surfaces affected by removed occluders. Begin with a full history reset on damage as a correctness control.
-2. **Direct lighting.** Resample candidate lights over time and nearby pixels. Test fresh visibility after damage. See [Bitterli et al. 2020](https://research.nvidia.com/labs/rtr/publication/bitterli2020spatiotemporal/).
-3. **Indirect lighting.** Reconnect and revalidate reused indirect samples separately. Check for leaks through intact walls and stale light after collapse. See [Ouyang et al. 2021](https://research.nvidia.com/publication/2021-06_restir-gi-path-resampling-real-time-path-tracing).
-4. **Denoising.** Estimate variance, then test edge-aware filtering and adaptive history lengths. Track ghosting at fresh holes, thin boards and moving edges. See [Schied et al. 2017](https://research.nvidia.com/labs/rtr/publication/schied2017spatiotemporal/) and [Schied et al. 2018](https://doi.org/10.1145/3233301).
-5. **Reconstruction.** Compare lower-resolution tracing plus temporal upscaling against the same camera at native resolution. Include the reconstruction cost and record both pixel sizes.
-
-Implement from published ideas and cite the source beside each implementation. Verify licence compatibility and provide attribution before integrating third-party code or an upscaler.
-
-### Evidence at every stage
-
-- Pair the live frame with the offline path tracer at the same simulation tick, geometry, camera, field of view, materials, lights, exposure and output resolution. The current offline plan and browser model differ. First make the reference consume the same frozen scene. Mark mismatched pairs incomparable. Record the reference sample count and residual noise.
-- Include the doorway, intact wall, six shots and separate collapse. Compare motion as well as still frames. Report first frame after damage, time to settle and fixed-exposure error. Use identical input replays for three trials with and without each stage.
-- Report machine, GPU, driver, backend, internal and output dimensions, sample count, frame time (mean, p95, worst), simulation, CPU submission, BVH update, GPU pass timings where supported, draws, dispatches, process RAM and VRAM. Flag missing measurements. A software adapter can check correctness. Reserve the performance verdict for representative gaming hardware.
-- Compare the same members, cameras, settings and damage outcomes against Godot on the same machine. Proposed limits are 14 ms per frame, 4 ms of render CPU and half the matched Godot RAM per member. Stop for Sean's decision if these fail.
+4. Keep unscheduled physics ideas in the backlog. Check material resistance and shot timing, cut and hole geometry, collision shapes, debris sleep, contact order and breakup of falling groups on impact. Retain the [archived contact control](CONTACTS.md) for regression checks.
 
 ## Separate review items
 
