@@ -1,0 +1,70 @@
+name: Retire merged experiment branches once
+on:
+  push:
+    branches: [docs/salt-creek-system-map]
+    paths: ['.github/workflows/verified-retirement.yml']
+permissions: {}
+jobs:
+  retire:
+    if: >-
+      github.repository == 'Kokanee25/SaltCreekEngine' &&
+      github.actor == 'Kokanee25' &&
+      github.event.before == 'ef35240f464bdd06d86d82c3825df3da695124da' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          fetch-tags: false
+          lfs: false
+          submodules: false
+      - name: Verify the full batch and retire exact merged tips atomically
+        shell: bash
+        run: |
+          set -euo pipefail
+          main=76e89451d5803372c338cc33970f874a8a182739
+          test "$(git rev-parse refs/remotes/origin/main)" = "$main"
+          test "$(git rev-parse HEAD^)" = "ef35240f464bdd06d86d82c3825df3da695124da"
+          leases=()
+          deletions=()
+          while read -r tip branch; do
+            [[ "$branch" =~ ^experiment/[a-z0-9-]+$ ]]
+            test "$(git rev-parse --verify "refs/remotes/origin/$branch")" = "$tip"
+            git merge-base --is-ancestor "$tip" "$main"
+            leases+=("--force-with-lease=refs/heads/$branch:$tip")
+            deletions+=(":refs/heads/$branch")
+          done <<'MERGED'
+          3ecf40e62bb244d9bb5187d0c58af015bf0183d1 experiment/local-board-shadows
+          78daf2592feb51f20c3b31a646d1023a5cf3a897 experiment/occidental-bounce
+          d89579d47c04b5f9d5877bb7b3bb2997cf32a8a9 experiment/occidental-breach
+          9a07624eb67f15ef016ac24f3bb3b18641548d92 experiment/occidental-building
+          832dc1ebab21ad30e5afcf3473666e9e306d39f7 experiment/occidental-canopy
+          578d3cafb47ea7b668251a8e593fa846d4a7fbee experiment/occidental-counter-live
+          b133c2efc10ec3b7c4f7bb06997cbbe0d3b723c0 experiment/occidental-directional-gi
+          76be7487a512d6c178de4b882e7269939333a33e experiment/occidental-interior
+          b13a30bb8c4d99804b1032e812007114cad64d86 experiment/occidental-light-and-grain
+          debb1b0fd6941d25125114a4ddc41d28da050dba experiment/occidental-lighting
+          c96e08a2a6c67a958298725322264c4549ddfa89 experiment/occidental-lighting-review
+          7447e18782dc79f464c01c12fc403d58dc2dba88 experiment/occidental-live
+          49ddf3f7f1972ba76819d923071edd5fb3b4b957 experiment/occidental-live-gi
+          9e9d3d76f1414f755059893c1877cfa7d787d318 experiment/occidental-macro
+          0fc8e486c968d9a8102ae5980431cb1167f1ece9 experiment/occidental-materials
+          a9a84717f5beb3cf091f5b7123fb838a746dc903 experiment/occidental-millwork
+          b7f7e5ff14c6b20e57f900c1a6b9f804165eb1b8 experiment/occidental-native
+          b430fb5d9f48f868237ad67605d803fa3fceb2c0 experiment/occidental-natural-light
+          2a9ecb26ec317dccf17f890668c429c5d2d66378 experiment/occidental-night-light
+          4a83d5fcd7e146b7d3695d495cdccfded1f7fc54 experiment/occidental-road
+          929f28230913da486e24a574f20e111d4353d04a experiment/occidental-runtime-baseline
+          0350a2623ee0fbfce6a8a7cc78e3600112a928bb experiment/occidental-scans
+          216e7909d010fd0687d818883562e4083e4e4932 experiment/occidental-shadow-updates
+          bfe503a4c9979b502e857907d7290b1cf4af6510 experiment/occidental-strain
+          95784cd085f99a99c2442e3c7a0718d8ae131a65 experiment/occidental-structure
+          ba0c49ee787e74494f9ed44882db8daf443ff1c6 experiment/portable-simulation
+          MERGED
+          test "${#deletions[@]}" = 26
+          git -c push.followTags=false push --atomic --porcelain "${leases[@]}" origin "${deletions[@]}"
+          git ls-remote --heads origin
