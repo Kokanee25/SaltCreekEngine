@@ -62,13 +62,14 @@ function filmPipeline(gl,program,quad,loc){
       vec3 c=readAt(p);
       float here=z(p),occ=0.;
       if(here>.04&&here<20.){
-        float r=min(31.,.16*focal/here);
+        float r=min(36.,.24*focal/here);
         vec2 a=texel*r;
         float span=r*here/focal;
         occ=contact(p,vec2(a.x,0),here,span)+contact(p,vec2(0,a.y),here,span)
-           +contact(p,a*.29,here,span*.41)+contact(p,vec2(a.x,-a.y)*.29,here,span*.41);
+           +contact(p,a*.29,here,span*.41)+contact(p,vec2(a.x,-a.y)*.29,here,span*.41)
+           +contact(p,a*vec2(.11,.038),here,span*.116)+contact(p,a*vec2(.038,-.11),here,span*.116);
       }
-      outColor=vec4(min(vec3(8.),c)*smoothstep(.44,1.35,luma(c)),1.-.155*occ);
+      outColor=vec4(min(vec3(8.),c)*smoothstep(.52,1.55,luma(c)),exp(-.198*occ));
     }`);
   // Premultiply by defocus before filtering. The flame and the glass rim
   // should never be copied into the shelf behind them.
@@ -128,7 +129,15 @@ function filmPipeline(gl,program,quad,loc){
       vec4 small=textureLod(glow,p,0.);
       vec3 bloom=textureLod(glow,p,1.7).rgb*.23+textureLod(glow,p,3.35).rgb*.27+textureLod(glow,p,5.).rgb*.36;
       c=c*mix(small.a,1.,amount)+bloom*mix(.092,.47,night);
-      c*=mix(.89,1.13,night);
+      c*=mix(.86,1.14,night);
+      // Gentle lens falloff, cooler shadow response and a soft roll
+      // towards neutral at the top of the exposure range.
+      vec2 lensPoint=(p-.5)*vec2(1.15,1.);
+      c*=1.-.34*dot(lensPoint,lensPoint);
+      if(focus==0.){
+        c*=mix(vec3(.99,1.,1.05),vec3(.96,1.04,1.17),night);
+        c=mix(c,vec3(luma(c)),.085+.13*smoothstep(.58,2.4,luma(c)));
+      }
       if(focus>0.){
         // Balance the lens for the flame, retaining cooler shadows.
         c*=mix(vec3(1.),vec3(.94,1.07,1.29),night);
@@ -144,8 +153,11 @@ function filmPipeline(gl,program,quad,loc){
     if(p===reduce||p===finish)gl.uniform1i(loc(p,p===reduce?'depth':'glow'),15);
     if(p===isolate)gl.uniform1i(loc(p,'focusDepth'),15);
   }
+  // History is only allocated for a locked camera. Always overwrite it
+  // on the first sample after a camera, lighting or geometry edit.
+  let history,storage,oldW,oldH;
   return {target,source,
-    finish(w,h,scale,night,focus){
+    finish(w,h,scale,night,focus,sample){
       gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);
       light.begin(w/2,h/2);source.bind(14);gl.useProgram(reduce);
       gl.uniform1f(loc(reduce,'focal'),h*scale*.5);
@@ -158,10 +170,32 @@ function filmPipeline(gl,program,quad,loc){
         gl.drawArrays(gl.TRIANGLES,0,3);
         bokeh.bind(12);source.bind(14);
       }
-      gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,w,h);
+      if(sample){
+        if(!history){history=gl.createFramebuffer();storage=gl.createRenderbuffer();}
+        gl.bindFramebuffer(gl.FRAMEBUFFER,history);
+        if(oldW!==w||oldH!==h){
+          gl.bindRenderbuffer(gl.RENDERBUFFER,storage);
+          gl.renderbufferStorage(gl.RENDERBUFFER,gl.RGBA8,w,h);
+          gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.RENDERBUFFER,storage);
+          if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Review buffer unavailable');
+          oldW=w;oldH=h;
+        }
+        if(sample>1){
+          gl.enable(gl.BLEND);
+          gl.blendColor(0,0,0,1/sample);
+          gl.blendFunc(gl.CONSTANT_ALPHA,gl.ONE_MINUS_CONSTANT_ALPHA);
+        }
+      }else gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      gl.viewport(0,0,w,h);
       light.pyramid();gl.useProgram(finish);source.depth(13);
       gl.uniform1i(loc(finish,'blurred'),focus>0?12:14);
       gl.uniform1i(loc(finish,'focusDepth'),13);gl.uniform1f(loc(finish,'focus'),focus);
       gl.uniform1f(loc(finish,'night'),night);gl.drawArrays(gl.TRIANGLES,0,3);
+      if(sample){
+        gl.disable(gl.BLEND);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,null);
+        gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+      }
     }};
 }

@@ -81,6 +81,7 @@ const surfaceShader=`#version 300 es
   in vec3 world,normal,local,halfDim;
   flat in vec4 surface;
   flat in float key;
+  flat in vec4 orientation;
   uniform vec3 eye;
   uniform sampler2D wood,soil,deck,woodN,soilN,deckN,woodR,soilR,deckR,pano;
   uniform sampler2D mirrorMap,counterMap;
@@ -107,13 +108,16 @@ const surfaceShader=`#version 300 es
     float slope=1.-abs(n.y);
     s.z-=.00048+.00087*slope;
     float spread=1.-.5*(texture(shades,s-vec3(0,0,.037))+texture(shades,s-vec3(0,0,.155)));
-    vec2 radius=(.64+spread*1.65)/vec2(textureSize(shades,0));
+    vec2 radius=(.67+spread*2.65)/vec2(textureSize(shades,0));
     vec3 a=vec3(radius*vec2(.924,.383),0);
     vec3 b=vec3(radius*vec2(-.383,.924),0);
     vec3 c=vec3(radius*vec2(.29,.65),0);
     vec3 d=vec3(radius*vec2(-.65,.29),0);
-    return .125*(texture(shades,s+a)+texture(shades,s-a)+texture(shades,s+b)+texture(shades,s-b)
+    float visibility=.125*(texture(shades,s+a)+texture(shades,s-a)+texture(shades,s+b)+texture(shades,s-b)
       +texture(shades,s+c)+texture(shades,s-c)+texture(shades,s+d)+texture(shades,s-d));
+    // Feather distant vegetation at the finite edge of the street map.
+    vec2 border=.5-abs(s.xy-.5);
+    return mix(1.,visibility,smoothstep(.001,.045,min(border.x,border.y)));
   }
 
   ${lampVisibility}
@@ -180,6 +184,13 @@ const surfaceShader=`#version 300 es
       c=mix(c,bare,exposed*.88);
       c*=1.-.46*stain-.19*base;
       c=mix(c,vec3(.134,.083,.045),base*speck*.57);
+      // Rain lifts paint along the fibres. Keep the larger tide marks
+      // continuous across adjacent planks and vary the small chips.
+      float run=texture(wood,across.yx*vec2(.41,3.78)).g;
+      float flake=smoothstep(.51,.62,.46*speck+.38*run+.36*edge+.19*base+.18*key);
+      c=mix(c,vec3(.21,.135,.079)*(.52+streak),flake*.78);
+      c*=vec3(.85,.79,.72)*(.72+.49*wash+.27*run);
+      rough+=.19*flake;
     }else{
       c=mix(c,bare,.27*exposed)*(.96-.3*base-.2*stain);
     }
@@ -229,6 +240,14 @@ const surfaceShader=`#version 300 es
       vec3 e=h-abs(local);
       float bevel=max(min(e.x,e.y),min(max(e.x,e.y),e.z));
       float edge=1.-smoothstep(.0,.011,bevel);
+      if(dot(orientation,orientation)>.5){
+        // Round box normals in the member's own frame. The highlight
+        // follows a board when it pitches or breaks free.
+        float radius=min(.0065,.42*min(h.x,min(h.y,h.z)));
+        vec3 fillet=sign(local)*max(vec3(0.),vec3(radius)-e);
+        vec3 edgeN=fillet+2.*cross(orientation.xyz,cross(orientation.xyz,fillet)+orientation.w*fillet);
+        if(dot(edgeN,edgeN)>.00000001)n=normalize(edgeN);
+      }
       if(m==7.){
         rough=.066+.42*gloss+.08*dirt;bump*=.21;
         if(n.y>.91){
@@ -307,9 +326,27 @@ const surfaceShader=`#version 300 es
       float lane=p.z+6.8+sin(p.x*.27)*.28-sin(p.x*.93)*.064;
       float rut=min(abs(abs(lane)-.76),abs(abs(lane-.48)-.76));
       float dry=smoothstep(.022,.165,rut);
-      c=earth*earth*vec3(.92,.75,.6)*(.46+.54*dry)*(.51+texture(soil,uv*.26).r);
-      bump=(texture(soilN,uv).rg-.5)*vec2(1.52,-1.52);
+      float broad=texture(soil,p.xz*.054).r;
+      float gravel=texture(soil,p.zx*1.18).g;
+      float shoulder=smoothstep(1.48,2.7,abs(lane)+.58*(broad-.47));
+      float moss=shoulder*smoothstep(.43,.64,broad+.29*(gravel-.47));
+      c=earth*earth*vec3(.68,.56,.47)*(.33+.67*dry)*(.21+1.36*broad)*(.25+1.44*gravel);
+      c=mix(c,c*vec3(.46,.73,.32),moss*.87);
+      vec2 outside=max(abs(p.xz-vec2(7.62,5.5))-vec2(7.62,7.95),vec2(0.));
+      c*=.29+.71*smoothstep(0.,1.04,length(outside)+.23*gravel);
+      bump=(texture(soilN,uv).rg-.5)*vec2(1.95,-1.95);
+      bump+=(texture(soilN,p.zx*1.18).gr-.5)*vec2(.65,-.65);
       rough=mix(.38,texture(soilR,uv).r,dry);
+    }else if(m==21.){
+      float arc=atan(local.z,local.x)*max(halfDim.x,.06);
+      vec2 bark=vec2(local.y*.81,arc*4.6);
+      float split=texture(wood,bark).r;
+      float mottling=texture(soil,p.xy*.65+p.z).r;
+      c*=vec3(.94,1.,1.03)*(.20+split*1.48)*(.27+mottling*1.42);
+      c*=.43+.57*smoothstep(.04,1.4,p.y);
+      rough=.89;
+      tx=vec3(-geom.z,0,geom.x);ty=vec3(0,1,0);
+      bump=(texture(woodN,bark).gr-.5)*3.4;
     }else if(metal){
       vec2 patina=(local.xy+local.z*vec2(.51,.73))*5.3;
       float pit=texture(soil,patina).r;
@@ -325,7 +362,7 @@ const surfaceShader=`#version 300 es
     else if(m==14.)c=label(local,c);
     else if(m==12.)c*=.62+.68*texture(soil,p.xz).r;
     else if(leaf){
-      c*=.59+.75*texture(wood,p.xy).r;
+      c*=vec3(.86,.91,.84)*(.37+1.1*texture(wood,p.xy).r);
     }else if(m==0.)c*=.79+.44*texture(soil,(p.xy+p.z)*3.1).r;
     vec3 slope=tx*bump.x+ty*bump.y;
     n=normalize(n+slope-geom*dot(geom,slope));
@@ -338,22 +375,22 @@ const surfaceShader=`#version 300 es
     vec3 f0=m==15.?c*.025:metal?c:vec3(bottle?.065:.036);
     vec3 base=metal?c*.14:bottle?c*.44:glass?vec3(0.):c;
     vec3 sun=normalize(solar);
-    vec3 ambient=mix(vec3(.32,.37,.47)*(.73+.27*n.y),vec3(.036,.052,.092),night);
+    vec3 ambient=mix(vec3(.215,.297,.418)*(.68+.32*n.y),vec3(.036,.052,.092),night);
     bool inRoom=hand?point.x>0.&&point.x<12.8&&point.z>0.&&point.z<21.9:inside;
     if(inRoom){
       vec3 at=point+geom*.245;
       vec3 fill=bounceAt(at);
-      vec3 minimum=mix(vec3(.058,.052,.052),vec3(.022,.017,.02),night);
-      ambient=minimum+gi*fill*mix(vec3(1.15,1.24,1.4),vec3(1.22,1.27,1.24),night);
+      vec3 minimum=mix(vec3(.032,.041,.062),vec3(.013,.017,.026),night);
+      ambient=minimum+gi*fill*mix(vec3(1.3,1.52,1.98),vec3(1.07,1.25,1.57),night);
     }
     vec3 col=base*ambient;
     if(night<.5&&(leaf||dot(n,sun)>0.)){
       float vis=sunlit(point,geom);
       vec3 lit=leaf?base*(.32+.73*sat(dot(n,sun))):direct(n,v,sun,base,f0,rough,.038);
-      col+=vec3(3.34,2.84,2.32)*lit*vis;
+      col+=vec3(3.02,2.54,2.02)*lit*vis;
     }
     if(inRoom){
-      vec3 lampLight=vec3(1.,.515,.209)*mix(.18,.73,night);
+      vec3 lampLight=vec3(1.,.58,.279)*mix(.21,.76,night);
       vec4 incoming=texture(field,point/(vec3(textureSize(field,0))*.16));
       vec3 moment=incoming.xyz*2.-1.;
       float strength=sat(length(moment));
@@ -467,11 +504,21 @@ const surfaceShader=`#version 300 es
         float runs=smoothstep(.19,.48,texture(wood,streaks.yx*vec2(.53,1.65)).r);
         float grime=spots*runs;
         col=col*.25+mix(vec3(.058,.045,.032),vec3(.008),night)*grime;
+        if(!inRoom||eye.z<0.||eye.x>12.8){
+          vec3 sky=environment(normalize(r+.016*(texture(soilN,streaks*.38).rgb-.5)));
+          float awning=p.y<4.9?1.-smoothstep(1.72,4.65,p.y):1.;
+          float border=1.-smoothstep(.0,.16,min(halfDim.y-abs(local.y),
+            max(halfDim.x,halfDim.z)-max(abs(local.x),abs(local.z))));
+          col*=.66+.16*awning;
+          col+=sky*vec3(.07,.087,.108)*(.26+.62*grazing)*(.28+.72*awning);
+          col+=vec3(.047,.037,.023)*border*spots;
+          a+=.14*(1.-night)+.09*border;
+        }
         a+=.16*grime;
         if(porchReflection&&abs(p.z)<.01){
           vec2 ref=gl_FragCoord.xy/viewport+.008*(texture(soilN,streaks*.44).rg-.5);
           vec3 porch=texture(mirrorMap,ref).rgb;
-          col+=porch*vec3(.145,.174,.195)*(1.-.54*grime);
+          col+=porch*vec3(.094,.106,.119)*(1.-.54*grime);
           a+=.09;
         }
       }
@@ -479,7 +526,7 @@ const surfaceShader=`#version 300 es
     }
     if(!hand&&inside){
       float range=min(13.,length(eye-p));
-      col+=mix(vec3(.044,.043,.046),vec3(.035,.018,.009),night)*(1.-exp(-range*.031));
+      col+=mix(vec3(.028,.034,.044),vec3(.022,.016,.013),night)*(1.-exp(-range*.024));
       if(night<.5&&range>1.&&eye.z>0.&&eye.x<12.8){
         float dust=0.;
         float offset=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
@@ -528,7 +575,7 @@ const surfaceShader=`#version 300 es
         col=mix(col,scattered,extinction*.65);
       }
     }
-    float haze=hand?0.:smoothstep(21.,96.,length(p-eye));
+    float haze=hand?0.:smoothstep(25.,117.,length(p-eye));
     vec3 horizon=mix(vec3(.64,.59,.53),vec3(.019,.035,.072),night);
     if(haze>.02){
       vec3 sky=environment(-v)*mix(vec3(1.238,1.215,1.15),vec3(.63,.71,.83),night);

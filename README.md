@@ -1,5 +1,18 @@
 # SaltCreekEngine
 
+## Render pictures locally
+
+Open the playable export, choose **Views** and press **Save photo** to download a JPEG of the game camera without the controls. The photo uses the current canvas resolution. Let the camera settle for a second after moving. **L** switches between daylight and lamps.
+
+For a repeatable batch, use Node 20+, a locally available Playwright installation and Chrome. From this directory, run `node tools/pictures.cjs` after building the playable file. It opens the local HTML in offline browser contexts and writes four 1920 × 1080 pictures and a self-contained review folder to `out/pictures/`. Open its `index.html` to review the shots or launch the game. No cloud account is required. Keep this generated folder out of Git.
+
+- Build the game with `python tools/play.py` or use `python tools/play.py --repack` after shader edits if the compiled scene is already present.
+- Use `node tools/pictures.cjs --game path/to/occidental.html` with an existing playable export. A previous build with the same cameras can be supplied with `--before path/to/previous.html` to enable the comparison slider.
+- For a different shot list, try `--views street,saloon,lamplight,bar,counter,whiskey,detail,lamp,gallery`. Choose `--width 960`, `1280`, `1920` or `2560` and a separate folder with `--out`.
+- For machines without working graphics acceleration, `node tools/pictures.cjs --software --out out/cpu-photo` requests SwiftShader for one 960 × 540 street picture. Use this only with trusted local builds. CPU rendering can take minutes per shot and make the computer sluggish.
+
+These are captures from the same WebGL renderer as the playable game. Fixed review cameras accumulate subpixel samples to smooth edges after light and reflection updates settle. Movement or a lighting edit invalidates that history. The playable walk uses single-frame filtering. The independent Vulkan path tracer below provides a separate reference.
+
 ## Shoot a support
 
 Open the playable export with `#strain`. Start with **Side** and fire once at the marked post. Watch the shared beam ends dip, listen for the joints slipping, then follow the deck down to the boardwalk. **Front** and **Gallery** reset the saloon and aim at different bearings. Drag or move to take your own shot. **Overview** keeps the damage in place.

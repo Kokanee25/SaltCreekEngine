@@ -23,6 +23,22 @@ async function start(data, images){
     el('meter').setAttribute('aria-pressed',String(!meters.hidden));
   }
   el('meter').onclick=toggleStats;
+  let takePhoto=false;
+  const photo=el('photo');
+  photo.onclick=()=>{takePhoto=true;};
+  function saveFrame(){
+    takePhoto=false;
+    const name='Occidental-'+(views[view-1]?.[0]||'Inside')+'-'+(game.night?'lamps':'day')+'.jpg';
+    photo.disabled=true;
+    canvas.toBlob(blob=>{
+      photo.disabled=false;
+      if(!blob){photo.textContent='Retry save';return;}
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(blob);a.download=name;
+      document.body.appendChild(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+    },'image/jpeg',.95);
+  }
   function measure(now,dt,cpu,calls){
     simulation+=cpu;wallTime+=dt;drawCalls+=calls;samples++;
     if(now-meterTime<325)return;
@@ -444,6 +460,8 @@ async function start(data, images){
       clock=now;frames=0;
     }
     hud();const calls=draw(game);
+    // WebGL can discard the default backbuffer after presentation.
+    if(takePhoto)saveFrame();
     measure(now,ms,simulationMs,calls);
     if(bench)window.dispatchEvent(new CustomEvent('structure-frame',{detail:{
       ms,simulationMs,calls,active:house.active.length,peak:house.peak,

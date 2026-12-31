@@ -21,7 +21,7 @@ async function run(){
     assert.match(await page.locator('#walk').innerText(),/lamplight/i);
     // Sample the same fixed camera after the eight probe passes settle.
     const brightness=()=>page.evaluate(async()=>{
-      for(let i=0;i<11;i++)await new Promise(requestAnimationFrame);
+      for(let i=0;i<22;i++)await new Promise(requestAnimationFrame);
       const canvas=document.querySelector('canvas'),gl=canvas.getContext('webgl2');
       const pixels=new Uint8Array(canvas.width*canvas.height*4);
       gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
@@ -30,6 +30,12 @@ async function run(){
       return total;
     });
     const lit=await brightness();
+    const saved=page.waitForEvent('download');
+    await page.locator('#photo').click();
+    const frame=await saved;
+    assert.equal(frame.suggestedFilename(),'Occidental-Lamplight-lamps.jpg');
+    const jpeg=require('node:fs').readFileSync(await frame.path());
+    assert.ok(jpeg.length>30000&&jpeg.readUInt16BE()===0xffd8,'Photo contains the rendered scene');
     await page.locator('#bounce').click();
     const direct=await brightness();
     assert.ok(direct>0 && lit>direct*1.01,'Expected visible indirect light');
@@ -49,6 +55,7 @@ async function run(){
       assert.ok(before>0&&Math.abs(before-after)>before*.005,'Orbit should change the rendered image');
     }
     await page.locator('#walk').click();
+    assert.equal(await page.locator('#photo').isVisible(),false);
     await page.waitForTimeout(2900);
     const frames=page.evaluate(async()=>{
       const dt=[],widths=new Set();

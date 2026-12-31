@@ -25,10 +25,12 @@ function renderer(canvas, scene, textures) {
   out vec3 world,normal,local,halfDim;
   flat out vec4 surface;
   flat out float key;
+  flat out vec4 orientation;
   vec3 rot(vec4 q,vec3 v){return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);}
   ${sunProjection}
   void main(){
     vec4 q=Q*vec4(-1,-1,-1,1);
+    orientation=C.w==0.?q:vec4(0.);
     world=C.xyz+rot(q,P*H.xyz);
     normal=normalize(rot(q,N/H.xyz));
     surface=paint;local=P*H.xyz;halfDim=H.xyz;
@@ -51,16 +53,25 @@ function renderer(canvas, scene, textures) {
   uniform sampler2D pano,clouds;
   uniform float night;
   out vec4 result;
+  float air(vec2 p){
+    vec2 cell=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+    vec4 n=dot(cell,vec2(1.,57.))+vec4(0,1,57,58);
+    vec4 v=fract(sin(n)*43758.54);
+    return mix(mix(v.x,v.y,f.x),mix(v.z,v.w,f.x),f.y);
+  }
   void main(){
     vec3 d=normalize(transpose(camera)*vec3(uv/lens,1.));
     vec2 st=vec2(atan(d.x,d.z)*.159155+.4,.5-asin(d.y)*.31831);
     vec3 c=texture(pano,st).rgb;
-    vec2 skyUV=d.xz/max(.08,d.y+.035)*vec2(.075,.14);
-    float haze=textureLod(clouds,skyUV,5.8).r*.65+textureLod(clouds,skyUV*2.5,5.2).r*.35;
-    float high=smoothstep(.01,.29,d.y);
-    c=mix(c,vec3(.39,.59,.84),high*.64);
-    c=mix(c,vec3(.94,.87,.78),smoothstep(.5,.62,haze)*high*.49);
-    result=vec4(c*c*mix(vec3(1.3),vec3(.022,.046,.116),night),1.);
+    // Low western light under a broken high layer. Anchor the cloud
+    // pattern to a sky plane so it stays fixed as the camera turns.
+    vec2 q=d.xz/max(.085,d.y+.06)*vec2(2.7,2.)+vec2(1.4,9.8);
+    float veil=.55*air(q)+.26*air(q*2.17)+.13*air(q*4.38)+.06*air(q*9.);
+    veil+=.19*(textureLod(clouds,q*.12,2.).r-.52);
+    vec3 blue=mix(vec3(.96,.82,.67),vec3(.24,.46,.69),smoothstep(-.025,.47,d.y));
+    vec3 cloud=mix(vec3(1.,.93,.79),vec3(.56,.61,.67),smoothstep(.48,.8,veil));
+    c=mix(c,mix(blue,cloud,smoothstep(.42,.64,veil)),smoothstep(-.01,.105,d.y));
+    result=vec4(c*c*mix(vec3(1.17),vec3(.022,.046,.116),night),1.);
   }`;
   function program(vs,fs){
     const p=gl.createProgram();
@@ -250,6 +261,19 @@ function renderer(canvas, scene, textures) {
     }};
   }
   const objects=scene.objects.concat(dressing.pieces),mesh=scene.mesh;
+  // Repeat one whole cottonwood across the road, beyond the playable
+  // curb. Its leaves also participate in the sun map and pane reflections.
+  const trunk=scene.objects.find(o=>o.mat===21&&o.h[0]>.16&&o.c[1]<1.6&&Math.abs(o.c[0]-22)<.4);
+  if(trunk){
+    for(const o of scene.objects.slice(trunk.id)){
+      if(o.mat!==20&&o.mat!==21)break;
+      if(o!==trunk&&o.h[0]>.16&&o.c[1]<1.6&&o.mat===21)break;
+      const c=[27.5+(o.c[0]-21.9)*.79,o.c[1]*.79,-13.9+(o.c[2]-.7)*.79];
+      const h=o.h.map(x=>x*.79),record=o.record.slice();
+      record.set(c);record.set(h,4);
+      objects.push({...o,c,h,size:o.size.map(x=>x*.79),record});
+    }
+  }
   // 24 perforations with up to 50 strips, 48 pieces and 600 chips.
   const groups=[cube,cylinder,oval].map((shape,i)=>batch(shape,objects.filter(o=>o.type===i).length+(i?0:2048)));
   groups.push(batch(low,objects.filter(o=>o.type===1).length));
@@ -269,6 +293,28 @@ function renderer(canvas, scene, textures) {
       let x=packed[i*2+6]/32767,y=packed[i*2+7]/32767,z=1-Math.abs(x)-Math.abs(y);
       if(z<0)[x,y]=[(1-Math.abs(y))*Math.sign(x),(1-Math.abs(x))*Math.sign(y)];
       (clear?clearTris:tris).push(mesh[i],mesh[i+1],mesh[i+2],x,y,z,...o.record.subarray(12));
+    }
+  }
+  // Seeded bunchgrass with dark roots and broken, backlit tips. One
+  // tapered triangle per blade, outside the walk and wagon channels.
+  let seed=1882;
+  const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+  for(let j=0;j<920;j++){
+    const side=rand()<.49;
+    let x=side?16+rand()*14:-.6-rand()*18,z=rand()*20-4.6;
+    if(j<150){x=rand()*32-5;z=-9.65-rand()*3.2;}
+    if(j>=150&&j<235){x=rand()*14.9;z=-2.51-rand()*.29;if(x>10&&x<14)continue;}
+    const size=(.13+.57*rand()**2)*(j>=150&&j<235?.36:1);
+    const gold=rand(),base=[.081+.165*gold,.078+.077*gold,.021+.022*gold];
+    for(let i=0;i<17;i++){
+      const a=rand()*6.2832,c=Math.cos(a),s=Math.sin(a);
+      const r=.18*rand(),u=x+r*c,v=z+r*s,h=size*(.3+.8*rand()),w=.005+.009*rand();
+      const bend=h*(.12+rand()*.69);
+      for(const t of [-1,1,0]){
+        const light=t?.31:1.28;
+        tris.push(u+(t?s*t*w:bend*c+.08*h),t?-.09:h-.045,v+(t?-c*t*w:bend*s),
+          c*.38,.85,s*.38,base[0]*light,base[1]*light,base[2]*light,25);
+      }
     }
   }
   function triangleBatch(list){
@@ -486,7 +532,8 @@ function renderer(canvas, scene, textures) {
   const {rotate}=Live;
   const setting=Counter.renderer(gl,program,loc);
   const capture=Backbar.probe(gl);
-  let mirrorState,frontState;
+  let mirrorState,frontState,previous,stable=0;
+  const offsets=[[1,-3],[-1,3],[5,1],[-5,-1],[3,7],[-3,-7],[7,-5],[-7,5]];
   return game=>{
     calls=0;
     const time=performance.now()*.001;
@@ -556,6 +603,15 @@ function renderer(canvas, scene, textures) {
         if(mode!==8)setting(origin,camera,scale/aspect,scale,night,game.directOnly,true,width,height,ready,time);
         return;
       }
+      // Offset only the image plane, consistently across the depth,
+      // material and detailed bar passes. Motion invalidates the history.
+      if(sample){
+        const [sx,sy]=offsets[(stable-8)%8];
+        for(let i=0;i<3;i++){
+          camera[i*3]+=dir[i]*sx/(8*h*scale);
+          camera[i*3+1]+=dir[i]*sy/(8*h*scale);
+        }
+      }
       gl.useProgram(main);
       gl.uniform3fv(U.eye,origin);gl.uniform1i(U.mode,mode);
       gl.uniform1f(U.flash,Math.max(0,game.kick*2-1));gl.uniform1f(U.night,night);
@@ -574,10 +630,13 @@ function renderer(canvas, scene, textures) {
     // immediately on motion, relighting, resize or damage. Keep rendering
     // the nearby bar reflection every frame for the moving flame.
     const state=game.shot&&!moving?[...eye,...dir,scale,night,w,h,game.revision,game.directOnly,ready].join():null;
+    stable=state&&previous===state?stable+1:0;
+    previous=state;
+    const sample=Math.max(0,Math.min(8,stable-7));
     // Reuse the offscreen rear mirror's texture unit for a planar floor
     // reflection when facing the east wall. Keep the bar views unchanged.
     const floor=!game.shot&&dir[0]>.55&&eye[0]>4.5&&eye[0]<13&&eye[2]>0&&eye[2]<14;
-    const front=!!(game.structural||game.building)&&eye[2]<-.2&&dir[2]>.36;
+    const front=!!(game.structural||game.building||eye[2]<-3)&&eye[2]<-.2&&dir[2]>.36;
     gl.useProgram(main);gl.uniform1i(loc(main,'floorReflection'),Number(floor));
     gl.uniform1i(loc(main,'porchReflection'),Number(front));
     const still=front&&!moving&&!game.effects.length?
@@ -602,7 +661,7 @@ function renderer(canvas, scene, textures) {
       gl.uniform2f(U.lens,zoom/aspect,zoom);
       gun(game);gl.depthRange(0,1);
     }
-    pipeline.finish(w,h,scale,night,game.shot?.focus||0);
+    pipeline.finish(w,h,scale,night,game.shot?.focus||0,sample);
     return calls;
   };
 }

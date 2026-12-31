@@ -60,7 +60,9 @@ footer{inset:auto var(--x) var(--y);display:flex;align-items:center;gap:15px}
 #inside{position:fixed;bottom:27%;left:50%;transform:translateX(-50%);color:var(--gold);font-size:14px}
 .review #enter,.review #inside{display:none}
 @media(max-height:500px){#enter{top:59%}.touch #guide{bottom:8px;font-size:14px;max-width:45%}}
-.review #bounce{display:block}
+#photo{display:none}
+.review #bounce,.review #photo{display:block}
+@media(max-width:570px){.review #stats{display:none}.review header{flex-wrap:wrap}.review header button{padding:0 6px}}
 .review #walk{display:block}
 .review header{justify-content:flex-end}
 .review .brand,.review #reset,.review #lock,.review #reticle,.review footer,.review #guide,.review #stick,.review #fire,.review #feedback{display:none}
@@ -99,6 +101,7 @@ body.strain:not(.survey) #guide{display:block;bottom:calc(var(--y) + 92px);max-w
 <div class="brand"><small>Salt Creek · 1882</small>The Occidental</div>
 <div id="stats"></div>
 <button id="meter" aria-pressed="false" title="Performance and structural load (P)">Stats</button>
+<button id="photo" title="Save the camera view without controls">Save photo</button>
 <button id="bounce" title="Toggle indirect lighting (G)" aria-pressed="true">Bounce on</button>
 <button id="light" title="Switch lighting (L)">☀ Day</button>
 <button id="views" title="Cycle reference views (V)">Views</button>
