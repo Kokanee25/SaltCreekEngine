@@ -36,6 +36,12 @@ Per row there are 3,600 intact intervals, 60 shot intervals and 2,200 active int
 
 Six hits struck IDs 3400, 3400, 3399, 3399, 3398 and 3398. The three boards detached without releasing a panel. After reset, all 50 assembly IDs and their failure ticks matched the browser, including 17 wall panels. The last failure was at tick 143. **Rust reached sleep at tick 220 and JavaScript at 234.** Rust omits rotating fragments, debris contacts and the browser's settling model. This prevents a claim of physics equivalence. The low memory figure only clears an early feasibility check. The full test must be rerun after task 8 and before native rendering.
 
+## Standalone simulation check
+
+After separating the simulation from the desktop tools, all four sizes passed again on the same Windows x64 N100 in release mode. The 50-copy model still used 5,309,400 bytes. Peak working set was 11,792 KiB. The worst simultaneous collapse step took 2.1845 ms in this repeat. The same 50 groups failed on the same ticks and the 14-tick settling discrepancy remains. The difference between individual worst ticks is insufficient evidence of a speedup.
+
+On this Windows host the previous desktop build graph had 83 distinct external package names. The isolated simulation graph has six, including two direct dependencies, `glam` and `serde_json`. Count unique names from `cargo tree --locked -p saltcreek-sim --prefix none --edges normal,build --format "{p}"`, excluding the root. This measures build dependencies, not memory savings. The separate all-target dependency check also sees packages that are inactive on this host.
+
 ## Reproduce
 
 Run from the repository root with stable Rust, Node and Python. Only scene export uses the native scene builder. The replay and scale runs need no graphics hardware.
@@ -44,11 +50,13 @@ Run from the repository root with stable Rust, Node and Python. Only scene expor
 python tools/play.py
 node tools/test_play.cjs
 node tools/export_replay.cjs
-cargo test --release --locked --test replay -- --ignored
-cargo run --release --locked --example occidental_scale -- 1
-cargo run --release --locked --example occidental_scale -- 5
-cargo run --release --locked --example occidental_scale -- 20
-cargo run --release --locked --example occidental_scale -- 50
+python tools/check_sim_dependencies.py
+cargo test --release --locked -p saltcreek-sim --lib
+cargo test --release --locked -p saltcreek-sim --test replay -- --ignored
+cargo run --release --locked -p saltcreek-sim --example occidental_scale -- 1
+cargo run --release --locked -p saltcreek-sim --example occidental_scale -- 5
+cargo run --release --locked -p saltcreek-sim --example occidental_scale -- 20
+cargo run --release --locked -p saltcreek-sim --example occidental_scale -- 50
 ```
 
 The executable prints nanoseconds. Divide by 1,000 for the table. On Linux it reports VmHWM. On Windows it reports PeakWorkingSetSize. Other hosts currently report zero for that field, meaning unavailable.

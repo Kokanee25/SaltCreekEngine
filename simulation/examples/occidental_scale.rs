@@ -1,5 +1,5 @@
 //! One process per town size. Use a release build and a single calling thread.
-use saltcreek_engine::replay::{House, Replay};
+use saltcreek_sim::{House, Replay};
 use std::{hint::black_box, time::Instant};
 
 #[cfg(windows)]
