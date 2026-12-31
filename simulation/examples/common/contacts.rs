@@ -1,0 +1,395 @@
+//! Native benchmark adapter. Keep the portable simulation free of FFI.
+use super::{vec3, Building, Instance, Value, Vec3};
+use glam::Quat;
+use std::{
+    ffi::c_void,
+    marker::PhantomData,
+    rc::Rc,
+    sync::atomic::{AtomicBool, Ordering},
+};
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Pose {
+    p: [f32; 3],
+    q: [f32; 4],
+    v: [f32; 3],
+    w: [f32; 3],
+    asleep: u32,
+}
+#[repr(C)]
+struct Collider {
+    pose: Pose,
+    size: [f32; 3],
+    mass: f32,
+    friction: f32,
+    bounce: f32,
+}
+const _: () = assert!(size_of::<Pose>() == 56 && size_of::<Collider>() == 80);
+type Handle = *mut c_void;
+#[link(name = "contacts")]
+extern "C" {
+    fn contacts_init();
+    fn contacts_finish();
+    fn contacts_world() -> Handle;
+    fn contacts_drop(w: Handle);
+    fn contacts_add(w: Handle, b: &Collider, kind: u32) -> i32;
+    fn contacts_ready(w: Handle);
+    fn contacts_ground(w: Handle, p: *const f32, h: *const f32, n: u32) -> i32;
+    fn contacts_release(w: Handle, idx: u32) -> i32;
+    fn contacts_freeze(w: Handle, idx: u32) -> i32;
+    fn contacts_step(w: Handle, out: *mut Pose, n: u32) -> i32;
+}
+
+fn fixed(p: Vec3, q: Quat, size: Vec3) -> Collider {
+    assert!(p.is_finite() && q.is_normalized() && size.is_finite());
+    Collider {
+        pose: Pose {
+            p: p.into(),
+            q: q.into(),
+            ..Pose::default()
+        },
+        size: size.into(),
+        mass: 0.,
+        friction: 1.,
+        bounce: 0.,
+    }
+}
+
+// Public single-body control, independent of the private saloon.
+pub fn control() {
+    let engine = Engine::new(&serde_json::json!({"boxes":[],"ground":[]}));
+    let world = engine.empty();
+    world.add(
+        3,
+        &fixed(
+            Vec3::new(0., -0.5, 0.),
+            Quat::IDENTITY,
+            Vec3::new(10., 1., 10.),
+        ),
+    );
+    let mut block = fixed(
+        Vec3::new(0., 2., 0.),
+        Quat::IDENTITY,
+        Vec3::new(1.2, 0.25, 0.5),
+    );
+    block.mass = 8.;
+    block.friction = 0.8;
+    block.bounce = 0.05;
+    block.pose.v = [0.4, 0., 0.];
+    world.add(3, &block);
+    let mut pose = block.pose;
+    let mut frames = vec![];
+    for t in 0..=180 {
+        if t > 0 {
+            // SAFETY: one live body, one output pose.
+            assert_eq!(unsafe { contacts_step(world.ptr, &mut pose, 1) }, 1);
+        }
+        if t == 15 {
+            assert!(pose.p[1] < 1.8 && pose.p[1] > 1.5);
+        }
+        assert!(pose.p[1] > 0.05 && pose.p[1] <= 2.01);
+        frames.push((t, pose.p, pose.v, pose.q, pose.asleep != 0));
+    }
+    assert!(pose.asleep != 0 && (pose.p[1] - 0.125).abs() < 0.03);
+    println!("{}", serde_json::to_string(&frames).unwrap());
+}
+
+static IN_USE: AtomicBool = AtomicBool::new(false);
+pub struct Engine {
+    context: Vec<(u32, Collider)>,
+    ground: Vec<([f32; 3], Vec<f32>, u32)>,
+    _single: PhantomData<Rc<()>>,
+}
+impl Engine {
+    pub fn new(v: &Value) -> Self {
+        let mut context = Vec::new();
+        for row in v["boxes"].as_array().unwrap() {
+            let kind = row[0].as_u64().unwrap() as u32;
+            let size = vec3(&row[3]);
+            let q = Quat::from_array(serde_json::from_value(row[2].clone()).unwrap());
+            assert!(match kind {
+                3 => size.min_element() > 0.,
+                4 => size.x > 0. && size.y >= 2. * size.x,
+                5 => size.x > 0. && size.y > 0.,
+                _ => false,
+            });
+            context.push((kind, fixed(vec3(&row[1]), q, size)));
+        }
+        let mut ground = vec![];
+        for field in v["ground"].as_array().unwrap() {
+            let rows: Vec<f32> = serde_json::from_value(field[2].clone()).unwrap();
+            let n = field[1].as_u64().unwrap();
+            assert!(
+                (4..=1024).contains(&n)
+                    && rows.len() as u64 == n * n
+                    && rows.iter().all(|x| x.is_finite())
+            );
+            ground.push((vec3(&field[0]).into(), rows, n as u32));
+        }
+        assert!(!IN_USE.swap(true, Ordering::SeqCst));
+        // SAFETY: this owner serializes access to Jolt's process-global factory.
+        unsafe { contacts_init() }
+        Self {
+            context,
+            ground,
+            _single: PhantomData,
+        }
+    }
+    fn empty(&self) -> World<'_> {
+        // SAFETY: returned pointer has exclusive ownership until World::drop.
+        let ptr = unsafe { contacts_world() };
+        assert!(!ptr.is_null());
+        World {
+            ptr,
+            count: 0,
+            poses: vec![],
+            still: vec![],
+            _engine: self,
+        }
+    }
+    pub fn create(&self, b: &Building) -> World<'_> {
+        let w = self.empty();
+        let ptr = w.ptr;
+        for i in 0..b.len() {
+            let (center, basis, size) = b.world_box(i);
+            w.add(3, &fixed(center, Quat::from_mat3(&basis), size));
+        }
+        for (k, x) in &self.context {
+            w.add(*k, x);
+        }
+        // SAFETY: arrays checked above, copied by Jolt during construction.
+        unsafe {
+            for (p, h, n) in &self.ground {
+                assert_eq!(contacts_ground(ptr, p.as_ptr(), h.as_ptr(), *n), 1);
+            }
+            contacts_ready(ptr);
+        }
+        w
+    }
+}
+impl Drop for Engine {
+    fn drop(&mut self) {
+        // SAFETY: all worlds borrow this single owner.
+        unsafe { contacts_finish() }
+        IN_USE.store(false, Ordering::SeqCst);
+    }
+}
+struct Rest {
+    point: Vec3,
+    since: usize,
+    reach: f32,
+    frozen: bool,
+}
+pub struct World<'a> {
+    ptr: Handle,
+    count: usize,
+    poses: Vec<Pose>,
+    still: Vec<Rest>,
+    _engine: &'a Engine,
+}
+impl Drop for World<'_> {
+    fn drop(&mut self) {
+        // SAFETY: unique pointer created in Engine::create.
+        unsafe { contacts_drop(self.ptr) }
+    }
+}
+impl World<'_> {
+    fn add(&self, kind: u32, c: &Collider) {
+        // SAFETY: the ABI copies one initialized collider and stores no reference.
+        assert_eq!(unsafe { contacts_add(self.ptr, c, kind) }, 1);
+    }
+    pub fn advance(&mut self, h: &Instance, t: usize) {
+        for &(_, id) in &h.failures()[self.count..] {
+            // SAFETY: fixed colliders were added in member order and IDs are range checked in C++.
+            assert_eq!(unsafe { contacts_release(self.ptr, id as u32) }, 1);
+        }
+        self.count = h.failures().len();
+        for f in &h.pieces()[self.poses.len()..] {
+            let mut c = fixed(f.center, Quat::from_mat3(&f.basis), f.size);
+            c.mass = f.mass;
+            c.friction = 0.8;
+            c.bounce = 0.05;
+            c.pose.v = f.linear.into();
+            c.pose.w = f.angular.into();
+            self.add(3, &c);
+            self.poses.push(c.pose);
+            self.still.push(Rest {
+                point: f.center,
+                since: t,
+                reach: 0.5 * f.size.length(),
+                frozen: false,
+            });
+        }
+        // Tick zero is sampled at command time. Later launches happen
+        // within the step, before that tick's observation boundary.
+        if t == 0 || self.poses.is_empty() {
+            return;
+        }
+        // SAFETY: length equals the number of live dynamic/held handles.
+        // C++ checks this before writing and never retains the buffer.
+        assert_eq!(
+            unsafe { contacts_step(self.ptr, self.poses.as_mut_ptr(), self.poses.len() as u32) },
+            1
+        );
+        self.rest(t);
+    }
+    fn rest(&mut self, t: usize) {
+        // Western samples the pile over half-second sweeps. Bodies moving
+        // out of a 3 cm neighbourhood restart their timer.
+        let len = self.poses.len();
+        let batch = len.div_ceil(30);
+        let first = (t % 30) * batch;
+        for i in first..(first + batch).min(len) {
+            let idx = len - 1 - i;
+            let s = &mut self.still[idx];
+            let p = &mut self.poses[idx];
+            if p.asleep == 0 {
+                s.frozen = false;
+            }
+            if s.frozen || p.asleep != 0 {
+                continue;
+            }
+            let at = Vec3::from(p.p);
+            if s.point.distance(at) > 0.03 {
+                s.point = at;
+                s.since = t;
+            }
+            let speed = Vec3::from(p.v).length() + s.reach * Vec3::from(p.w).length();
+            if t - s.since >= if speed < 0.01 { 120 } else { 90 } {
+                // SAFETY: the index refers to an existing piece, no deletion.
+                match unsafe { contacts_freeze(self.ptr, idx as u32) } {
+                    1 => {}
+                    2 => continue,
+                    _ => panic!("unknown fragment"),
+                }
+                s.frozen = true;
+                p.asleep = 1;
+                p.v = [0.; 3];
+                p.w = [0.; 3];
+            }
+        }
+    }
+}
+pub struct Trace {
+    poses: Vec<Vec<Pose>>,
+    transitions: Vec<Vec<(usize, bool)>>,
+}
+fn metric(name: &str, mut v: Vec<f32>) {
+    assert!(!v.is_empty() && v.iter().all(|x| x.is_finite()));
+    v.sort_by(f32::total_cmp);
+    println!(
+        "{} n={} median={:.6} p95={:.6} worst={:.6}",
+        name,
+        v.len(),
+        v[v.len().div_ceil(2) - 1],
+        v[(95 * v.len()).div_ceil(100) - 1],
+        v.last().unwrap()
+    );
+}
+impl Trace {
+    pub fn new() -> Self {
+        Self {
+            poses: vec![],
+            transitions: vec![],
+        }
+    }
+    pub fn sample(&mut self, w: &World, t: usize) {
+        assert_eq!(self.poses.len(), t);
+        for (i, p) in w.poses.iter().enumerate() {
+            if i == self.transitions.len() {
+                self.transitions.push(vec![]);
+            }
+            let asleep = p.asleep != 0;
+            if self.transitions[i].last().is_none_or(|&(_, a)| a != asleep) {
+                self.transitions[i].push((t, asleep));
+            }
+        }
+        self.poses.push(w.poses.clone());
+    }
+    pub fn check(&self, b: &Building, h: &Instance, c: &Value) {
+        let ds = c["debris"].as_array().unwrap();
+        assert_eq!(ds.len(), h.pieces().len());
+        let mut times = vec![];
+        let mut distance = vec![];
+        let mut angle = vec![];
+        let mut velocity = vec![];
+        let mut final_pos = vec![];
+        let mut final_rot = vec![];
+        let mut within = 0;
+        let mut equal = 0;
+        let mut last = 0;
+        let mut reference_last = 0;
+        for (i, d) in ds.iter().enumerate() {
+            let f = &h.pieces()[i];
+            assert_eq!(d["members"][0], b.id(f.source));
+            assert_eq!(d["first"], f.tick);
+            assert_eq!(d["shapes"].as_array().unwrap().len(), 1);
+            assert!(vec3(&d["shapes"][0]["size"]).abs_diff_eq(f.size, 1e-5));
+            let t = &self.transitions[i];
+            let expected: Vec<(usize, bool)> =
+                serde_json::from_value(d["sleep_transitions"].clone()).unwrap();
+            if *t == expected {
+                equal += 1;
+            }
+            let &(settle, asleep) = t.last().unwrap();
+            assert!(asleep, "unsettled fragment {i}");
+            let target = expected.last().unwrap().0;
+            times.push(settle.abs_diff(target) as f32);
+            last = last.max(settle);
+            reference_last = reference_last.max(target);
+            let samples = d["samples"].as_array().unwrap();
+            let measure = |p: &Pose, row: &Value| {
+                let pos = Vec3::from(p.p).distance(vec3(&row[1]));
+                let q = Quat::from_array(serde_json::from_value(row[2].clone()).unwrap());
+                let degrees = Quat::from_array(p.q)
+                    .normalize()
+                    .angle_between(q.normalize())
+                    .to_degrees();
+                (pos, degrees)
+            };
+            for row in samples {
+                let tick = row[0].as_u64().unwrap() as usize;
+                let p = &self.poses[tick][i];
+                let (pos, deg) = measure(p, row);
+                distance.push(pos);
+                angle.push(deg);
+                velocity.push(Vec3::from(p.v).distance(vec3(&row[3])));
+            }
+            let (pos, deg) = measure(&self.poses.last().unwrap()[i], samples.last().unwrap());
+            if pos <= 0.05 && deg <= 5. {
+                within += 1;
+            }
+            final_pos.push(pos);
+            final_rot.push(deg);
+        }
+        println!(
+            "settled={} last={} reference_last={} identical_transitions={} final_5cm_5deg={}",
+            ds.len(),
+            last,
+            reference_last,
+            equal,
+            within
+        );
+        let matches = equal == ds.len()
+            && distance.iter().all(|&e| e <= 0.05)
+            && angle.iter().all(|&e| e <= 5.)
+            && within == ds.len();
+        println!(
+            "contact_parity={} timings={}",
+            matches,
+            if matches { "matched" } else { "diagnostic" }
+        );
+        metric("sample_m", distance);
+        metric("sample_deg", angle);
+        metric("sample_mps", velocity);
+        metric("end_m", final_pos);
+        metric("end_deg", final_rot);
+        metric("sleep_delta_ticks", times);
+    }
+    pub fn verify(&self, w: &World, t: usize) {
+        assert_eq!(
+            self.poses[t], w.poses,
+            "non-deterministic contact replay at tick {t}"
+        );
+    }
+}

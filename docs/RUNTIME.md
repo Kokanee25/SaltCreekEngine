@@ -25,7 +25,7 @@ Run `python tools/check_sim_dependencies.py` to audit the simulation's dependenc
 
 1. Verify Western source IDs survive authored edits. Reordering the 7,025 records already passes. Browser insertion indices remain revision-specific.
 2. Extend the [Western replay](WESTERN-SCALE.md) with voxel damage and post-release contact history. Test holes and support loss after leaving and reloading.
-3. Add fragment motion and contact to Rust. Agree on tolerances for pose and settling time before replacing JavaScript. Run the four-size CPU test again before any native window work.
+3. The [optional native Jolt host](CONTACTS.md) measures fragment motion and contact across all four sizes. Reconcile poses and sleep with Western and repeat before native window work.
 4. Run that same crate natively and via WebAssembly. Send changed transforms, cut geometry and invalidated shadow and lighting regions to the renderer. Keep input and presentation in the host. Remove duplicate JavaScript decisions only after parity.
 5. After the full scale test, use a compute path tracer for the first native scene. Apply the same changes to ray visibility, collision and light. Follow the [comparison sequence](NEXT.md#native-window-and-path-tracing). Keep the browser as a review client. Do not infer native performance from a browser score or an offline picture.
 

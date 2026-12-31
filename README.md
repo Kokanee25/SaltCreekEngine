@@ -4,9 +4,13 @@ An experiment with one playable WebGL 2 saloon, a headless Rust replay and two o
 
 ## Measured on the MINI S
 
+**[Debris contact test](docs/CONTACTS.md)** · [Timings](docs/CONTACTS.csv)
+
+The native Rust host now runs Jolt through contact and sleep. In Western's corner release, 112 of 159 pieces landed within 5 cm and 5° of Godot. All settled, 61 ticks early overall. With 50 buildings loaded, one corner took 14.98 ms on the worst tick and all 50 together took 684.20 ms. Peak process memory reached 557.20 MiB. The test ran headless on one Intel N100 thread in Windows. **Contact parity and the 4 ms target remain open.**
+
 **[Western 9079 structural replay](docs/WESTERN-SCALE.md)** · [Measurements](docs/WESTERN-SCALE.csv)
 
-Rust reproduced 14 impacts, 90 corner failures by member and tick, 2,038 lost supports and 159 fragment launches. Contact and sleep remain open. On one Windows N100 thread, 50 independent Occidentals held 351,250 members in 277.65 MiB of model and state, 313.86 MiB peak process. Headless, no graphics or browser.
+Rust reproduced 14 impacts, 90 corner failures by member and tick, 2,038 lost supports and 159 fragment launches. These earlier numbers stop at launch. On one Windows N100 thread, 50 independent Occidentals held 351,250 members in 277.65 MiB of model and state, 313.86 MiB peak process. Headless, no graphics or browser.
 
 | Active out of 50 | Worst impact ms | Worst corner ms |
 | ---: | ---: | ---: |
