@@ -226,6 +226,73 @@ fn check_shots(b: &Building, h: &Instance, shots: &Value) {
     assert!(shots["support_losses"].as_array().unwrap().is_empty());
 }
 
+// Exercise the private valley fixture without changing it or running a collapse.
+#[test]
+#[ignore = "requires OCCIDENTAL_9079 pointing to the private valley export"]
+fn shifted_member_slots() {
+    use serde_json::json;
+    let dir = PathBuf::from(std::env::var_os("OCCIDENTAL_9079").unwrap());
+    let bytes = |name: &str| std::fs::read(dir.join(format!("{name}.json"))).unwrap();
+    let read = |name: &str| serde_json::from_slice::<Value>(&bytes(name)).unwrap();
+    let scene = read("scene");
+    let origin = &scene["origin"];
+    let mat = bytes("materials");
+    let import = |rows: &[u8], graph: &[u8]| {
+        Building::import(rows, &mat, graph).placed(vec3(&origin["p"]), rotation(origin), 1)
+    };
+    let original = import(&bytes("members"), &bytes("graph"));
+    assert_eq!(original.len(), 7025);
+
+    // An unrelated grounded addition sorts before every existing member.
+    // The graph remains keyed by source ID, even with reversed input rows.
+    let mut rows: Vec<Value> = serde_json::from_slice(&bytes("members")).unwrap();
+    let mut extra = rows.iter().find(|r| r["grounded"] == true).unwrap().clone();
+    let name = "identity-test-addition";
+    extra["id"] = json!(name);
+    extra["stack_key"] = json!(
+        rows.iter()
+            .map(|r| number(&r["stack_key"]))
+            .fold(f64::INFINITY, f64::min)
+            - 1.
+    );
+    extra["transform"]["p"][0] = json!(1000.);
+    rows.push(extra);
+    rows.reverse();
+    let mut graph = read("graph");
+    graph["holds_up"][name] = json!([]);
+    graph["touches"][name] = json!([]);
+    let edited = import(
+        &serde_json::to_vec(&rows).unwrap(),
+        &serde_json::to_vec(&graph).unwrap(),
+    );
+    assert_eq!(edited.index(name), Some(0));
+    assert_eq!(edited.bearings(), original.bearings());
+    let before = original.spawn();
+    let after = edited.spawn();
+    for i in 0..original.len() {
+        assert_eq!(original.id(i), edited.id(i + 1));
+        assert_eq!(original.world_box(i), edited.world_box(i + 1));
+        assert_eq!(before.load(i), after.load(i + 1));
+    }
+    let rays = read("rays");
+    let shots = read("shots");
+    for b in [&original, &edited] {
+        let mut h = b.spawn();
+        for r in rays.as_array().unwrap() {
+            h.step(Some(Ray(vec3(&r[0]), vec3(&r[1]))));
+            for _ in 1..36 {
+                h.step(None);
+            }
+        }
+        check_shots(b, &h, &shots);
+    }
+    println!(
+        "shifted={} bearings={} shots=6 impacts=14",
+        original.len(),
+        edited.bearings()
+    );
+}
+
 fn archive_end(c: &Value) -> usize {
     c["events"].as_array().unwrap().last().unwrap()["tick"]
         .as_u64()

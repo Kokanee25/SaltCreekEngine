@@ -117,6 +117,12 @@ impl Building {
     pub fn import(rows: &[u8], materials: &[u8], graph: &[u8]) -> Self {
         let mat: Value = serde_json::from_slice(materials).unwrap();
         let mut rows: Vec<Value> = serde_json::from_slice(rows).unwrap();
+        for row in &rows {
+            assert!(
+                row["id"].as_str().is_some_and(|id| !id.trim().is_empty()),
+                "empty source ID"
+            );
+        }
         rows.sort_unstable_by(|a, b| {
             num(&a["stack_key"])
                 .total_cmp(&num(&b["stack_key"]))
