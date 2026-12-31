@@ -1,6 +1,6 @@
 # SaltCreekEngine
 
-**[Master list and session handoff](docs/NEXT.md)** · [Game systems](docs/SYSTEMS.md) · [Test results](docs/COLLAPSE.md)
+**[20-phase engine roadmap](docs/ROADMAP.md)** · **[Active development checklist](docs/NEXT.md)** · [Game systems](docs/SYSTEMS.md) · [Test results](docs/COLLAPSE.md)
 
 An experiment with one playable WebGL 2 saloon, a headless Rust replay and two offline still studies. Salt Creek remains in Godot. A native playable build is outstanding.
 

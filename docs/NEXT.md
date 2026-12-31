@@ -1,4 +1,8 @@
-# SaltCreekEngine development checklist
+# SaltCreekEngine active development checklist
+
+[20-phase engine roadmap](ROADMAP.md) · [Current phase 02](ROADMAP.md#02-structural-physics-and-destruction) · [Session handoff](#session-handoff)
+
+These six stages cover the first playable milestone and the decision on further development. Use the roadmap for long-term scope. The stage numbers below are local to this checklist.
 
 **Next action · Verify the Western build.** The [solver PR](https://github.com/Kokanee25/Western/pull/2327) and [uncapped collapse](https://github.com/Kokanee25/Western/issues/2326) must both reach Western main. Step 5 is on hold until Sean confirms both changes. Wait for that confirmation before exporting or replaying the three buildings.
 
@@ -6,7 +10,7 @@
 
 [1 · Collapse](#collapse-comes-first) → [2 · Scale](#scale-test) → [3 · One balcony](#balcony-sag-and-progressive-failure) → [4 · Playable Occidental](#native-window-and-path-tracing) → [5 · Lighting](#lighting-checklist) → [6 · Decision](#engine-decision)
 
-[Earlier tests](#timber-and-damage-work) · [Archived results](#current-evidence) · [Session handoff](#session-handoff)
+[Earlier tests](#timber-and-damage-work) · [Archived results](#current-evidence)
 
 Work down the list in order on one active branch. Check a box only with a linked result and tested revision. A failed test stays open with its first disagreement and next action. The [game inventory](SYSTEMS.md) stays separate from this plan. Pause unrelated experiments, art and dressing.
 
@@ -150,5 +154,5 @@ cargo test --release --locked -p saltcreek-sim --example western_scale -- --igno
 ## Session handoff
 
 1. Read this page, [AGENTS.md](../AGENTS.md) and [README.md](../README.md). Check the open PR, current branch, latest owner feedback and CI. If the PR has a newer version of this page, read it before resuming. Verify claims against the relevant commit.
-2. Keep this file as the master list. Record decisions, new ideas, open discrepancies, blockers and the next action as they arise. Link detailed evidence instead of duplicating reports. Keep proposed work separate from tested features. Use [SYSTEMS.md](SYSTEMS.md) for the wider game inventory, including fire, cloth, characters, sound, saves and tools.
+2. Update this checklist with decisions, discrepancies, blockers, evidence and the next action. Review the corresponding phase in [ROADMAP.md](ROADMAP.md) in the same change. Keep phase status, dependencies and exit tests current there. Keep proposed work separate from tested features. Use [SYSTEMS.md](SYSTEMS.md) for the wider game inventory.
 3. Before handoff, update the top of this page if the next action or hold changed. Save changes on the active branch and verify the GitHub revision and checks. State which evidence is local only and what remains unverified. Never put private game assets, captures, local paths, credentials or private reports here.
