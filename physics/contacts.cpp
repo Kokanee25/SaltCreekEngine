@@ -15,6 +15,7 @@
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
 #include <vector>
 #include <algorithm>
 #include <cmath>
@@ -51,14 +52,49 @@ struct Runtime {
     }
 };
 Runtime *rt = nullptr;
+constexpr uint64_t terrainTag=1;
 constexpr float dt = 1.0f/60;
 
+// Single-threaded contacts only. Dynamic bodies keep their one-based slot
+// when held. Zero denotes fixed scene geometry, never another held fragment.
+struct Support : ContactListener {
+    struct Sample {
+        int points = 0;
+        bool struck = false;
+    };
+    std::vector<Sample> state;
+    void OnContactAdded(const Body &a, const Body &b, const ContactManifold &m, ContactSettings &) override {
+        if (a.IsStatic() == b.IsStatic() || m.mPenetrationDepth < -0.002f) return;
+        const Body &dynamic = a.IsStatic() ? b : a;
+        const Body &other = a.IsStatic() ? a : b;
+        auto idx = dynamic.GetUserData() - 1;
+        if (idx >= state.size()) return;
+        auto &item = state[idx];
+        if (!other.GetUserData() && (a.IsStatic() ? 1 : -1) * m.mWorldSpaceNormal.GetY() > 0.5f)
+            item.points += int(m.mRelativeContactPointsOn1.size());
+        if (other.GetUserData() && other.GetUserData() <= state.size() &&
+            dynamic.GetLinearVelocity().LengthSq() > 1.0f)
+            state[other.GetUserData() - 1].struck = true;
+    }
+    void OnContactPersisted(const Body &a, const Body &b, const ContactManifold &m,
+                            ContactSettings &c) override {
+        OnContactAdded(a, b, m, c);
+    }
+};
 struct World {
+    Support support;
+    const bool fast;
     ObjectVsBroadPhaseLayerFilterTable filter{rt->layers,2,rt->pairs,2};
     PhysicsSystem sim;
     std::vector<BodyID> fixed, loose, removed;
-    struct Disturbance { Vec3 point; float radius; };
+    struct Disturbance { Vec3 point; float radius; AABox box; };
     std::vector<Disturbance> wake;
+    struct Rest {
+        uint32_t stable, created;
+        float reach;
+        bool sloped;
+    };
+    std::vector<Rest> rest;
     struct QuietZone { Vec3 point; float reach; uint32_t expires; };
     std::vector<QuietZone> recent;
     uint32_t step=0;
@@ -76,12 +112,22 @@ struct World {
     }
     BodyInterface &bodies() { return sim.GetBodyInterface(); }
 
-    World() {
+    explicit World(bool quick) : fast(quick) {
+        if (fast) sim.SetContactListener(&support);
         sim.Init(12288, 0, 8192, 4096, rt->layers, filter, rt->pairs);
         PhysicsSettings s;
-        s.mNumVelocitySteps=20;
-        s.mNumPositionSteps=8;
+        s.mNumVelocitySteps = fast ? 6 : 20;
+        s.mNumPositionSteps = fast ? 3 : 8;
         sim.SetPhysicsSettings(s);
+        // Godot's JoltHeightMapShape3D wraps its height field in a
+        // double-sided shape. Keep this local to terrain contacts.
+        sim.SetSimCollideBodyVsBody([](const Body &a, const Body &b, Mat44Arg m, Mat44Arg n,
+                                       CollideShapeSettings &s, CollideShapeCollector &collector,
+                                       const ShapeFilter &filter) {
+            if (a.GetShape()->GetUserData() == terrainTag || b.GetShape()->GetUserData() == terrainTag)
+                s.mBackFaceMode = EBackFaceMode::CollideWithBackFaces;
+            PhysicsSystem::sDefaultSimCollideBodyVsBody(a, b, m, n, s, collector, filter);
+        });
         sim.SetGravity(Vec3::sZero());
         sim.SetCombineFriction([](const Body &a,const SubShapeID &,const Body &b,const SubShapeID &){
             return std::abs(std::min(a.GetFriction(),b.GetFriction()));
@@ -107,11 +153,26 @@ struct World {
         Quat rotation(p.q[0],p.q[1],p.q[2],p.q[3]);
         BodyCreationSettings settings(shape, xyz(p.p), rotation.Normalized(),
             dynamic ? EMotionType::Dynamic : EMotionType::Static, dynamic ? 1 : 0);
-        settings.mEnhancedInternalEdgeRemoval=true;
+        settings.mEnhancedInternalEdgeRemoval=!fast;
         settings.mUseManifoldReduction=!dynamic;
         settings.mFriction=box.friction;
-        settings.mRestitution=box.bounce;
+        settings.mRestitution = box.bounce;
+        bool sloped = false;
         if (dynamic) {
+            settings.mUserData = loose.size() + 1;
+            // Slender tilted bodies can pivot off a ledge even when
+            // momentarily still. Keep their solver budget and normal sleep.
+            Vec3 axis = Vec3::sAxisX();
+            if (half.GetY() == half.ReduceMax())
+                axis = Vec3::sAxisY();
+            else if (half.GetZ() == half.ReduceMax())
+                axis = Vec3::sAxisZ();
+            float y = std::abs((settings.mRotation * axis).GetY());
+            sloped = fast && y > 0.05f && y < 0.95f && half.ReduceMax() > 10 * half.ReduceMin();
+            if (sloped) {
+                settings.mNumVelocityStepsOverride = 20;
+                settings.mNumPositionStepsOverride = 8;
+            }
             settings.mMotionQuality=EMotionQuality::LinearCast;
             settings.mLinearVelocity=xyz(p.velocity);
             settings.mAngularVelocity=xyz(p.spin);
@@ -122,6 +183,7 @@ struct World {
         }
         BodyID id=bodies().CreateAndAddBody(settings,dynamic?EActivation::Activate:EActivation::DontActivate);
         if (id.IsInvalid()) return false;
+        if(dynamic && fast) rest.push_back({0,step,half.Length(),sloped});
         (dynamic?loose:fixed).push_back(id);
         return true;
     }
@@ -152,7 +214,7 @@ API void contacts_finish() {
     delete Factory::sInstance;
     Factory::sInstance=nullptr;
 }
-API World *contacts_world() { return new World; }
+API World *contacts_world(uint32_t fast) { return new World(fast!=0); }
 API void contacts_drop(World *w) { delete w; }
 API int contacts_add(World *w,const Box *b,uint32_t kind) { return w->add(*b,kind); }
 API int contacts_ground(World *w,const float *p,const float *samples,uint32_t n) {
@@ -163,9 +225,10 @@ API int contacts_ground(World *w,const float *p,const float *samples,uint32_t n)
     cfg.mActiveEdgeCosThresholdAngle=0.64278761f;
     auto field=cfg.Create();
     if (field.HasError()) return 0;
-    ShapeRefC scaled=new ScaledShape(field.Get(), Vec3(2,1,-2));
-    BodyCreationSettings terrain(scaled,xyz(p),Quat::sIdentity(),EMotionType::Static,0);
-    terrain.mFriction=1;
+    Ref<ScaledShape> scaled=new ScaledShape(field.Get(), Vec3(2,1,-2));
+    scaled->SetUserData(terrainTag);
+    BodyCreationSettings terrain(scaled.GetPtr(),xyz(p),Quat::sIdentity(),EMotionType::Static,0);
+    terrain.mEnhancedInternalEdgeRemoval=true;terrain.mFriction=1;
     auto id=w->bodies().CreateAndAddBody(terrain,EActivation::DontActivate);
     if (id.IsInvalid()) return 0;
     w->fixed.push_back(id);
@@ -178,9 +241,11 @@ API int contacts_release(World *w,uint32_t index) {
     if (id.IsInvalid()) return 0;
     Vec3 at=w->bodies().GetPosition(id);
     auto shape=w->bodies().GetShape(id);
-    float radius=2.f+shape->GetLocalBounds().GetSize().ReduceMax();
-    w->wake.push_back({at,radius});
-    w->disturb(at,radius+2);
+    float radius = 2.f + shape->GetLocalBounds().GetSize().ReduceMax();
+    auto box = w->sim.GetBodyLockInterfaceNoLock().TryGetBody(id)->GetWorldSpaceBounds();
+    box.ExpandBy(Vec3::sReplicate(0.05f));
+    w->wake.push_back({at, radius, box});
+    w->disturb(at, radius + 2);
     w->bodies().RemoveBody(id);
     w->removed.push_back(id);
     id=BodyID();
@@ -201,12 +266,20 @@ API int contacts_step(World *w,Pose *output,uint32_t count) {
     if (count!=w->loose.size()) return 0;
     for(auto &zone:w->wake) {
         for(size_t i=0;i<w->loose.size();++i){
-            auto id=w->loose[i];
-            auto &b=w->bodies();
-            if((b.GetPosition(id)-zone.point).LengthSq()>=zone.radius*zone.radius) continue;
-            if(b.GetMotionType(id)==EMotionType::Static) {
-                b.SetObjectLayer(id,1);
-                b.SetMotionType(id,EMotionType::Dynamic,EActivation::Activate);
+            auto id = w->loose[i];
+            auto &b = w->bodies();
+            bool held = b.GetMotionType(id) == EMotionType::Static;
+            if (w->fast && held) {
+                // An overlapping support disappeared, even if the centre
+                // of a long board lies outside the usual wake radius.
+                auto body = w->sim.GetBodyLockInterfaceNoLock().TryGetBody(id);
+                if (!zone.box.Overlaps(body->GetWorldSpaceBounds())) continue;
+                w->rest[i].stable = 0;
+            } else if ((b.GetPosition(id) - zone.point).LengthSq() >= zone.radius * zone.radius)
+                continue;
+            if (held) {
+                b.SetObjectLayer(id, 1);
+                b.SetMotionType(id, EMotionType::Dynamic, EActivation::Activate);
             }
             b.ActivateBody(id);
             // Initial velocities are installed on creation only.
@@ -223,20 +296,60 @@ API int contacts_step(World *w,Pose *output,uint32_t count) {
             bi.SetUseManifoldReduction(id,speed<0.525f);
         BodyLockWrite lock(w->sim.GetBodyLockInterface(),id);
         auto &body=lock.GetBody();
+        auto mp = body.GetMotionProperties();
+        // Give massive pieces two full steps to resolve initial overlap.
+        if (w->fast && mp->GetInverseMass() * 100.f <= 1) {
+            auto &r = w->rest[body.GetUserData() - 1];
+            bool full = r.sloped || w->step - r.created <= 2;
+            mp->SetNumVelocityStepsOverride(full ? 20 : 0);
+            mp->SetNumPositionStepsOverride(full ? 8 : 0);
+        }
         float damp=1.f-0.1f*dt;
         body.SetLinearVelocity(body.GetLinearVelocity()*damp);
         body.SetAngularVelocity(body.GetAngularVelocity()*damp);
         body.AddForce(Vec3(0,-9.8f,0)/body.GetMotionProperties()->GetInverseMass());
     }
-    if (w->sim.Update(dt,1,&rt->scratch,&rt->jobs)!=EPhysicsUpdateError::None) return 0;
-    for (auto id:w->loose) {
-        auto &o=*output++;
-        store(o.p,bi.GetPosition(id));
-        Quat q=bi.GetRotation(id);
-        for(int j=0;j<4;++j) o.q[j]=q.GetXYZW()[j];
-        store(o.velocity,bi.GetLinearVelocity(id));
-        store(o.spin,bi.GetAngularVelocity(id));
-        o.asleep=!bi.IsActive(id);
+    if (w->fast) w->support.state.assign(count, {});
+    if (w->sim.Update(dt, 1, &rt->scratch, &rt->jobs) != EPhysicsUpdateError::None) return 0;
+    for (size_t i = 0; i < count; ++i) {
+        BodyID id = w->loose[i];
+        auto &o = output[i];
+        Vec3 position = bi.GetPosition(id);
+        Vec3 before = xyz(o.p);
+        Quat prev(o.q[0], o.q[1], o.q[2], o.q[3]);
+        store(o.p, position);
+        Quat q = bi.GetRotation(id);
+        for (int j = 0; j < 4; ++j)
+            o.q[j] = q.GetXYZW()[j];
+        store(o.velocity, bi.GetLinearVelocity(id));
+        store(o.spin, bi.GetAngularVelocity(id));
+        o.asleep = !bi.IsActive(id);
+        if (!w->fast) continue;
+        auto &r = w->rest[i];
+        auto &contacts = w->support.state[i];
+        if (contacts.struck && bi.GetMotionType(id) == EMotionType::Static) {
+            bi.SetObjectLayer(id, 1);
+            bi.SetMotionType(id, EMotionType::Dynamic, EActivation::Activate);
+            r.stable = 0;
+            o.asleep = 0;
+        }
+        if (!o.asleep && !r.sloped) {
+            // Require a broad, upward bearing on fixed geometry plus
+            // low point speed AND little solver-induced displacement.
+            float shift = (before - position).Length();
+            float speed = xyz(o.velocity).Length() + r.reach * xyz(o.spin).Length();
+            float chord = std::min((prev.GetXYZW() - q.GetXYZW()).Length(),
+                                   (prev.GetXYZW() + q.GetXYZW()).Length());
+            float drift = shift + r.reach * chord * 2;
+            r.stable = drift < 0.001f && contacts.points >= 4 && speed < 0.03f ? r.stable + 1 : 0;
+            if (r.stable >= 3) {
+                bi.SetMotionType(id, EMotionType::Static, EActivation::DontActivate);
+                bi.SetObjectLayer(id, 0);
+                o.asleep = 1;
+                store(o.velocity, Vec3::sZero());
+                store(o.spin, Vec3::sZero());
+            }
+        }
     }
     return 1;
 }
