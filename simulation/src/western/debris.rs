@@ -26,7 +26,11 @@ impl Stream {
 #[derive(Clone, Debug)]
 pub struct Piece {
     pub source: usize,
+    /// Whole members sharing a rigid transform. Empty for snapped fragments.
+    pub group: Vec<usize>,
     pub tick: u32,
+    /// For a group this is the root box only. Use Building::world_box on
+    /// every member to construct the compound in its initial transform.
     pub size: Vec3,
     pub mass: f32,
     /// Pose and velocities are in world space.
@@ -37,6 +41,84 @@ pub struct Piece {
 }
 
 impl Instance<'_> {
+    /// Drain complete connected components. The per-round budget limits
+    /// starts, never cuts a connected assembly into artificial fragments.
+    pub(super) fn drop_unsupported(&mut self) -> bool {
+        if self.falling.is_empty() {
+            return false;
+        }
+        let mut left = vec![false; self.state.len()];
+        for &i in &self.falling {
+            left[i] = true;
+        }
+        let mut removed = 0;
+        for &root in &self.falling {
+            if removed >= 40 {
+                break;
+            }
+            if !left[root] {
+                continue;
+            }
+            let mut stack = vec![root];
+            let mut group = vec![];
+            let mut weight = 0.;
+            left[root] = false;
+            while let Some(i) = stack.pop() {
+                let m = &self.b.members[i];
+                for &j in &m.touches {
+                    if std::mem::take(&mut left[j]) {
+                        stack.push(j);
+                    }
+                }
+                group.push(i);
+                weight += m.weight;
+                self.state[i].broken = true;
+                self.failures.push((self.tick, i));
+                self.changes.push(i);
+            }
+            removed += group.len();
+            let (center, _, size) = self.b.world_box(root);
+            self.pieces.push(Piece {
+                source: root,
+                group,
+                tick: self.tick,
+                size,
+                center,
+                basis: Mat3::IDENTITY,
+                linear: Vec3::ZERO,
+                angular: Vec3::ZERO,
+                mass: (weight / 9.81).max(0.3) as f32,
+            });
+        }
+        self.falling.retain(|&i| left[i]);
+        self.dropped += removed;
+        removed > 0
+    }
+
+    /// Apply new contacts after the physics step. The adapter reports
+    /// contact-normal energy in joules and the incoming velocity in m/s.
+    /// One solve for the batch avoids mutating bodies inside callbacks.
+    pub fn land(&mut self, contacts: &[(usize, f32, Vec3)], toughness: f32) {
+        assert!(toughness.is_finite() && toughness > 0.);
+        let before = self.failures.len();
+        for &(id, energy, velocity) in contacts {
+            assert!(energy.is_finite() && velocity.is_finite());
+            let m = &self.b.members[id];
+            if self.state[id].gone() || energy <= toughness * m.size.element_product() {
+                continue;
+            }
+            let first = self.pieces.len();
+            self.snap(id, 0.);
+            for piece in &mut self.pieces[first..] {
+                piece.linear += 0.3 * velocity;
+            }
+            self.struck += 1;
+        }
+        if before != self.failures.len() {
+            self.round(true);
+        }
+    }
+
     pub(super) fn separate(&mut self, i: Id, cut: f64) {
         let m = &self.b.members[i];
         let mass = m.weight / 9.81;
@@ -44,6 +126,7 @@ impl Instance<'_> {
         let center = self.b.translation + self.b.rotation * m.center;
         let intact = Piece {
             source: i,
+            group: Vec::new(),
             tick: self.tick,
             size: m.size,
             mass: mass.max(0.3) as f32,

@@ -81,4 +81,5 @@ for mode in ([], ['--fast']):
         if mode and case == 'release' and first >= 60:
             sys.exit('Fast hold did not engage before ordinary sleep')
         print('fast' if mode else 'full', case, 'passed. First sleep', first)
+    subprocess.run([str(bin_dir/exe), '--landing', *mode], check=True, env=env)
 print(bin_dir/exe)

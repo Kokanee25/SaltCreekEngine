@@ -17,7 +17,21 @@ fn number(v: &Value) -> f64 {
     v.as_f64().unwrap()
 }
 
+#[cfg(native_contacts)]
+#[path = "common/landing.rs"]
+mod landing;
+#[path = "common/study.rs"]
+mod study;
 fn main() {
+    #[cfg(native_contacts)]
+    if std::env::args().nth(1).as_deref() == Some("--landing") {
+        landing::run();
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("--study") {
+        study::run();
+        return;
+    }
     #[cfg(native_contacts)]
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--control")) {
         contacts::control();
@@ -102,8 +116,15 @@ fn main() {
     let mut trace = contacts::Trace::new();
     let mut corner_house = intact.clone();
     corner_house.release(&anchors);
+    // This legacy measurement samples the recorded structural prefix
+    // and follows its original debris only. The --study path above runs
+    // the live graph through stability, including feedback from contacts.
+    let end = archive_end(&corner);
+    println!("archived contact replay through structural tick {end}, no impact feedback");
     for _t in 0..661 {
-        corner_house.step(None);
+        if _t <= end {
+            corner_house.step(None);
+        }
         #[cfg(native_contacts)]
         {
             world.advance(&corner_house, _t);
@@ -205,6 +226,11 @@ fn check_shots(b: &Building, h: &Instance, shots: &Value) {
     assert!(shots["support_losses"].as_array().unwrap().is_empty());
 }
 
+fn archive_end(c: &Value) -> usize {
+    c["events"].as_array().unwrap().last().unwrap()["tick"]
+        .as_u64()
+        .unwrap() as usize
+}
 fn check_corner(b: &Building, h: &Instance, c: &Value) {
     assert_eq!(c["tick_hz"], 60);
     assert_eq!(c["last_tick"], 660);
@@ -299,6 +325,7 @@ fn stress(
     #[cfg(native_contacts)] trace: &contacts::Trace,
 ) {
     let size = buildings.len();
+    let end = archive_end(corner);
 
     let models = buildings
         .iter()
@@ -330,7 +357,9 @@ fn stress(
                             h.release(anchors);
                         }
                     }
-                    h.step(if j < n { fire } else { None });
+                    if scenario != 3 || j >= n || t <= end {
+                        h.step(if j < n { fire } else { None });
+                    }
                     #[cfg(native_contacts)]
                     worlds[j].advance(h, t);
                 }

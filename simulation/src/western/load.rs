@@ -178,24 +178,37 @@ impl Instance<'_> {
     // Propagate loss of the last bearing upwards. Unsupported and broken
     // are separate states until Western would release a disconnected group.
     pub(super) fn mark(&mut self) -> usize {
-        let mut k = 0;
-        while k < self.changes.len() {
-            let i = self.changes[k];
-            k += 1;
+        // Start with neighbours in authored touch order, then walk upwards
+        // through the reverse bearing links. Keep discovery order across
+        // rounds so a group has a stable root independent of file row order.
+        let mut stack = Vec::new();
+        let mut neighbours = Vec::new();
+        for &i in &self.changes {
             if !self.state[i].gone() {
                 self.state[i].dirty = true;
-                continue;
+            } else if !self.state[i].unsupported {
+                stack.push(i);
+                neighbours.extend_from_slice(&self.b.members[i].touches);
             }
+        }
+        let discover = |i: Id, state: &mut [State], stack: &mut Vec<Id>, falling: &mut Vec<Id>| {
+            let m = &self.b.members[i];
+            if !state[i].gone() && !m.grounded && m.supports.iter().all(|p| state[p.lower].gone()) {
+                state[i].unsupported = true;
+                falling.push(i);
+                stack.push(i);
+            }
+        };
+        for i in neighbours {
+            discover(i, &mut self.state, &mut stack, &mut self.falling);
+        }
+        while let Some(i) = stack.pop() {
             for link in &self.b.members[i].incoming {
-                let j = link.upper;
-                let above = &self.b.members[j];
-                if !above.grounded
-                    && !self.state[j].gone()
-                    && above.supports.iter().all(|p| self.state[p.lower].gone())
-                {
-                    self.state[j].unsupported = true;
-                    self.changes.push(j);
-                }
+                discover(link.upper, &mut self.state, &mut stack, &mut self.falling);
+                self.state[link.upper].dirty = true;
+            }
+            for bearing in &self.b.members[i].supports {
+                self.state[bearing.lower].dirty = true;
             }
             for &j in &self.b.members[i].touches {
                 self.state[j].dirty = true;
@@ -214,9 +227,7 @@ impl Instance<'_> {
         n
     }
     pub(super) fn update(&mut self) {
-        if !self.changes.is_empty() {
-            self.mark();
-        }
+        debug_assert!(self.changes.is_empty());
         for i in (0..self.state.len()).rev() {
             if self.state[i].dirty {
                 self.state[i].dirty = false;

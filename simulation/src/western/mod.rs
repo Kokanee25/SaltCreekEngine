@@ -135,7 +135,9 @@ impl Building {
             flight: None,
             tick: 0,
             next: None,
-            rounds: 0,
+            falling: vec![],
+            dropped: 0,
+            struck: 0,
         };
         for i in (0..self.len()).rev() {
             house.solve(i)
@@ -171,7 +173,9 @@ pub struct Instance<'a> {
     flight: Option<Bullet>,
     tick: u32,
     next: Option<u32>,
-    rounds: u32,
+    falling: Vec<Id>,
+    dropped: usize,
+    struck: usize,
 }
 impl Instance<'_> {
     pub fn allocated_bytes(&self) -> usize {
@@ -180,8 +184,13 @@ impl Instance<'_> {
             + bytes(&self.flow)
             + bytes(&self.changes)
             + bytes(&self.failures)
+            + bytes(&self.falling)
             + bytes(&self.pieces)
+            + self.pieces.iter().map(|p| bytes(&p.group)).sum::<usize>()
             + bytes(&self.hits)
+    }
+    pub fn building(&self) -> &Building {
+        self.b
     }
     pub fn in_flight(&self) -> bool {
         self.flight.is_some()
@@ -219,14 +228,42 @@ impl Instance<'_> {
     // A direct break command is distinct from ballistic damage.
     pub fn release(&mut self, ids: &[Id]) {
         for &i in ids {
-            self.snap(i, 0.);
+            if !self.state[i].gone() {
+                self.snap(i, 0.);
+            }
         }
-        self.rounds = 0;
-        self.round(true);
+
+        if self.changes.is_empty() {
+            return;
+        }
+        if self.changes.len() > 48 {
+            // A broad command hands even the first analysis to the queue.
+            let n = self.mark();
+            self.schedule(n, true);
+        } else {
+            self.round(true);
+        }
     }
     fn round(&mut self, immediate: bool) {
         self.next = None;
-        self.update();
+        // Small changes can finish on the command tick. Each successful
+        // round consumes a previously live member, so this terminates.
+        let mut budget: usize = if immediate { 90 } else { 0 };
+        loop {
+            let work = self.mark();
+            budget = budget.saturating_sub(work + 1);
+            self.update();
+            if !self.apply_round() {
+                return;
+            }
+            if budget == 0 {
+                break;
+            }
+        }
+        let n = self.mark();
+        self.schedule(n, immediate);
+    }
+    fn apply_round(&mut self) -> bool {
         let mut worst = None;
         let mut score = 0;
         for (i, s) in self.state.iter().enumerate() {
@@ -242,13 +279,41 @@ impl Instance<'_> {
         }
         if let Some(i) = worst {
             self.snap(i, self.state[i].cut);
-            // Western allows one immediate round and at most 64 queued rounds.
-            // Leave pending changes pending at that boundary.
-            if self.rounds < 64 {
-                let n = self.mark();
-                self.next = Some(self.tick + u32::from(immediate) + 1 + n as u32 / 200);
-            }
+            true
+        } else {
+            self.drop_unsupported()
         }
+    }
+    fn schedule(&mut self, n: usize, immediate: bool) {
+        // Every continuation has removed at least one previously live member.
+        // Slice the work over ticks, never discard a pending collapse.
+        // Deterministic queue: 120 work units per tick, 50 already
+        // spent when continuing a round. Preparing 150 rows costs 25
+        // units; the final partial slice can dispatch in that same tick.
+        let available = if immediate { 750 } else { 450 };
+        let prepare = n.saturating_sub(available).div_ceil(750) as u32;
+        self.next = Some(self.tick + u32::from(immediate) + prepare + 1 + n as u32 / 200);
+    }
+    pub fn pending(&self) -> bool {
+        self.next.is_some() || !self.changes.is_empty()
+    }
+    pub fn dropped(&self) -> usize {
+        self.dropped
+    }
+    pub fn struck(&self) -> usize {
+        self.struck
+    }
+    pub fn residual(&self) -> (usize, usize) {
+        (
+            self.state
+                .iter()
+                .filter(|s| !s.gone() && s.util > 1.)
+                .count(),
+            self.state
+                .iter()
+                .filter(|s| s.unsupported && !s.broken)
+                .count(),
+        )
     }
     /// Advance one 60 Hz tick. This replay supports one projectile in flight.
     pub fn step(&mut self, fire: Option<Ray>) {
@@ -260,7 +325,6 @@ impl Instance<'_> {
             self.advance(b)
         }
         if self.next == Some(self.tick) {
-            self.rounds += 1;
             self.round(false);
         }
         self.tick += 1;

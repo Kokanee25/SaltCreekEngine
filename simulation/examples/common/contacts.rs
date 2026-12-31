@@ -25,12 +25,22 @@ struct Collider {
     bounce: f32,
 }
 const _: () = assert!(size_of::<Pose>() == 56 && size_of::<Collider>() == 80);
+#[repr(C)]
+struct Strike {
+    target: u32,
+    source: u32,
+    joules: f32,
+    velocity: [f32; 3],
+}
+const _: () = assert!(size_of::<Strike>() == 24);
 type Handle = *mut c_void;
 #[link(name = "contacts")]
 extern "C" {
     fn contacts_init();
     fn contacts_finish();
-    fn contacts_world(fast: u32) -> Handle;
+    fn contacts_world(fast: u32, members: u32, context: u32, min_speed: f32) -> Handle;
+    fn contacts_group(w: Handle, body: *const Collider, parts: *const Collider, count: u32) -> i32;
+    fn contacts_strikes(w: Handle, count: *mut u32) -> *const Strike;
     fn contacts_drop(w: Handle);
     fn contacts_add(w: Handle, b: &Collider, kind: u32) -> i32;
     fn contacts_ready(w: Handle);
@@ -65,7 +75,7 @@ pub fn control() {
         _ => panic!("unknown control {arg}"),
     };
     let engine = Engine::new(&serde_json::json!({"boxes":[],"ground":[]}));
-    let world = engine.empty();
+    let world = engine.empty(0);
     let mut block = if terrain {
         // SAFETY: 8x8 samples copied before this call returns.
         assert_eq!(
@@ -136,6 +146,8 @@ pub fn control() {
 static IN_USE: AtomicBool = AtomicBool::new(false);
 pub struct Engine {
     fast: bool,
+    speed: f32,
+    toughness: f32,
     context: Vec<(u32, Collider)>,
     ground: Vec<([f32; 3], Vec<f32>, u32)>,
     _single: PhantomData<Rc<()>>,
@@ -166,6 +178,14 @@ impl Engine {
             );
             ground.push((vec3(&field[0]).into(), rows, n as u32));
         }
+        let speed = v["speed"].as_f64().unwrap_or(0.) as f32;
+        let toughness = v["toughness"].as_f64().unwrap_or(0.) as f32;
+        assert!(
+            speed.is_finite()
+                && toughness.is_finite()
+                && speed >= 0.
+                && (speed == 0. || toughness > 0.)
+        );
         assert!(!IN_USE.swap(true, Ordering::SeqCst));
         // SAFETY: this owner serializes access to Jolt's process-global factory.
         unsafe { contacts_init() }
@@ -173,14 +193,23 @@ impl Engine {
         eprintln!("contact_solver={}", if fast { "fast" } else { "full" });
         Self {
             fast,
+            speed,
+            toughness,
             context,
             ground,
             _single: PhantomData,
         }
     }
-    fn empty(&self) -> World<'_> {
+    fn empty(&self, members: usize) -> World<'_> {
         // SAFETY: returned pointer has exclusive ownership until World::drop.
-        let ptr = unsafe { contacts_world(u32::from(self.fast)) };
+        let ptr = unsafe {
+            contacts_world(
+                u32::from(self.fast),
+                members.try_into().unwrap(),
+                (self.context.len() + self.ground.len()).try_into().unwrap(),
+                self.speed,
+            )
+        };
         assert!(!ptr.is_null());
         World {
             ptr,
@@ -191,7 +220,7 @@ impl Engine {
         }
     }
     pub fn create(&self, b: &Building) -> World<'_> {
-        let w = self.empty();
+        let w = self.empty(b.len());
         let ptr = w.ptr;
         for i in 0..b.len() {
             let (center, basis, size) = b.world_box(i);
@@ -254,7 +283,30 @@ impl World<'_> {
             c.bounce = 0.05;
             c.pose.v = f.linear.into();
             c.pose.w = f.angular.into();
-            self.add(3, &c);
+            if f.group.is_empty() {
+                self.add(3, &c);
+            } else {
+                let parts: Vec<_> = f
+                    .group
+                    .iter()
+                    .map(|&id| {
+                        let (p, r, size) = h.building().world_box(id);
+                        fixed(p - f.center, Quat::from_mat3(&r), size)
+                    })
+                    .collect();
+                // SAFETY: the parts slice lives through synchronous shape construction.
+                assert_eq!(
+                    unsafe {
+                        contacts_group(
+                            self.ptr,
+                            &c,
+                            parts.as_ptr(),
+                            parts.len().try_into().unwrap(),
+                        )
+                    },
+                    1
+                );
+            }
             self.poses.push(c.pose);
             self.still.push(Rest {
                 point: f.center,
@@ -275,6 +327,32 @@ impl World<'_> {
             1
         );
         self.rest(t);
+    }
+    pub fn feedback(&self, h: &mut Instance) {
+        assert!(self._engine.speed > 0.);
+        let mut count = 0;
+        // SAFETY: Jolt has finished. The world's buffer remains valid until
+        // the next update and we copy its contents before mutating the graph.
+        let ptr = unsafe { contacts_strikes(self.ptr, &mut count) };
+        if count == 0 {
+            return;
+        }
+        let contacts = unsafe { std::slice::from_raw_parts(ptr, count as usize) };
+        let hits: Vec<_> = contacts
+            .iter()
+            .filter(|hit| (hit.target as usize) < h.building().len())
+            .map(|hit| (hit.target as usize, hit.joules, Vec3::from(hit.velocity)))
+            .collect();
+        h.land(&hits, self._engine.toughness);
+    }
+    pub fn lost(&self) -> usize {
+        self.poses.iter().filter(|p| p.asleep == 2).count()
+    }
+    pub fn awake(&self) -> usize {
+        self.poses.iter().filter(|p| p.asleep == 0).count()
+    }
+    pub fn quiet(&self, h: &Instance) -> bool {
+        self.poses.len() == h.pieces().len() && self.poses.iter().all(|p| p.asleep != 0)
     }
     fn rest(&mut self, t: usize) {
         // Western samples the pile over half-second sweeps. Bodies moving
