@@ -1,5 +1,9 @@
 # The Occidental in real time
 
+Choose **Walk in** or **E** at the starting point. The guided route uses the usual movement and collision checks. It turns to face the boards between the east windows. Wait for the firing prompt and shoot once. Look for the dust at the split, the changing shadow, the glint on the floor and the longer piece rocking as it lands. Try the sun/moon control after the wood settles. Walk, look or shoot to interrupt the route at any time.
+
+Opening the game at `#breach` selects east daylight from the street. The guided walk selects the same light. It leaves the trigger under player control. To replay, reset and select **Walk in** again.
+
 Hold forward from the road for about six seconds. Walk up the steps and through the corner entrance. Stop and turn left towards the windows. Aim at a vertical board until the gold crosshair reads **Wall board**. Shoot and look through the opening. Try three adjacent full-height boards away from the framing for a gap wide enough to walk through.
 
 - On a phone, open the hosted page in a WebGL 2 browser and rotate to landscape. Push the left stick up, drag on the scene to look, then tap Fire. Tap Reload or the reset arrow as needed. Some mobile file previews cannot run downloaded HTML.
@@ -64,4 +68,10 @@ The detailed meshes and the label and coin artwork are generated at load time in
 
 The renderer adds contact shading, shafts of sunlight, bloom, edge filtering and a filmic colour curve. Close-up cameras isolate distant surfaces by depth before filtering a disc of samples at one third resolution. This keeps the foreground flame out of the blurred background. Walking skips both lens passes. HDR uses floating-point colour where supported. The FPS counter measures displayed browser frames separately from the simulation. Visual quality differs from the offline path tracer. See the [surface credits](../assets/surfaces/README.md).
 
-Collision and stairs are approximate. Doors, glass, posts and furniture stay fixed. Loose boards and splinters use a short gravity animation with a simplified landing height. They cannot block another shot. No structural collapse, projectile penetration, saves or NPCs yet. The Node checks use the exported scene and cover entry, occlusion, a walkable breach, reset and ammunition. Browser and device performance require separate checks.
+## Wall response and limits
+
+The shot removes one board from the collision grid and continues to the next solid within 18 metres of the hit. That surface can throw chips. It stays intact. A strike within 18 cm of a board end frees it whole. Other strikes split it at the hit height. Each part moves and rotates in a vertical plane with four contact steps per simulation tick. Sampled edges transfer impulse against nearby horizontal supports. Floor impacts trigger the landing sound. Small chips fade. Up to 48 large pieces remain until reset or displacement by newer debris.
+
+The sun map redraws the old and new shadow footprints during motion. Diffuse probes refresh after impact and again when the wood settles. While facing the east wall inside the main room, the renderer uses the rear mirror buffer for a floor reflection at one third resolution. It includes the moving pieces. The curved bar reflections update for the wall opening and settled timber. The lamp atlas tracks the opening only.
+
+Collision and stairs are approximate. Loose wood can overlap other objects and does not obstruct walking or later shots. Doors, glass, posts and furniture stay fixed. Structural collapse, general rigid body contacts, material ballistics, saves and NPCs remain outside the prototype. Node checks cover the guided shot, repeatable settling and a walkable gap. The optional browser check samples the lit floor before and after damage and at night.

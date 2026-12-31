@@ -48,6 +48,10 @@ footer{inset:auto var(--x) var(--y);display:flex;align-items:center;gap:15px}
 @media(max-width:520px){.touch footer{flex-direction:column;align-items:flex-end}.brand{font-size:14px}small{font-size:10px}.touch #guide{padding:9px 22px}#stats{letter-spacing:0}.keys{display:none}}
 #walk{display:none;position:fixed;bottom:var(--y);left:50%;transform:translateX(-50%);background:#20150ce6}
 #bounce{display:none}
+#enter{position:fixed;left:50%;top:62%;transform:translateX(-50%);font-size:14px;color:#301c0c;background:#f6cf88;padding:0 24px;border-color:#ffdfa5;box-shadow:0 4px 12px #14090155}
+#enter:hover{background:#ffe0a4}
+.review #enter{display:none}
+@media(max-height:500px){#enter{top:59%}.touch #guide{bottom:8px;font-size:14px;max-width:45%}}
 .review #bounce{display:block}
 .review #walk{display:block}
 .review header{justify-content:flex-end}
@@ -72,6 +76,7 @@ footer{inset:auto var(--x) var(--y);display:flex;align-items:center;gap:15px}
 <svg id="reticle" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1v6m0 10v6M1 12h6m10 0h6" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
 <div id="feedback" class="small"></div>
 <div id="guide">Loading the Occidental…</div>
+<button id="enter" title="Walk in and line up a shot (E)">Walk in</button>
 <footer>
 <div class="keys"><span><b>WASD</b> Walk</span><span><b>DRAG</b> Look</span><span><b>CLICK</b> Fire</span><span><b>R</b> Reload</span></div>
 <div id="ammo"><div id="rounds"></div><span id="count"></span></div>

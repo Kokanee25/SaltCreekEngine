@@ -70,6 +70,33 @@ for(const script of ['counter','backbar','sim','bounce','light','finish','draw',
   assert.ok(html.replaceAll('\r\n','\n').includes(source),'Check embedded '+script);
 }
 assert.equal(Live.step,1/60);
+function breach(){
+  game.reset();game.guide=1;ticks(480);
+  assert.ok(game.entered&&game.aligned&&!game.guide&&game.ammo===6);
+  const wall=game.cast().obj;
+  assert.ok(wall.board&&wall.mat===23);
+  const event=game.fire();
+  assert.ok(event.beyond.distance>event.hit.distance&&event.beyond.obj.mat===10,
+    'Shot passes through the east wall and strikes the porch');
+  const [low,high]=game.timber;
+  assert.ok(low.spin*high.spin<0&&low.h[1]<high.h[1]);
+  assert.ok(Math.abs(low.h[1]+high.h[1]-wall.h[1])<1e-6);
+  assert.ok(Math.abs(low.at[1]+low.h[1]-event.hit.point[1])<1e-6);
+  ticks(25);
+  assert.ok(high.at[1]<wall.c[1]&&Math.abs(high.angle)>.1);
+  ticks(215);
+  assert.ok(game.impact>1.3&&low.sleep&&high.sleep);
+  assert.ok(game.timber.every(f=>f.at.every(Number.isFinite)&&f.at[1]>.95));
+  assert.equal(game.cast().obj,event.beyond.obj);
+  assert.ok(!game.effects.length&&game.timber.length===2);
+  return game.timber.map(f=>[...f.at,f.angle]);
+}
+assert.deepEqual(breach(),breach(),'Repeatable impact and settling');
+game.reset();
+assert.ok(!game.timber.length&&!game.dust&&!game.impact);
+game.guide=1;ticks(60);game.look(.2,0);
+assert.equal(game.guide,0,'Manual aim releases the guided walk');
+game.reset();
 ticks(360,1);
 assert.ok(game.entered && game.pos[2]>4.8 && Math.abs(game.pos[1]-.95)<.01);
 assert.ok(game.cast().obj.board, 'Straight ahead on entering');
@@ -91,7 +118,7 @@ assert.ok(shot.board && shot.hit.obj===target);
 assert.deepEqual(scene.objects.filter(o=>o.removed),[target]);
 assert.equal(game.fire(),undefined,'Hammer cannot fire again immediately');
 assert.equal(game.ammo,5);
-assert.ok(game.effects.some(e=>e.board));
+assert.ok(game.timber.some(e=>e.board));
 game.load();
 ticks(30);
 assert.equal(game.fire(),undefined,'Cannot shoot while reloading');
@@ -145,4 +172,4 @@ for(let i=0;i<6;i++){
 assert.ok(game.ammo===0 && game.reload>0 && game.removed===0);
 ticks(60);
 assert.equal(game.ammo,6);
-console.log('Passed entrance, targeting, gap, collision, reset, cooldown and reload checks');
+console.log('Passed entrance, guided shot, timber settling, gap, collision, reset, cooldown and reload checks');

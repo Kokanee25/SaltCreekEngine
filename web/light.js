@@ -88,6 +88,9 @@ const surfaceShader=`#version 300 es
   uniform vec4 lamps[2];
   uniform highp sampler3D field;
   uniform float flash,night,gi,pulse;
+  uniform float seconds;
+  uniform vec4 impact;
+  uniform bool floorReflection;
   uniform vec3 playerEye;
   uniform mat3 handBasis;
   ${probeLookup}
@@ -386,6 +389,15 @@ const surfaceShader=`#version 300 es
         }
       }
     }
+    if(floorReflection&&m==10.&&abs(p.y-.95)<.01&&geom.y>.95){
+      vec2 uv=gl_FragCoord.xy/viewport;
+      vec2 ref=uv+bump*vec2(.025,.049)*rough;
+      vec2 spread=vec2(.009,.027)*rough;
+      vec3 reflected=.34*texture(mirrorMap,ref).rgb+
+        .22*(texture(mirrorMap,ref+spread).rgb+texture(mirrorMap,ref-spread).rgb)+
+        .11*(texture(mirrorMap,ref+spread*2.2).rgb+texture(mirrorMap,ref-spread*2.2).rgb);
+      col+=reflected*vec3(.99,.83,.63)*(.18+.39*grazing)*(1.-rough*.86);
+    }
     if(metal||bottle||glass||m==7.){
       vec3 env=environment(r);
       if(bottle&&inRoom&&p.x<1.){
@@ -403,7 +415,7 @@ const surfaceShader=`#version 300 es
       }
       if(hand&&inRoom)env*=mix(vec3(1.3,1.26,1.31),vec3(.73,.54,.38),night);
       vec2 uv=gl_FragCoord.xy/viewport;
-      if(mode==0&&m==15.){
+      if(mode==0&&m==15.&&!floorReflection){
         vec2 delta=1./vec2(textureSize(mirrorMap,0));
         vec2 wave=texture(soilN,p.zy*.31).xy-.5;
         vec2 q=uv+wave*.018;
@@ -461,7 +473,28 @@ const surfaceShader=`#version 300 es
           vec3 s=sunlight(sampleAt)*.5+.5;
           dust+=texture(shades,s);
         }
-        col+=vec3(3.34,2.84,2.32)*dust*range*.00029;
+        if(floorReflection){
+          // Lit dust in the moving shadow volume. Drift is in world space.
+          float density=texture(soil,(p.xy+eye.zy+p.z)*.45+vec2(.06,-.03)*seconds).r;
+          col+=vec3(1.,.77,.46)*dust*range*(.0029+.004*density);
+        }else col+=vec3(3.34,2.84,2.32)*dust*range*.00029;
+      }
+    }
+    if(!hand&&impact.w<1.65){
+      // Clip a short-lived dust cloud at the first opaque receiver.
+      float t=impact.w;
+      vec3 center=impact.xyz+vec3(.07,.33,-.09)*t;
+      float radius=.15+.42*sqrt(t);
+      vec3 ray=eye-center;
+      float dist=clamp(dot(ray,v),0.,length(eye-p));
+      vec3 offset=(ray-v*dist)/radius;
+      float density=max(0.,1.-dot(offset,offset));
+      if(density>0.){
+        float fibre=texture(soil,offset.xy*.69+offset.z*.42-vec2(.16,.38)*t).r;
+        float beam=texture(shades,sunlight(eye-v*dist)*.5+.5);
+        float extinction=density*density*(.45+fibre)*exp(-2.5*t)*(1.-smoothstep(1.,1.65,t));
+        vec3 scattered=vec3(.37,.185,.065)*(.36+beam*2.1)*(1.-.68*night);
+        col=mix(col,scattered,extinction*.65);
       }
     }
     float haze=hand?0.:smoothstep(21.,96.,length(p-eye));

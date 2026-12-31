@@ -135,7 +135,7 @@ function renderer(canvas, scene, textures) {
   uniform highp sampler3D field;
   uniform sampler2D wood;
   void main(){
-    if((mode==3&&world.x<.212)||(mode==4&&world.y<2.046))discard;
+    if((mode==3&&world.x<.212)||(mode==4&&world.y<2.046)||(mode==7&&world.y<.953))discard;
     // Model skylight through the actual panes in the local capture.
     // Keep the frame and the two glazing bars dark even at low resolution.
     if(surface.a==4.){
@@ -253,7 +253,7 @@ function renderer(canvas, scene, textures) {
   const model=(type,c,h,q,paint)=>groups[type].put([...c,type,...h,0,...conj(q),...paint]);
   function drawWorld(game,mode,origin,forward,region,basis){
     const lamp=mode===5,depthOnly=mode===1;
-    const reflected=mode===3||mode===4||mode===6;
+    const reflected=mode===3||mode===4||mode===6||mode===7;
     const horizontal=basis?[basis[0],basis[3],basis[6]]:unit(cross(forward||dir,[0,1,0]));
     const vertical=basis?[basis[1],basis[4],basis[7]]:cross(horizontal,forward||dir);
     const hw=basis?1:aspect/scale,hh=basis?1:1/scale;
@@ -276,12 +276,15 @@ function renderer(canvas, scene, textures) {
         const sq=x*x+y*y+z*z;
         if(reflected&&((sq>r*r*5000&&o.mat!==3)||o.mat===18||o.mat===20||o.mat===22))continue;
         if(lamp&&(sq>(5+r)**2||o.mat===3||sq<.0225))continue;
-        if(mode===3&&o.c[0]+r<.212||mode===4&&o.c[1]+r<2.046)continue;
+        if(mode===3&&o.c[0]+r<.212||mode===4&&o.c[1]+r<2.046||mode===7&&o.c[1]+r<.953)continue;
         if(sq>t*t+(Math.max(0,t)*tan+r*(tan+1))**2||(o.mat!==3&&sq>r*r*(mode===0?90000:18000)))continue;
         if(sq>780&&r<.15)continue;
       }
       const far=o.type===1&&(reflected||(!depthOnly&&Math.abs(o.c[0]-origin[0])+Math.abs(o.c[2]-origin[2])>6&&o.h[0]<.09));
       groups[far?3:o.type].put(o.record);
+    }
+    for(const f of game.timber){
+      if(!lamp&&(!basis||f.sleep))model(0,f.at,f.h,axis(f.axis,f.angle),f.paint);
     }
     if(!depthOnly&&!lamp&&!basis)for(const f of game.effects)model(0,f.at,f.h,axis(f.axis,f.angle),f.paint);
     groups.forEach(g=>g.draw());
@@ -308,18 +311,39 @@ function renderer(canvas, scene, textures) {
       }
     }
   }
-  let sunIndex=-1;
-  function shadows(game,sun,sameSun){
+  let sunIndex=-1,oldBounds=null;
+  function shadows(game,sun,sameSun,moving){
     // Only one recorded removal can be updated incrementally. Reset,
     // multiple edits between frames and the initial draw need a full map.
     const removed=game.revision===rev+1&&game.last?.board&&game.last.hit.obj.removed?
       game.last.hit.obj:null;
-    let region;
-    if(removed&&sameSun){
-      const [x,y,z]=removed.c,h=removed.size;
-      const sx=sun[0]/sun[1],sz=sun[2]/sun[1];
-      const rx=h[0]+Math.abs(sx)*h[1]+.08,rz=h[2]+Math.abs(sz)*h[1]+.08;
-      region={sx,sz,x:x-y*sx,z:z-y*sz,rx,rz};
+    let region,bounds=null;
+    const sx=sun[0]/sun[1],sz=sun[2]/sun[1];
+    function include(x,y,z,u,v,w){
+      const px=x-y*sx,pz=z-y*sz;
+      const dx=u+Math.abs(sx)*v+.08,dz=w+Math.abs(sz)*v+.08;
+      if(!bounds)bounds=[px-dx,px+dx,pz-dz,pz+dz];
+      else bounds=[Math.min(bounds[0],px-dx),Math.max(bounds[1],px+dx),
+        Math.min(bounds[2],pz-dz),Math.max(bounds[3],pz+dz)];
+    }
+    // Clear the previous silhouette as well as the new one, even on the
+    // last step before sleep. Keep the static remainder of the sun map.
+    for(const f of game.timber)if(!f.sleep||f.justSlept){
+      const h=f.h.slice(),a=Math.abs(Math.cos(f.angle)),b=Math.abs(Math.sin(f.angle));
+      h[f.k]=a*f.h[f.k]+b*f.h[1];h[1]=b*f.h[f.k]+a*f.h[1];
+      include(...f.at,...h);
+      f.justSlept=false;
+    }
+    const next=moving?bounds:null;
+    if(oldBounds){
+      const [x0,x1,z0,z1]=oldBounds;
+      include((x0+x1)/2,0,(z0+z1)/2,(x1-x0)/2,0,(z1-z0)/2);
+    }
+    oldBounds=next;
+    if(removed)include(...removed.c,...removed.size);
+    if(bounds&&sameSun&&(game.revision===rev||removed)&&!game.retired){
+      const [left,right,low,high]=bounds,rx=(right-left)/2,rz=(high-low)/2;
+      region={sx,sz,x:left+rx,z:low+rz,rx,rz};
       const x0=Math.floor((region.x+23-rx)*shadowSize/44);
       const y0=Math.floor((region.z+8-rz)*shadowSize/48);
       gl.enable(gl.SCISSOR_TEST);
@@ -332,6 +356,7 @@ function renderer(canvas, scene, textures) {
     gl.viewport(0,0,shadowSize,shadowSize);gl.clear(gl.DEPTH_BUFFER_BIT);
     drawWorld(game,1,null,null,region);
     gl.disable(gl.SCISSOR_TEST);
+    game.retired=false;
     if(game.revision===rev)return;
     gl.bindFramebuffer(gl.FRAMEBUFFER,atlas);
     gl.enable(gl.SCISSOR_TEST);
@@ -418,12 +443,16 @@ function renderer(canvas, scene, textures) {
     aspect=w/h;scale=game.shot?1/Math.tan(game.shot.fov*Math.PI/360):1.43*Math.min(1,aspect/1.16);
     const right=unit(cross(dir,[0,1,0])),up=cross(right,dir);
     gl.enable(gl.DEPTH_TEST);
-    const setup=game.shot?.sun||0;
-    const sun=[[.57,.305,-.98],[.98,.285,-.34],[.95,.52,-.51]][setup];
-    if(game.revision!==rev||setup!==sunIndex){shadows(game,sun,setup===sunIndex);sunIndex=setup;}
-    bounce(game,sun,setup,night);
+    const setup=game.shot?.sun??(game.sideSun?3:0);
+    const sun=[[.57,.305,-.98],[.98,.285,-.34],[.95,.52,-.51],[1,.92,.36]][setup];
+    const moving=game.timber.some(f=>!f.sleep);
+    const settled=!moving&&!!oldBounds&&game.timber.length>0;
+    if(game.revision!==rev||setup!==sunIndex||moving||oldBounds){
+      shadows(game,sun,setup===sunIndex,moving);sunIndex=setup;
+    }
+    bounce(game,sun,setup,night,settled);
     const nearBar=Math.hypot(...Live.sub(eye,Backbar.center))<6;
-    const ready=capture([night,game.revision,setup].join(),nearBar,camera=>{
+    const ready=capture([night,game.revision,setup,moving].join(),nearBar,camera=>{
       const center=Backbar.center;
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.depthFunc(gl.LEQUAL);gl.useProgram(sky);gl.bindVertexArray(null);
@@ -437,6 +466,9 @@ function renderer(canvas, scene, textures) {
       drawWorld(game,6,center,[camera[2],camera[5],camera[8]],null,camera);
     });
     gl.useProgram(main);gl.uniform3fv(loc(main,'solar'),sun);
+    gl.uniform1f(loc(main,'seconds'),game.age);
+    const dust=game.dust;
+    gl.uniform4f(loc(main,'impact'),...(dust?.at||[0,0,0]),dust?game.age-dust.start:10);
     gl.uniform1f(loc(main,'pulse'),game.shot?.focus?1+.024*Math.sin(10*time):1);
     gl.uniform1f(loc(main,'gi'),game.directOnly?0:1);
     function pass(mode,target,axis,plane,visible){
@@ -484,8 +516,13 @@ function renderer(canvas, scene, textures) {
     // immediately on motion, relighting, resize or damage. Keep rendering
     // the nearby bar reflection every frame for the moving flame.
     const state=game.shot?[...eye,...dir,scale,night,w,h,game.revision,game.directOnly,ready].join():null;
-    if(!state||mirrorState!==state)pass(3,mirror,0,.204,visible);
-    mirrorState=state;
+    // Reuse the offscreen rear mirror's texture unit for a planar floor
+    // reflection when facing the east wall. Keep the bar views unchanged.
+    const floor=!game.shot&&dir[0]>.55&&eye[0]>4.5&&eye[0]<13&&eye[2]>0&&eye[2]<14;
+    gl.useProgram(main);gl.uniform1i(loc(main,'floorReflection'),Number(floor));
+    if(floor)pass(7,mirror,1,.95,true);
+    else if(!state||mirrorState!==state)pass(3,mirror,0,.204,visible);
+    mirrorState=floor?null:state;
     pass(4,bar,1,2.045,visible&&eye[1]>2.045);bar.bind(13);
     mirror.bind(12);
     pass(0,pipeline.source,0,0,true);

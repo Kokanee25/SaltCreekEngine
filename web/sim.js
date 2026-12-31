@@ -88,6 +88,81 @@ const Live = (() => {
     return lo>hi?Infinity:lo>0?lo:hi;
   }
 
+  // The break travels along the face hit by the shot. Constrain each long
+  // piece to that vertical slice and solve translation and pitch together.
+  function fracture(game,o,hit,d){
+    const normal=o.mat===23?.076:.066;
+    const k=Math.abs(o.h[0]-normal)<Math.abs(o.h[2]-normal)?0:2;
+    const cut=hit[1]-o.c[1],length=o.h[1];
+    const ranges=Math.abs(cut)<length-.18?[[-length,cut],[cut,length]]:[[-length,length]];
+    const span=2-k,dir=Math.sign(d[k])||1;
+    const supports=[];
+    // Cache horizontal support intervals for this cut. No full-scene
+    // collision scans during the fixed steps. Retain references for edits.
+    for(const b of game.scene.objects){
+      if(b.type!==0||b.removed||b.mat===4||b.mat===8||
+        Math.abs(b.c[span]-o.c[span])>b.size[span]+o.h[span]*.8||
+        Math.abs(b.c[k]-o.c[k])>b.size[k]+10)continue;
+      const top=b.c[1]+b.size[1];
+      if(top>.01&&top<=o.c[1]-length+.05)
+        supports.push({obj:b,lo:b.c[k]-b.size[k],hi:b.c[k]+b.size[k],top});
+    }
+    for(const [lo,hi] of ranges){
+      const h=o.h.slice(),at=o.c.slice(),mid=(lo+hi)*.5;
+      at[1]+=mid;h[1]=(hi-lo)*.5;
+      const inertia=(h[1]**2+h[k]**2)/3;
+      const speed=dir*clamp((1.25+.55*Math.abs(d[k]))/(.48+h[1]),.65,3.6);
+      const velocity=[0,.28+Math.abs(speed)*.16,0];velocity[k]=speed;
+      const spin=clamp((cut-mid)*speed*.75/inertia,-9,9);
+      game.timber.push({at,h,k,supports,velocity,inertia,spin,angle:0,
+        axis:k===0?[0,0,-1]:[1,0,0],board:true,age:0,quiet:0,sleep:false,
+        paint:[.34,.155,.065,1],source:o.id});
+    }
+    if(game.timber.length>48){game.timber.splice(0,game.timber.length-48);game.retired=true;}
+  }
+  function settle(f,timber){
+    if(f.sleep)return 0;
+    const {at,velocity:v,h,k,inertia:I}=f,dt=step/4;
+    let impact=0,touch=false;
+    f.age+=step;
+    for(let n=0;n<4;n++){
+      v[1]-=9.81*dt;
+      at[k]+=v[k]*dt;at[1]+=v[1]*dt;f.angle+=f.spin*dt;
+      const c=Math.cos(f.angle),s=Math.sin(f.angle);
+      // Sample both edges, including the middle so the board can bridge
+      // steps. Resolve normal impulse and Coulomb friction at each contact.
+      for(let j=-2;j<=2;j++)for(const sign of [-1,1]){
+        const u=sign*h[k],w=h[1]*j*.5;
+        const x=c*u+s*w,y=c*w-s*u;
+        const pos=at[k]+x,bottom=at[1]+y;
+        let height=-.02;
+        for(const a of f.supports){
+          if(!a.obj.removed&&pos>=a.lo&&pos<=a.hi&&a.top>height&&
+            a.top<=bottom+.12)height=a.top;
+        }
+        // A short offcut that has landed can support the longer piece.
+        for(const b of timber){
+          if(b===f||b.source!==f.source||Math.abs(Math.cos(b.angle))>.025||
+            Math.abs(b.velocity[1])>.18||Math.abs(pos-b.at[k])>b.h[1])continue;
+          const top=b.at[1]+b.h[k];
+          if(top>height&&top<=bottom+.09&&b.at[1]<at[1])height=top;
+        }
+        if(bottom>height)continue;
+        touch=true;at[1]+=height-bottom;
+        const speed=v[1]-f.spin*x;
+        if(speed>=0)continue;
+        impact=Math.max(impact,-speed);
+        const jn=-(speed<-.75?1.24:1)*speed/(1+x*x/I);
+        v[1]+=jn;f.spin-=x*jn/I;
+        const jt=clamp(-(v[k]+f.spin*y)/(1+y*y/I),-.54*jn,.54*jn);
+        v[k]+=jt;f.spin+=y*jt/I;
+      }
+    }
+    f.quiet=touch&&Math.hypot(v[k],v[1],f.spin*h[1])<.105?f.quiet+1:0;
+    if(f.quiet>=15){f.sleep=true;f.justSlept=true;f.supports=[];v.fill(0);f.spin=0;}
+    return impact;
+  }
+
   class Game{
     constructor(scene){
       this.scene=scene;
@@ -99,7 +174,9 @@ const Live = (() => {
       this.pos=[12.80,-.02,-9.6]; this.yaw=-.15;this.pitch=.20;
       this.eyeY=1.60;this.ammo=6;this.reload=0;this.cool=0;this.removed=0;
       this.age=0;this.stride=0;this.bob=0;this.vy=0;this.kick=0;
-      this.effects=[];this.entered=false;this.revision++;this.floor=-.02;this.last=null;
+      this.effects=[];this.timber=[];this.impact=0;this.guide=0;this.aligned=false;this.dust=null;
+      this.retired=false;
+      this.entered=false;this.revision++;this.floor=-.02;this.last=null;
     }
     get eye(){return [this.pos[0],this.eyeY+this.bob,this.pos[2]];}
     get direction(){
@@ -107,6 +184,7 @@ const Live = (() => {
       return [Math.sin(a)*Math.cos(b),Math.sin(b),Math.cos(a)*Math.cos(b)];
     }
     look(dx,dy){
+      if(dx||dy)this.guide=0;
       this.yaw-=dx;this.pitch=clamp(this.pitch-dy,-1.44,1.42);
     }
     cast(p=this.eye,d=this.direction,range=65){
@@ -164,6 +242,19 @@ const Live = (() => {
     }
     tick(side=0,forward=0,sprint=false){
       this.age+=step;
+      if(this.guide){
+        if(side||forward||sprint)this.guide=0;
+        else if(this.pos[2]<5.92&&this.guide<480){
+          forward=1;this.guide++;this.pitch=.20-.31*clamp((this.pos[2]+5)/10,0,1);
+        }else{
+          this.guide=Math.max(480,this.guide);
+          const t=clamp((this.guide++-480)/65,0,1);
+          const d=sub([12.8,1.69,6.58],this.eye),ease=t*t*(3-2*t);
+          this.yaw=-.15+(Math.atan2(d[0],d[2])+.15)*ease;
+          this.pitch=-.11+(Math.asin(unit(d)[1])+.11)*ease;
+          if(t===1){this.guide=0;this.aligned=true;}
+        }
+      }
       this.cool=Math.max(0,this.cool-step);
       this.kick*=.813;
       if(this.reload>0){
@@ -183,12 +274,13 @@ const Live = (() => {
       this.bob+=(Math.sin(this.stride*2)*.024*Math.min(1,dist*35)-this.bob)*.25;
       this.eyeY+=(this.pos[1]+1.62-this.eyeY)*.24;
       if(this.pos[0]<11.7&&this.pos[0]>0&&this.pos[2]>1.9&&this.pos[2]<13.4)this.entered=true;
+      for(const f of this.timber)this.impact=Math.max(this.impact,settle(f,this.timber));
       for(const f of this.effects){
         f.age+=step;
         f.velocity[1]-=step*9.81;
         f.at=add(f.at,mul(f.velocity,step));
-        f.angle=Math.min(Math.PI/2,f.angle+f.spin*step);
-        const lift=f.board?Math.abs(Math.cos(f.angle))*f.h[1]+Math.sin(f.angle)*f.thickness:.012;
+        f.angle+=f.spin*step;
+        const lift=.012;
         if(f.at[1]<f.floor+lift){
           f.at[1]=f.floor+lift;
           f.velocity=mul(f.velocity,.71);
@@ -202,25 +294,30 @@ const Live = (() => {
       if(this.reload||this.cool>0)return;
       if(!this.ammo){this.load();return;}
       const d=this.direction, hit=this.cast();
+      this.guide=0;
       this.ammo--;this.cool=.26;this.kick=1;
       const event={hit,board:false};
       if(hit){
         const o=hit.obj;
-        const floor=o.c[1]-o.h[1]>4.85?4.91:.95;
         if(o.board){
           this.removed++;this.revision++;o.removed=true;event.board=true;
-          const alongX=o.h[0]<o.h[2];
-          const normal=alongX?[Math.sign(d[0]),0,0]:[0,0,Math.sign(d[2])];
-          this.effects.push({at:o.c.slice(),h:o.h,board:true,velocity:add(mul(normal,1.55),[0,.85,0]),
-            axis:cross([0,1,0],normal),angle:0,spin:2.8,thickness:Math.min(o.h[0],o.h[2]),
-            floor,age:0,life:9,paint:[.32,.14,.055,1]});
+          fracture(this,o,hit.point,d);
+          this.dust={at:sub(hit.point,mul(d,.15)),start:this.age};
+          // One layer of penetration. Trace the remainder from the same
+          // origin with that board absent, stopping at the next solid.
+          event.beyond=this.cast(this.eye,d,Math.min(65,hit.distance+18));
         }
-        for(let k=0;k<(o.board?28:7);k++){
-          const r=()=>Math.random()-.5;
-          this.effects.push({at:sub(hit.point,mul(d,.036)),h:[.003,.012+Math.random()*.052,.004],
-            velocity:sub([r()*4,1+r()*5,r()*4],mul(d,.94)),axis:unit([r(),1,r()]),
-            angle:0,spin:8,floor:Math.min(floor,hit.point[1]-.13),age:0,life:.43+Math.random()*.76,
+        let seed=(o.id+1)*131+this.removed;
+        const r=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)-.5;
+        for(const strike of [hit,event.beyond]){
+          if(!strike)continue;
+          const floor=strike.obj.c[1]-strike.obj.h[1]>4.85?4.91:.95;
+          for(let k=0;k<(strike===hit&&o.board?36:7);k++){
+            this.effects.push({at:sub(strike.point,mul(d,.036)),h:[.004,.039+r()*.059,.005],
+            velocity:sub([r()*5,1+r()*5,r()*5],mul(d,.94)),axis:unit([r(),1,r()]),
+            angle:0,spin:14+r()*20,floor:Math.min(floor,strike.point[1]-.01),age:0,life:.84+r()*.75,
             paint:[.64,.35,.135,1]});
+          }
         }
       }
       this.last=event;

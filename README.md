@@ -2,6 +2,8 @@
 
 ## Walk into the Occidental · real-time lighting
 
+**Shoot through the east wall.** Select **Walk in** or press **E** at the road. When the crosshair turns gold between the east windows and the walk stops, press **Space**, click or tap **Fire**. Watch the shadow move over the floorboards as the two pieces land. Toggle **L** to check the opening in lamplight. Use **T** or **↻** to try again. Move or drag during the walk to take over.
+
 [**Download the playable HTML from Releases**](https://github.com/Kokanee25/SaltCreekEngine/releases) · [Controls and build instructions](docs/PLAY.md) · [Build again](https://github.com/Kokanee25/SaltCreekEngine/actions/workflows/play.yml)
 
 Open `occidental.html` in a desktop browser with WebGL 2. Hold **W** for six seconds, drag to look and click when the crosshair turns gold. On a hosted phone build, use the left stick, drag to aim and tap **Fire**. Shoot individual boards out of the wall and watch the light change. Reset with **↻**.

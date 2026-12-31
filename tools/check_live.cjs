@@ -93,6 +93,30 @@ async function run(){
     await page.waitForFunction(()=>document.querySelector('#stats').textContent.includes('1 DOWN'));
     await page.keyboard.press('KeyT');
     await page.waitForFunction(()=>document.querySelector('#stats').textContent.includes('0 DOWN'));
+    await page.locator('#enter').click();
+    await page.waitForFunction(()=>document.querySelector('#guide').textContent.includes('floor'));
+    // Read the floor clear of the weapon and directly beneath the targeted
+    // board. Normalized coordinates allow the adaptive resolution to change.
+    const floorLight=()=>page.evaluate(async()=>{
+      await new Promise(requestAnimationFrame);
+      const canvas=document.querySelector('canvas'),gl=canvas.getContext('webgl2');
+      const w=Math.floor(canvas.width*.09),h=Math.floor(canvas.height*.19);
+      const pixels=new Uint8Array(w*h*4);
+      gl.readPixels(Math.floor(canvas.width*.43),0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+      let bright=0;
+      for(let i=0;i<pixels.length;i+=4)if(pixels[i+1]>140)bright++;
+      return bright/(w*h);
+    });
+    const closed=await floorLight();
+    await page.keyboard.press('Space');
+    await page.waitForFunction(()=>document.querySelector('#stats').textContent.includes('1 DOWN'));
+    await page.waitForTimeout(3200);
+    const open=await floorLight();
+    console.log('Sunlit fraction of floor before and after',closed,open);
+    assert.ok(open>closed+.05,'Sunlight should pass through the missing board');
+    await page.keyboard.press('KeyL');
+    await page.waitForTimeout(450);
+    assert.ok(await floorLight()<open-.05,'Sunbeam should vanish at night');
     assert.equal(await page.evaluate(()=>document.querySelector('canvas').getContext('webgl2').getError()),0);
     assert.deepEqual(errors,[]);
     console.log('Passed camera, walk, fire, view persistence and reset');

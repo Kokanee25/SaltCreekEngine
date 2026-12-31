@@ -21,6 +21,7 @@ async function start(data, images){
   }
   function instructions(){
     document.body.classList.toggle('touch',mobile);
+    el('enter').hidden=false;
     guide.textContent=mobile?'Push up on the stick to enter. Drag to look, tap Fire to shoot.':
       'Hold W to enter. Aim at a wall board until the crosshair turns gold.';
     guide.style.opacity=1;tip=0;
@@ -85,6 +86,11 @@ async function start(data, images){
   el('light').onclick=()=>lighting(!game.night);
   el('walk').onclick=()=>camera(0);
   function requestedView(){
+    if(location.hash==='#breach'){
+      game.sideSun=true;
+      guide.textContent='Follow the guided walk or take the controls yourself.';
+      return;
+    }
     const i=views.findIndex(([name])=>name.toLowerCase()===location.hash.slice(1));
     if(i>=0)camera(i+1);
   }
@@ -111,6 +117,15 @@ async function start(data, images){
   function reset(){
     camera(0);stop();game.reset();shotTime=-1;instructions();prevAmmo=undefined;
   }
+  function enter(){
+    if(view||game.entered||game.removed||game.guide||el('enter').hidden)return;
+    audio();stop();game.reset();lighting(false);shotTime=-1;tip=0;
+    game.sideSun=true;game.guide=1;
+    el('enter').hidden=true;
+    guide.textContent='Walking to the east windows. Move or drag to take over.';
+    guide.style.opacity=1;
+  }
+  el('enter').onclick=enter;
   function lock(){
     if(document.pointerLockElement)document.exitPointerLock();
     else if(canvas.requestPointerLock)canvas.requestPointerLock()?.catch(()=>{el('lock').hidden=true;});
@@ -129,6 +144,7 @@ async function start(data, images){
     if(!e.repeat){
       if(e.code==='KeyG'){toggleBounce();return;}
       if(e.code==='KeyL'){lighting(!game.night);return;}
+      if(e.code==='KeyE'){enter();return;}
       if(e.code==='KeyV'){nextView();return;}
       if(/^Digit[1-9]$/.test(e.code)){camera(+e.code.at(-1));return;}
       if(view&&['Escape','Digit0'].includes(e.code)){camera(0);return;}
@@ -215,12 +231,18 @@ async function start(data, images){
       el('feedback').textContent=recent&&game.last?.board?'Board down':aimed?'Wall board':'';
       el('stats').innerHTML=(fps?fps+' FPS':'')+'<br>'+game.removed+' DOWN';
     }
-    if(game.entered&&tip===0){
+    if(game.pos[2]>-9.5||game.pos[0]!==12.8||game.ammo!==6||game.guide)el('enter').hidden=true;
+    if(game.guide)return;
+    if(game.aligned){
+      game.aligned=false;tip=game.age;
+      guide.textContent=mobile?'Tap Fire. Watch the floor as the board falls.':'Click or press Space. Watch the floor as the board falls.';
+      guide.style.opacity=1;
+    }else if(game.entered&&tip===0){
       tip=game.age;
       guide.textContent='Aim at the vertical boards. Gold means you can knock one loose.';
       guide.style.opacity=1;
     }
-    if(game.removed||game.age-tip>(tip?5:7))guide.style.opacity=0;
+    if(game.removed||game.age-tip>(tip?7:9))guide.style.opacity=0;
   }
   const held=k=>Number(keys.has(k));
   function frame(now){
@@ -229,6 +251,11 @@ async function start(data, images){
     while(acc>=Live.step){
       game.look((held('ArrowRight')-held('ArrowLeft'))*.032,(held('ArrowDown')-held('ArrowUp'))*.023);
       game.tick(dx+held('KeyD')-held('KeyA'),dz+held('KeyW')-held('KeyS'),keys.has('ShiftLeft'));
+      if(game.impact>1.3){
+        const weight=Math.min(.33,game.impact*.047);
+        burst(0,.13,1450,weight);burst(.008,.24,295,weight*.85);
+      }
+      game.impact=0;
       acc-=Live.step;
     }
     if(view&&scale<1){scale=1;resize();}
