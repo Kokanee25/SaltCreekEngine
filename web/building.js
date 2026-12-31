@@ -154,6 +154,14 @@ function buildingFrame(scene,index){
     attach(nearest(y>6.7?roofs:floors,x,z),o);stats.attached++;
   }
   const base=posts.concat(walls.filter(b=>b.level===1));
+  // Reserve one short, anchored foot per post. It shares the original
+  // horizontal bin and only becomes visible on a direct shaft hit.
+  for(const b of posts){
+    const o=b.shaft;
+    b.stub={...o,id:objects.length,c:o.c.slice(),h:o.h.slice(),size:o.size.slice(),q:o.q.slice(),
+      removed:true,record:o.record.slice()};
+    objects.push(b.stub);index(b.stub);
+  }
   const high=walls.filter(b=>b.level===3);
   for(const b of floors.concat(roofs)){
     const list=b.level===2?floors:roofs;
@@ -183,6 +191,8 @@ function buildingFrame(scene,index){
   const active=[],fallen=[];
   const entrance=base.filter(b=>b.x>6.2&&b.z<8.4);
   const state={groups,base,entrance,posts,floors,roofs,walls,porch,stairs,stats,active,fallen,reset,tick,damage,release};
+  const flex=typeof module!=='undefined'?require('./flex.js'):timberJoints;
+  const joints=flex(state,prepare,pose,fail);
   // A compact height field of resting debris, sampled at half-metre
   // intervals. Bound each layer's contribution so balusters, lamps and
   // narrow trim cannot hold up an entire section.
@@ -237,44 +247,74 @@ function buildingFrame(scene,index){
       if(b.failed)continue;
       const strength=b.capacity*(b.wood?Math.max(0,1-b.lost/b.wood):1);
       b.ratio=b.load/Math.max(.001,strength);
-      if(b.depth<0||b.ratio>1){
-        // Let cuts propagate storey by storey, including secondary
-        // overloads. The delay is in simulation steps, independent of FPS.
-        if(!b.delay)b.delay=4+b.level*4+b.id%5;
-      }else b.delay=0;
     }
-    state.pending=groups.some(b=>b.delay);
+    if(!initial)joints.update();
+    state.pending=state.flexing;
   }
   function reset(){
     for(const b of groups){
+      if(b.stub)b.stub.removed=true;
+      if(b.break){
+        const {foot,mid,shaft,rest}=b.break;
+        b.foot=foot;b.mid=mid;
+        b.shaft.h[1]=shaft;b.shaft.record[5]=shaft;
+        b.rest=rest;b.break=null;
+      }
       if(b.rest)for(const p of b.rest){
         const {o,c,q,size}=p;
         o.c=c.slice();o.q=q.slice();o.size=size.slice();o.record.set(c);o.record.set(q,8);
       }
-      Object.assign(b,{failed:false,delay:0,lost:0,dy:0,v:0,angle:0,w:0,quiet:0,age:0});
+      Object.assign(b,{failed:false,flexed:false,lost:0,dy:0,v:0,angle:0,w:0,quiet:0,age:0});
     }
     fallen.length=active.length=0;
-    rubble.fill(0);state.peak=0;solve(true);
+    rubble.fill(0);state.peak=state.moving=0;joints.reset();solve(true);
   }
-  function fail(b){
-    if(b.failed)return;
-    b.failed=true;b.delay=0;
+  function prepare(b){
     if(!b.rest)b.rest=b.parts.map(o=>{
       o.record=o.record.slice();
       return {o,c:o.c.slice(),q:o.q.slice(),size:o.size.slice()};
     });
+  }
+  function fail(b){
+    if(b.failed)return;
+    b.failed=true;b.pivoting=false;
+    prepare(b);
     // Split strips are in world coordinates. Retire the single pierced
     // plank when the containing panel tears away.
     for(const o of b.parts)if(o.cut)o.removed=true;
     const upright=b.level===1||b.level===3;
-    b.limit=b.pitch??(upright?Math.PI/2-.025*(b.id%5):.035+.055*(b.id%5));
-    b.w=upright?.42+.12*(b.id%4):.22;
+    b.limit=b.pitch??(upright?Math.PI/2:Math.min(.52,b.angle+.09+Math.abs(b.turn)*.18));
+    b.w=upright?.54:Math.max(.22,Math.abs(b.turn));
     fallen.push(b);active.push(b);state.peak=Math.max(active.length,state.peak);
   }
-  function damage(o){
+  function sever(b,point,dir){
+    const {shaft,stub}=b,y=point[1];
+    const bottom=shaft.c[1]-shaft.h[1],top=shaft.c[1]+shaft.h[1];
+    if(y<bottom+.16||y>top-.24)return;
+    prepare(b);
+    b.break={foot:b.foot,mid:b.mid,shaft:shaft.h[1],rest:b.rest};
+    stub.removed=false;stub.c[1]=(bottom+y-.035)/2;
+    stub.h[1]=stub.size[1]=stub.c[1]-bottom;
+    stub.record[1]=stub.c[1];stub.record[5]=stub.h[1];
+    b.foot=y+.035;b.mid=(b.foot+b.top)/2;
+    b.k=Math.abs(dir[0])>Math.abs(dir[2])?0:2;
+    b.sign=Math.sign(dir[b.k])||1;
+    shaft.h[1]=shaft.record[5]=(top-b.foot)/2;
+    b.rest=b.rest.filter(p=>p.o===shaft||p.c[1]>y).map(p=>{
+      if(p.o!==shaft)return p;
+      const c=p.c.slice(),size=p.size.slice();
+      c[1]=(top+b.foot)/2;size[1]=shaft.h[1];
+      return {...p,c,size};
+    });
+    pose(b,true);
+  }
+  function damage(o,point,dir){
     const b=o.assembly;
     if(!b||b.failed)return;
-    if(b.kind==='Post')fail(b);
+    if(b.kind==='Post'){
+      if(point)sever(b,point,dir);
+      fail(b);
+    }
     else if(o.board)b.lost+=8*o.h[0]*o.h[1]*o.h[2];
     solve();
   }
@@ -284,14 +324,17 @@ function buildingFrame(scene,index){
   }
   // Each assembly pitches about a horizontal axis. Project all its
   // member bounds for contact, without allocating a rigid body per board.
-  function pose(b){
+  function pose(b,supported=false){
     const k=b.k,s=b.sign*Math.sin(b.angle),c=Math.cos(b.angle);
     const t=(k===0?1:-1)*b.sign*Math.sin(b.angle/2),r=Math.cos(b.angle/2);
     let low=Infinity;
-    const slide=b.level%2?s*(b.mid-b.foot)*.72:0;
+    const slide=!supported&&b.level%2?s*(b.mid-b.foot)*.72:0;
     for(const p of b.rest){
       const {o,c:a,size:h,q}=p;
       if(o.removed)continue;
+      if(o.cut)for(const part of o.cut){
+        part.c[1]+=a[1]+b.dy-o.c[1];part.record[1]=part.c[1];
+      }
       const u=a[k]-(k===0?b.x:b.z),v=a[1]-b.mid;
       o.c[k]=a[k]+(c-1)*u+s*v+slide;
       o.c[1]=b.mid+b.dy+c*v-s*u;
@@ -316,23 +359,20 @@ function buildingFrame(scene,index){
       low=Math.min(low,o.c[1]-o.size[1]);
     }
     if(!Number.isFinite(low))return null;
-    if(!b.landed&&low<b.ground+.48){
+    if(!supported&&!b.landed&&low<b.ground+.48){
       if(b.level>1)b.ground=contact(b,false,low);
       b.landed=true;
     }
-    const lift=Math.max(0,b.ground-low);
+    const lift=supported?0:Math.max(0,b.ground-low);
     for(const {o} of b.rest)if(!o.removed){
       o.c[1]+=lift;o.record.set(o.c);o.record.set(o.q,8);
     }
     return lift;
   }
   function tick(game,dt){
-    if(state.pending){
-      let changed=false;
-      for(const b of groups)if(b.delay&&!--b.delay){fail(b);changed=true;}
-      if(changed)solve();
-    }
-    if(!active.length)return;
+    if(!state.pending&&!active.length)return;
+    if(joints.step(game,dt))solve();
+    state.pending=state.flexing;
     for(let i=active.length-1;i>=0;i--){
       const b=active[i];
       b.age++;
@@ -340,7 +380,13 @@ function buildingFrame(scene,index){
         b.ground=b.x<0?0:.95;b.landed=false;
       }
       b.v-=9.81*dt;b.dy+=b.v*dt;
-      if(b.angle<b.limit){
+      if(b.pivoting){
+        // The low edge has run into the boardwalk. Gravity now acts
+        // about that edge (I = m L² / 3) until the other end strikes.
+        b.w-=dt*1.5*9.81*Math.cos(b.angle)/b.length;
+        b.angle=Math.max(0,b.angle+b.w*dt);
+        if(!b.angle)b.w=0;
+      }else if(b.angle<b.limit){
         b.w+=dt*(b.level%2?4.7:1.6);
         b.angle=Math.min(b.limit,b.angle+b.w*dt);
       }
@@ -348,12 +394,21 @@ function buildingFrame(scene,index){
       if(lift===null){active.splice(i,1);continue;}
       if(lift>0){
         game.impact=Math.max(game.impact,-b.v);
-        b.dy+=lift;b.v=Math.max(0,-b.v*.105);
+        if(b.ends&&!b.pivoting){
+          b.pivoting=true;b.limit=0;
+          b.w=Math.min(0,.25*b.w+1.5*Math.cos(b.angle)*b.v/b.length);
+        }
+        b.dy+=lift;
+        if(b.pivoting&&b.angle)b.v=.5*b.length*Math.cos(b.angle)*b.w;
+        else b.v=Math.max(0,-b.v*.105);
       }
       b.quiet=lift>0&&b.v<.035&&b.angle===b.limit?b.quiet+1:0;
       if(b.quiet>=6){contact(b,true);active.splice(i,1);}
     }
-    if(!active.length){game.revision++;game.last=null;}
+    state.moving=active.length;
+    if(state.pending)for(const b of state.flexed)if(!b.failed&&Math.abs(b.v)+Math.abs(b.turn)>.0001)state.moving++;
+    state.peak=Math.max(state.peak,state.moving);
+    if(!active.length&&!state.pending){game.revision++;game.last=null;}
   }
   return state;
 }

@@ -39,7 +39,8 @@ async function run(){
       // A click issued here takes the same path as the on-screen controls.
       const frames=await page.evaluate(async id=>{
         samples.length=0;
-        if(id)document.getElementById(id).click();
+        if(id==='fire')dispatchEvent(new KeyboardEvent('keydown',{code:'Space'}));
+        else if(id)document.getElementById(id).click();
         const start=performance.now();
         for(;;){
           await new Promise(requestAnimationFrame);
@@ -56,13 +57,20 @@ async function run(){
       return frames.at(-1);
     }
     assert.equal((await measure('intact')).down,0);
-    assert.equal((await measure('corner','corner')).down,60);
+    assert.equal((await measure('corner','corner')).down,50);
     assert.equal((await measure('remainder','total')).down,208);
     await measure('settled');
     await page.locator('#reset').click();
     await page.waitForFunction(()=>samples.at(-1).down===0);
     await page.waitForTimeout(1400);
     assert.equal((await measure('all at once','total')).down,208);
+    await page.goto(url+'?bench=posts#strain');
+    await page.waitForFunction(()=>samples.length>35);
+    for(const [i,name,failed] of [[1,'side',3],[2,'front',1],[3,'gallery',5]]){
+      await page.locator('#locations button').nth(i-1).click();
+      await page.waitForTimeout(1000);
+      assert.equal((await measure(name,'fire')).down,failed);
+    }
     assert.equal(await page.evaluate(()=>document.querySelector('canvas').getContext('webgl2').getError()),0);
     assert.deepEqual(errors,[]);
   }finally{await browser.close();}

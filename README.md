@@ -1,5 +1,11 @@
 # SaltCreekEngine
 
+## Shoot a support
+
+Open the playable export with `#strain`. Start with **Side** and fire once at the marked post. Watch the shared beam ends dip, listen for the joints slipping, then follow the deck down to the boardwalk. **Front** and **Gallery** reset the saloon and aim at different bearings. Drag or move to take your own shot. **Overview** keeps the damage in place.
+
+The long balcony, short balcony and gallery use the same graph and hit tests. The first shot deliberately severs the targeted shaft to expose the structural response. [Model details and controls](docs/PLAY.md).
+
 ## Whole-building stress test
 
 Open the playable HTML with `#building`. **Cut corner** releases 15 supports at the saloon entrance. Check the roof from above, then **Release all** to remove the remaining ground-level supports. Reset and try **Walk** to damage individual posts and boards. **Stats** shows live timings, peak moving sections and the surviving frame's maximum load relative to its simulated capacity.

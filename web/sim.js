@@ -233,6 +233,17 @@ const Live = (() => {
         this.tour={index:0};
       }
     }
+    // Three repeatable firing positions. Use the same ray and triggers
+    // as free play. Moving the aim never changes which joint is loaded.
+    postTest(i){
+      this.reset();
+      const [x,z,px,pz]=[[22.9,5.9,15.16,4.44],[7.6,-10,6.112,-2.36],[10.3,1.57,7.31,5.49]][i];
+      const target=this.building.posts.find(b=>Math.hypot(b.x-px,b.z-pz)<.02);
+      this.floor=i===2?.95:-.02;
+      this.pos=[x,this.floor,z];this.eyeY=this.floor+1.62;
+      this.aimAt([px,i===2?3.36:2.93,pz]);
+      return target;
+    }
     aimAt(point){
       const d=unit(sub(point,this.eye));
       this.yaw=Math.atan2(d[0],d[2]);this.pitch=Math.asin(d[1]);
@@ -268,6 +279,7 @@ const Live = (() => {
       };
       this.scene.global.forEach(test);
       this.scene.frame.parts.forEach(test);
+      if(this.building)for(const b of this.building.flexed)if(!b.failed)b.parts.forEach(test);
       if(this.building)for(const b of this.building.fallen)b.parts.forEach(test);
       for(let t=0;t<=distance+.49;t+=.49){
         const key=cell(p[0]+d[0]*t,p[2]+d[2]*t);
@@ -280,9 +292,11 @@ const Live = (() => {
     // separately to keep sliding along the faces of furniture and posts.
     move(x,z){
       let bottom=this.pos[1],floor=-.02;
-      if(x< -6||x>21||z< -14||z>25)return;
+      if(x< -6||x>(this.building?27:21)||z< -14||z>25)return;
       const near=this.scene.bins.get(cell(x,z))||[];
       const nearby=near.concat(this.scene.frame.solids);
+      if(this.building)for(const b of this.building.flexed)if(!b.failed&&Math.abs(x-b.x)<6&&Math.abs(z-b.z)<6)
+        nearby.push(...b.parts);
       if(this.building)for(const b of this.building.fallen)if(Math.abs(x-b.x)<6&&Math.abs(z-b.z)<6)
         nearby.push(...b.parts);
       for(const o of nearby){
@@ -380,6 +394,15 @@ const Live = (() => {
       this.effects=this.effects.filter(e=>e.age<e.life);
     }
     load(){if(!this.reload&&this.ammo<6)this.reload=1.18;}
+    // A decorative knee brace can block a shot without breaking the
+    // column. A collar hit counts only if the ray reaches wood behind it.
+    shaftHit(hit,d=this.direction){
+      const b=hit?.obj.assembly;
+      if(!this.building||b?.kind!=='Post'||b.failed)return null;
+      if(hit.obj===b.shaft)return hit.point;
+      const t=intersect(b.shaft,this.eye,d);
+      return t>=hit.distance-.002&&t<hit.distance+.18?add(this.eye,mul(d,t)):null;
+    }
     fire(){
       if(this.reload||this.cool>0)return;
       if(!this.ammo){this.load();return;}
@@ -389,8 +412,9 @@ const Live = (() => {
       const event={hit,board:false};
       if(hit){
         const o=hit.obj;
-        if(this.building&&o.assembly?.kind==='Post'&&!o.assembly.failed){
-          this.building.damage(o);
+        const cut=this.shaftHit(hit,d);
+        if(cut){
+          this.building.damage(o,cut,d);
           this.posts++;this.revision++;event.support=true;
           this.dust={at:hit.point,start:this.age};
         }else if(!this.building&&o.support){
@@ -429,7 +453,7 @@ const Live = (() => {
         for(const strike of event.glass?[]:[hit,event.beyond]){
           if(!strike)continue;
           const floor=strike.obj.c[1]-strike.obj.h[1]>4.85?4.91:.95;
-          for(let k=0;k<(strike===hit&&o.board?36:7);k++){
+          for(let k=0;k<(strike===hit&&(o.board||cut)?36:7);k++){
             this.effects.push({at:sub(strike.point,mul(d,.036)),h:[.004,.039+r()*.059,.005],
             velocity:sub([r()*5,1+r()*5,r()*5],mul(d,.94)),axis:unit([r(),1,r()]),
             angle:0,spin:14+r()*20,floor:Math.min(floor,strike.point[1]-.01),age:0,life:.84+r()*.75,

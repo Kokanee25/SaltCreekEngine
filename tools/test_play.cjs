@@ -65,7 +65,7 @@ assert.ok(energy(...scene.lamps.slice(32,35))>150,'Hanging light illuminates the
 assert.equal(energy(13,1,14),0,'Far corner stays unlit');
 const html=fs.readFileSync('out/live/index.html','utf8');
 assert.ok(!html.includes('@MAPS@')&&!html.includes('@DATA@'));
-for(const script of ['counter','backbar','structure','building','sim','bounce','light','finish','draw','input']){
+for(const script of ['counter','backbar','structure','flex','building','sim','bounce','light','finish','draw','input']){
   const source=fs.readFileSync('web/'+script+'.js','utf8').replaceAll('\r\n','\n').trim();
   assert.ok(html.replaceAll('\r\n','\n').includes(source),'Check embedded '+script);
 }
@@ -240,19 +240,66 @@ console.log('Passed entrance, breach, independent supports, collapse, debris col
   };
   firePost(2);
   assert.equal(b.fallen.length,1);
+  assert.ok(!b.pending&&b.deflection>.08&&b.deflection<.11);
+  const joint=b.porch[1],other=b.porch[2];
+  assert.ok(joint.angle>0&&other.angle>0&&joint.sign===-other.sign);
+  assert.ok(Math.abs(joint.dy-other.dy)<1e-5,'The spans share one free tip');
   firePost(3);
   assert.equal(b.porch.filter(a=>a.failed).length,1);
   assert.ok(!b.active.length&&!b.pending);
   assert.equal(player.cast([7.5,4,-1.28],[0,-1,0]).obj.assembly.kind,'Balcony');
-  function cross(){
-    player.pos=[5.46,.95,-1.28];player.yaw=Math.PI/2;
+  function cross(z){
+    player.pos=[5.46,.95,z];player.yaw=Math.PI/2;
     for(let i=0;i<50;i++)player.tick(0,1);
     return player.pos[0];
   }
-  assert.ok(cross()<6.12,'Fallen balcony blocks the capsule');
+  assert.ok(cross(-1.28)>7.4&&player.pos[1]>1.3,'Step over the fallen shaft onto the level deck');
+  assert.ok(cross(-1.9)<6.12,'The stump blocks the outer route');
   player.reset();
-  assert.ok(cross()>7.4,'Reset clears the route');
+  assert.ok(cross(-1.9)>7.4,'Reset clears the route');
   player.reset();
+  firePost(1);firePost(3);
+  assert.ok(b.fallen.length===2&&b.porch.every(a=>!a.failed),'Separated cuts can bridge');
+  function shoot(i){
+    const target=player.postTest(i);
+    run(30);
+    assert.equal(player.cast().obj,target.shaft);
+    const shot=player.fire();
+    assert.ok(shot.support&&target.failed&&!target.stub.removed);
+    assert.ok(Math.abs(target.stub.c[1]+target.stub.h[1]-shot.hit.point[1]+.035)<.001);
+    assert.equal(b.fallen.length,1,'A hit alone must not detach the span');
+    return target;
+  }
+  const side=shoot(0);
+  run(40);
+  assert.ok(b.stress>1&&b.deflection>.35&&b.pending);
+  const overhang=b.porch.filter(a=>a.below.includes(side));
+  assert.ok(overhang.every(a=>a.wear>0&&!a.failed&&a.dy<-.15));
+  const firstSag=b.deflection;
+  run(60);
+  assert.ok(b.deflection>firstSag&&b.fallen.length===1,'Deflection grows under sustained load');
+  run(140);
+  assert.equal(b.fallen.length,3);
+  assert.ok(overhang.every(a=>a.failed&&a.pivoting&&a.angle===0&&a.dy< -3));
+  assert.ok(side.stub.q.every((x,j)=>x===side.stub.record[8+j]),'The stump collision stays upright');
+  assert.ok(!b.pending&&!b.active.length);
+  const rubble=signature();
+  shoot(0);run(240);
+  assert.deepEqual(signature(),rubble);
+  shoot(1);run(200);
+  assert.ok(!b.pending&&b.fallen.length===1&&b.deflection<.11);
+  assert.ok(side.stub.removed);
+  shoot(2);run(40);
+  assert.ok(b.floors.some(a=>a.sag>.1)&&b.walls.some(a=>a.sag>0));
+  run(80);
+  assert.equal(b.floors.filter(a=>a.failed).length,1);
+  assert.ok(b.walls.every(a=>!a.failed),'A second bearing still carries the partition');
+  run(210);
+  assert.equal(b.floors.filter(a=>a.failed).length,2);
+  assert.equal(b.walls.filter(a=>a.failed).length,2);
+  assert.ok(!b.pending&&!b.active.length);
+  player.reset();
+  assert.deepEqual(signature(),rest);
   for(let i=0;i<360;i++)player.tick(0,1);
   assert.ok(player.entered);
   player.aimAt([12.8,2.2,7]);
@@ -270,9 +317,9 @@ console.log('Passed entrance, breach, independent supports, collapse, debris col
   b.release(true);
   assert.equal(b.fallen.length,15);
   assert.ok(b.pending&&b.roofs.every(a=>!a.failed));
-  run(200);
-  assert.equal(b.fallen.length,60);
-  assert.equal(b.roofs.filter(a=>a.failed).length,13);
+  run(360);
+  assert.equal(b.fallen.length,50);
+  assert.equal(b.roofs.filter(a=>a.failed).length,9);
   assert.ok(standing().every(a=>a.depth>=0&&a.ratio<=1));
   assert.ok(!b.pending&&!b.active.length);
   b.release(false);run(200);

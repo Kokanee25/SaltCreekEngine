@@ -372,7 +372,7 @@ function renderer(canvas, scene, textures) {
       include(span.x,3.45,-1.29,span.half+.32,2.71,1.34);
       span.changed=false;
     }
-    if(game.building?.active.length)include(7,5,10,13,7,17);
+    if(game.building?.active.length||game.building?.pending)include(7,5,10,13,7,17);
     const next=moving?bounds:null;
     if(oldBounds){
       const [x0,x1,z0,z1]=oldBounds;
@@ -502,7 +502,7 @@ function renderer(canvas, scene, textures) {
     }
     const setup=game.shot?.sun??(game.structural?4:game.sideSun?3:0);
     const sun=[[.57,.305,-.98],[.98,.285,-.34],[.95,.52,-.51],[1,.92,.36],[.13,.35,-1]][setup];
-    const moving=!!game.building?.active.length||game.timber.some(f=>!f.sleep)||scene.frame.spans.some(s=>s.awake);
+    const moving=!!(game.building?.active.length||game.building?.pending)||game.timber.some(f=>!f.sleep)||scene.frame.spans.some(s=>s.awake);
     const settled=!moving&&!!oldBounds;
     if(game.revision!==rev||setup!==sunIndex||moving||oldBounds){
       shadows(game,sun,setup===sunIndex,moving);sunIndex=setup;

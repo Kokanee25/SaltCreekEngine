@@ -143,10 +143,10 @@ async function run(){
     assert.equal(await page.locator('#survey').innerText().then(s=>s.toLowerCase()),'overview');
     await page.locator('#survey').click();
     await page.locator('#corner').click();
-    await page.waitForFunction(()=>document.querySelector('#guide').textContent.includes('148 sections'));
+    await page.waitForFunction(()=>document.querySelector('#guide').textContent.includes('158 sections'));
     await page.locator('#views').click();
     await page.locator('#meter').click();
-    await page.waitForFunction(()=>document.querySelector('#meters').textContent.includes('13 / 40'));
+    await page.waitForFunction(()=>document.querySelector('#meters').textContent.includes('9 / 40'));
     await page.locator('#total').click();
     await page.waitForFunction(()=>document.querySelector('#guide').textContent.includes('settled'));
     await page.waitForFunction(()=>document.querySelector('#meters').textContent.includes('40 / 40'));
@@ -154,6 +154,19 @@ async function run(){
     await page.waitForFunction(()=>document.querySelector('#meters').textContent.includes('Roof down0 / 40'));
     assert.match(await page.locator('#stats').innerText(),/(^|\s)0 \/ 208 DOWN/);
     console.log('Passed whole-house cameras, progressive collapse and reset');
+    await page.goto(url+'?test=posts#strain');
+    await page.locator('#locations').waitFor();
+    await ready();
+    for(const [key,expected] of [['Digit1','3 down'],['Digit2','Holding'],['Digit3','5 down']]){
+      await page.keyboard.press(key);
+      await page.waitForFunction(()=>document.querySelector('#feedback').textContent==='Support post');
+      await page.keyboard.press('Space');
+      await page.waitForFunction(()=>/shifting|straining/.test(document.querySelector('#guide').textContent));
+      await page.waitForFunction(s=>document.querySelector('#guide').textContent.includes(s),expected);
+    }
+    await page.locator('#reset').click();
+    await page.waitForFunction(()=>document.querySelector('#guide').textContent.includes('shoot the post'));
+    console.log('Passed side, front and gallery post shots');
     assert.equal(await page.evaluate(()=>document.querySelector('canvas').getContext('webgl2').getError()),0);
     assert.deepEqual(errors,[]);
     console.log('Passed camera, walk, fire, balcony, glass, inside view, stats and reset');
