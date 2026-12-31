@@ -144,6 +144,54 @@ pub fn control() {
     println!("{}", serde_json::to_string(&frames).unwrap());
 }
 
+/// Standalone bridge control. The elastic solver owns the joist until
+/// release. Only then may the native world receive one free rigid body.
+pub fn joist_landing() {
+    use saltcreek_sim::western::flex::{Joist, Nail};
+    let engine = Engine::new(&serde_json::json!({"boxes":[],"ground":[]}));
+    let world = engine.empty(0);
+    world.add(
+        3,
+        &fixed(
+            Vec3::new(0., -0.5, 0.),
+            Quat::IDENTITY,
+            Vec3::new(20., 1., 20.),
+        ),
+    );
+    let mut beam = Joist::new(2., 0.05, 0.2, 10e9, 10.).with_nails(vec![
+        Nail::new(0.15, 8e6, 1800., 0.001),
+        Nail::new(0.15, 8e6, 4000., 0.002),
+        Nail::new(0.15, 8e6, 5200., 0.003),
+    ]);
+    assert!(beam.release_motion().is_none());
+    beam.remove_post();
+    let tick = (1..=300).find(|_| beam.step(2., 950.)).expect("no release");
+    let release = beam.release_motion().unwrap();
+    let mut c = fixed(
+        Vec3::new(0., 2. - release.down_m as f32, 0.),
+        Quat::from_rotation_z(-release.angle_rad as f32),
+        Vec3::new(2., 0.2, 0.05),
+    );
+    c.mass = 10.;
+    c.pose.v[1] = -release.speed_m_s as f32;
+    c.pose.w[2] = -release.spin_rad_s as f32;
+    assert!(c.pose.p[1] > 1.8 && c.pose.p[1] < 2. && c.pose.v[1] < 0.);
+    world.add(3, &c);
+    let mut pose = c.pose;
+    for _ in 0..360 {
+        assert!(!beam.step(2., 950.));
+        // SAFETY: the world has exactly one dynamic slot and one output.
+        assert_eq!(unsafe { contacts_step(world.ptr, &mut pose, 1) }, 1);
+        assert!(pose.p[1] > 0.);
+    }
+    assert_eq!(pose.asleep, 1);
+    assert!((0.015..0.12).contains(&pose.p[1]));
+    println!(
+        "joist release_tick={tick} drop_m={} speed_m_s={} rest_y={}",
+        release.down_m, release.speed_m_s, pose.p[1]
+    );
+}
+
 static IN_USE: AtomicBool = AtomicBool::new(false);
 pub struct Engine {
     fast: bool,

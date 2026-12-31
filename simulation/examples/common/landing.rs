@@ -4,6 +4,7 @@ use super::*;
 use serde_json::json;
 
 pub fn run() {
+    contacts::joist_landing();
     let mut rows = vec![];
     let identity = json!({"p":[0,0,0],"basis":[[1,0,0],[0,1,0],[0,0,1]]});
     let mut add = |id: &str, p: [f32; 3], size: [f32; 3], grounded: bool, kg: f32| {

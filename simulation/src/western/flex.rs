@@ -60,6 +60,15 @@ impl Nail {
     }
 }
 
+/// Rigid projection of a released span. Down and tip-down are positive.
+#[derive(Debug, Clone, Copy)]
+pub struct Release {
+    pub down_m: f64,
+    pub angle_rad: f64,
+    pub speed_m_s: f64,
+    pub spin_rad_s: f64,
+}
+
 pub struct Joist {
     nails: Vec<Nail>,
     detached: bool,
@@ -138,6 +147,35 @@ impl Joist {
             ],
         )
     }
+    /// Fit the released rod to the same lumped masses used in the solve.
+    /// Drop higher modes, retaining translation and rotation of the centreline.
+    pub fn release_motion(&self) -> Option<Release> {
+        if !self.detached {
+            return None;
+        }
+        let project = |field: &Row| {
+            let mut mean = 0.;
+            let mut moment = 0.;
+            let mut inertia = 0.;
+            for i in 0..=N {
+                let w = if i == 0 || i == N { 0.5 } else { 1. };
+                let x = self.span * (i as f64 / N as f64 - 0.5);
+                mean += w * field[2 * i];
+                moment += w * x * field[2 * i];
+                inertia += w * x * x;
+            }
+            (mean / N as f64, moment / inertia)
+        };
+        let (down_m, angle_rad) = project(&self.u);
+        let (speed_m_s, spin_rad_s) = project(&self.v);
+        Some(Release {
+            down_m,
+            angle_rad,
+            speed_m_s,
+            spin_rad_s,
+        })
+    }
+
     /// Downward deflection in metres at a distance along the joist.
     pub fn sag(&self, x: f64) -> f64 {
         let (i, n) = self.shape(x);
