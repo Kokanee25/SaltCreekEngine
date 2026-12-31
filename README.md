@@ -15,7 +15,9 @@ Windows, Intel N100, Intel UHD Graphics, Chrome 159.0.8154.113 headless, WebGL 2
 
 **Rust CPU test.** On the same N100, 50 copies of the prototype held 78,450 boards and 10,400 assemblies in 5.06 MiB of model data. Process peak was 11.46 MiB. Releasing all 50 corners together took 2.78 ms on the worst tick. All failure IDs and ticks matched the browser. Simplified debris settled 14 ticks early. No graphics, furnishing or character costs are included.
 
-[Browser measurements](docs/BENCHMARKS.md) · [Rust scale test](docs/SCALE.md) · [Decision checklist](docs/NEXT.md) · [Member export needed](docs/OCCIDENTAL-EXPORT.md)
+[Browser measurements](docs/BENCHMARKS.md) · [75 trial results](docs/BROWSER-TRIALS.csv) · [Rust scale test](docs/SCALE.md) · [Decision checklist](docs/NEXT.md) · [Member export needed](docs/OCCIDENTAL-EXPORT.md) · [System map](docs/SYSTEMS.md)
+
+The first native gameplay image is planned as a compute path trace. Work on that window waits for a published CPU test of the actual Western member graph. The present 1,569-board replay tests the prototype only.
 
 ## What runs the game
 

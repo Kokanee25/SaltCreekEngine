@@ -1,8 +1,6 @@
 name: Occidental lighting
 on:
   workflow_dispatch:
-  push:
-    branches: [experiment/occidental-lighting]
   issues:
     types: [opened]
 
@@ -10,12 +8,11 @@ permissions:
   contents: read
 concurrency:
   group: occidental-lighting-${{ github.event.issue.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[light]') }}
+  cancel-in-progress: false
 
 jobs:
   render:
     if: >-
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[light]')) ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'issues' && github.event.issue.user.login == github.repository_owner && github.event.issue.title == 'Run Occidental lighting')
     runs-on: ubuntu-24.04

@@ -23,6 +23,20 @@ node tools/bench_milestone.cjs --1080 --uncapped
 node tools/summarize_bench.cjs out/milestone.json out/milestone-1080.json out/milestone-uncapped.json out/milestone-1080-uncapped.json
 ```
 
+## Measurements recovered from the phone reports
+
+[Trial results as CSV](BROWSER-TRIALS.csv) cover 75 scenario runs, 8,847 frame intervals and 166 separate Chrome memory readings. Each row summarizes one scenario in one trial. Blank columns indicate missing measurements. The machine, adapter and Performance preset above apply throughout. The earlier three-scenario tests ran headless Chrome 159 with default pacing, a 1280 × 720 viewport and a 1280 × 720 buffer. Their JSON did not record idle callback rate, DPR, per-frame CPU splits or hit IDs. They checked outcomes by counts. The four-scenario runs also enforce hit IDs.
+
+The original [929f282 test](https://github.com/Kokanee25/SaltCreekEngine/commit/929f28230913da486e24a574f20e111d4353d04a) used the wall for the intact view. These three rows pool three trials each.
+
+| Scenario | Frames | FPS | p95 ms | Worst ms | Mean / peak draws | Peak JS heap MiB | Peak Chrome private commit MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Intact wall | 409 | 33.72 | 36.20 | 36.90 | 24.00 / 24 | 98.89 | 795.60 |
+| Six shots | 433 | 28.83 | 88.70 | 162.20 | 30.41 / 87 | 103.72 | 794.32 |
+| Corner collapse | 270 | 22.61 | 54.30 | 95.40 | 28.34 / 81 | 101.19 | 793.37 |
+
+The Windows sampler summed private committed bytes across a separate isolated Chrome instance including its GPU process. It captured 47 intact, 71 shooting and 48 collapse samples. This includes browser overhead and can miss brief peaks. The JS heap estimate overlaps it. Do not add the columns, interpret either as VRAM or compare either to the Rust model allocation. The CSV contains reviewed measurements only. Source reports stay local.
+
 ## Earlier board comparison
 
 Same MINI S, Windows, Intel UHD, Chrome 159 headless, 1280 × 720 viewport and drawing buffer, Performance preset, default pacing. The original three-scenario benchmark had no doorway view or CPU split. It ran three times on each revision. The shooting figures below are separate from the new runs.

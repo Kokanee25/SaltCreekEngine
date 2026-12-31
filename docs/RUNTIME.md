@@ -26,7 +26,7 @@ Run `python tools/check_sim_dependencies.py` to audit the simulation's dependenc
 2. Expand the [headless replay](SCALE.md) to record the actual Western members, transforms, velocities, fasteners and contact history. Test holes and support loss after leaving and reloading.
 3. Add fragment motion and contact to Rust. Agree on tolerances for pose and settling time before replacing JavaScript. Run the four-size CPU test again before any native window work.
 4. Run that same crate natively and via WebAssembly. Send changed transforms, cut geometry and invalidated shadow and lighting regions to the renderer. Keep input and presentation in the host. Remove duplicate JavaScript decisions only after parity.
-5. Build a real-time wgpu raster path over those same changes. Check lighting, collision, openings and frame times together on the same hardware. Keep the browser as a review client. Do not infer native performance from a browser score or an offline picture.
+5. After the full scale test, use a compute path tracer for the first native scene. Apply the same changes to ray visibility, collision and light. Follow the [comparison sequence](NEXT.md#native-window-and-path-tracing). Keep the browser as a review client. Do not infer native performance from a browser score or an offline picture.
 
 ## Run the current browser benchmark
 
