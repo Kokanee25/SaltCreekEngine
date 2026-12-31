@@ -38,6 +38,7 @@ function filmPipeline(gl,program,quad,loc){
       pyramid(){bind(15,color);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.generateMipmap(gl.TEXTURE_2D);}};
   };
   const source=target(true),light=target(false,true);
+  const far=target(false,true),bokeh=target(false,true);
   const common=`#version 300 es
     precision highp float;
     in vec2 uv;
@@ -69,10 +70,45 @@ function filmPipeline(gl,program,quad,loc){
       }
       outColor=vec4(min(vec3(8.),c)*smoothstep(.44,1.35,luma(c)),1.-.155*occ);
     }`);
-  const finish=program(quad,common+`
-    uniform sampler2D glow;
+  // Premultiply by defocus before filtering. The flame and the glass rim
+  // should never be copied into the shelf behind them.
+  const lens=`
     uniform highp sampler2D focusDepth;
     uniform float focus;
+    float defocus(vec2 p){
+      float inverseZ=(1.0002-texture(focusDepth,p).r)/.030006;
+      return smoothstep(.17,.68,1.-focus*inverseZ);
+    }
+  `;
+  const isolate=program(quad,common+lens+`
+    void main(){
+      vec2 p=uv*.5+.5;
+      vec2 d=.75/vec2(textureSize(frame,0));
+      vec4 sum=vec4(0.);
+      for(int i=0;i<4;++i){
+        vec2 q=p+d*vec2(i<2?-1.:1.,(i%2)==0?-1.:1.);
+        sum+=vec4(readAt(q),1.)*defocus(q);
+      }
+      outColor=.25*sum;
+    }`);
+  const aperture=program(quad,common+`
+    void main(){
+      vec2 p=uv*.5+.5;
+      vec4 center=texture(frame,p);
+      if(center.a<.008){outColor=vec4(0.);return;}
+      vec2 pixels=vec2(textureSize(frame,0));
+      vec2 offset=vec2(0.,min(5.,pixels.y*.015)*sqrt(center.a));
+      vec4 sum=center;
+      for(int i=1;i<=22;i++){
+        offset=mat2(-.737369,.675490,-.675490,-.737369)*offset;
+        vec4 sampleColor=texture(frame,p+offset*sqrt(float(i)/22.)/pixels);
+        sum+=sampleColor*(1.+.14*min(4.,luma(sampleColor.rgb)));
+      }
+      outColor=vec4(sum.rgb/max(.001,sum.a),1.);
+    }`);
+  const finish=program(quad,common+lens+`
+    uniform sampler2D glow;
+    uniform sampler2D blurred;
     uniform float night;
     void main(){
       vec2 p=uv*.5+.5,t=1./vec2(textureSize(frame,0));
@@ -84,23 +120,14 @@ function filmPipeline(gl,program,quad,loc){
       // Filter along a high contrast edge while retaining flat wood detail.
       vec3 along=mix(a+b,d+e,smoothstep(-.04,.04,slope.x-slope.y))*.5;
       c=mix(c,along,.42*smoothstep(.021,.18,change));
-      if(focus>0.){
-        float distance=.030006/(1.0002-texture(focusDepth,p).r);
-        float radius=6.*smoothstep(.22,.72,1.-focus/distance);
-        if(radius>.1){
-          vec2 offset=vec2(0.,radius);
-          vec3 blur=c;
-          for(int i=0;i<16;i++){
-            offset=mat2(-.737,.675,-.675,-.737)*offset;
-            blur+=readAt(p+t*offset*sqrt((float(i)+1.)/16.));
-          }
-          c=blur/17.;
-          c*=1.-.37*night*smoothstep(.18,.77,1.-focus/distance);
-        }
+      float amount=focus>0.?defocus(p):0.;
+      if(amount>0.){
+        vec4 soft=texture(blurred,p);
+        c=mix(c,soft.rgb/max(soft.a,.001)*(1.-.33*night),amount*step(.01,soft.a));
       }
       vec4 small=textureLod(glow,p,0.);
       vec3 bloom=textureLod(glow,p,1.7).rgb*.23+textureLod(glow,p,3.35).rgb*.27+textureLod(glow,p,5.).rgb*.36;
-      c=c*small.a+bloom*mix(.092,.47,night);
+      c=c*mix(small.a,1.,amount)+bloom*mix(.092,.47,night);
       c*=mix(.89,1.13,night);
       if(focus>0.){
         // Balance the lens for the flame, retaining cooler shadows.
@@ -111,9 +138,11 @@ function filmPipeline(gl,program,quad,loc){
       c=clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);
       outColor=vec4(pow(c,vec3(.45455)),1.);
     }`);
-  for(const p of [reduce,finish]){
+  for(const p of [reduce,isolate,aperture,finish]){
     gl.useProgram(p);
-    gl.uniform1i(loc(p,'frame'),14);gl.uniform1i(loc(p,p===reduce?'depth':'glow'),15);
+    gl.uniform1i(loc(p,'frame'),14);
+    if(p===reduce||p===finish)gl.uniform1i(loc(p,p===reduce?'depth':'glow'),15);
+    if(p===isolate)gl.uniform1i(loc(p,'focusDepth'),15);
   }
   return {target,source,
     finish(w,h,scale,night,focus){
@@ -121,8 +150,17 @@ function filmPipeline(gl,program,quad,loc){
       light.begin(w/2,h/2);source.bind(14);gl.useProgram(reduce);
       gl.uniform1f(loc(reduce,'focal'),h*scale*.5);
       gl.drawArrays(gl.TRIANGLES,0,3);
+      if(focus>0){
+        far.begin(w/3,h/3);source.bind(14);gl.useProgram(isolate);
+        gl.uniform1f(loc(isolate,'focus'),focus);
+        gl.drawArrays(gl.TRIANGLES,0,3);
+        bokeh.begin(w/3,h/3);far.bind(14);gl.useProgram(aperture);
+        gl.drawArrays(gl.TRIANGLES,0,3);
+        bokeh.bind(12);source.bind(14);
+      }
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,w,h);
       light.pyramid();gl.useProgram(finish);source.depth(13);
+      gl.uniform1i(loc(finish,'blurred'),focus>0?12:14);
       gl.uniform1i(loc(finish,'focusDepth'),13);gl.uniform1f(loc(finish,'focus'),focus);
       gl.uniform1f(loc(finish,'night'),night);gl.drawArrays(gl.TRIANGLES,0,3);
     }};

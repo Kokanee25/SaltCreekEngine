@@ -253,6 +253,9 @@ const Counter=(()=>{
     uniform float night,gi,time;
     uniform bool reflection;
     uniform sampler2D art,background,patina;
+    uniform highp samplerCube saloon;
+    uniform vec3 capturePoint;
+    uniform bool captured;
     out vec4 frag;
     const vec3 fire=vec3(1.,.53,.18);
     float sat(float a){return clamp(a,0.,1.);}
@@ -262,24 +265,20 @@ const Counter=(()=>{
       h+=dot(h,h.yzx+33.33);
       return fract((h.x+h.y)*h.z);
     }
-    // Window and local lights subtend different angles at each object.
-    // Broaden and dim highlights as the material gets rougher.
+    // Project the reflected ray onto the room bounds before sampling the
+    // shared probe. The tabletop is the closest plane beneath every prop.
     vec3 room(vec3 r,float blur){
-      vec2 w=(p.xy-vec2(3.46,2.42)+r.xy*(2.35/max(.16,r.z)))/2.35;
-      float pane=band(w.x,.16,blur)*band(w.y,.32,blur)*smoothstep(.32,.72,r.z);
-      pane*=1.-.75*band(w.x,.011,blur)*exp(-8.*blur);
-      pane*=1.-.66*band(w.y+.04,.012,blur)*exp(-9.*blur);
-      float shelf=band(r.y+.08,.015,.036+blur)*smoothstep(.55,.94,-r.x);
-      vec3 dim=mix(vec3(.091,.046,.023),vec3(.014,.012,.011),smoothstep(-.62,.15,r.y));
-      dim+=vec3(.53,.74,.91)*pane*mix(5.,2.46,night)/(1.+4.*blur);
-      // A wide return off the side wall falls away across the curvature.
-      float wall=dot(r,normalize(vec3(.5,.2,.85)));
-      dim+=vec3(.17,.205,.24)*smoothstep(.64,1.,wall);
-      vec3 toLamp=normalize(vec3(3.1,2.51,4.47)-p);
-      float spread=.045+blur;
-      vec3 off=(r-toLamp)*vec3(1.,.36,1.);
-      float shine=exp(-dot(off,off)/(spread*spread));
-      return dim+vec3(1.,.68,.36)*(shelf*.38+shine*.32/spread);
+      vec3 low=vec3(.38,2.045,.06),high=vec3(12.74,4.95,21.9);
+      vec3 edges=mix(p-low,high-p,step(vec3(0.),r))/max(abs(r),vec3(.0001));
+      float t=max(0.,min(edges.x,min(edges.y,edges.z)));
+      vec3 ray=p+t*r-capturePoint;
+      vec3 env=captured?textureLod(saloon,ray,clamp(blur*17.-.5,0.,5.)).rgb:vec3(.063,.035,.018);
+      // Small flames can be subpixel in the capture. Integrate a narrow
+      // lobe in the directions of the two nearest sconces.
+      vec3 a=normalize(vec3(.824,2.43,4.397)-p),b=normalize(vec3(.824,2.62,6.903)-p);
+      float width=.00058+blur*blur*.42;
+      float spark=exp((max(dot(r,a),dot(r,b))-1.)/width)*.006/width;
+      return min(env,vec3(7.))*.74+fire*spark*(night+.25);
     }
     float relief(vec2 uv){return texture(art,uv).r;}
     vec3 coinNormal(vec2 uv,float a){
@@ -469,8 +468,10 @@ const Counter=(()=>{
       vec2 at=uv-bend*depth;
       if(kind==10&&y>47.&&dot(q.xz,N.xz)>0.)
         at=mix(at,uv+wallOffset(V,N,cv),1.-rim);
-      vec3 bg=.4*texture(background,at).rgb+.30*(texture(background,at+vec2(.003,.004)).rgb+
-        texture(background,at-vec2(.003,.004)).rgb);
+      vec2 shift=vec2(.003,.005)*(1.+1.45*sat(1.-length(eye-p)));
+      vec3 bg=.28*texture(background,at).rgb+.18*(texture(background,at+shift).rgb+
+        texture(background,at-shift).rgb+texture(background,at+shift*vec2(-1.8,1.9)).rgb+
+        texture(background,at-shift*vec2(-1.8,1.9)).rgb);
       vec3 d=refract(-V,N,1./1.36);
       vec3 through=texture(background,uv-bend*.028+vec2(0.,.014)).rgb;
       vec3 col=whiskey(q,d,through,az);
@@ -490,6 +491,12 @@ const Counter=(()=>{
         // Second reflection off the back of the glass, strongest near
         // the meniscus and the heavy base where it spreads into a streak.
         vec3 back=reflect(-V,normalize(vec3(N.x,-N.y,N.z)));
+        // One internal return from the curved back wall. The lip and heavy
+        // base bend a different part of the room into view than the front.
+        vec3 internal=normalize(vec3(back.x,-back.y+.09+.05*rim,back.z));
+        vec3 returnLight=room(internal,.115);
+        float transmission=(1.-.88*wet)*(.53+.88*grain.r)*(.5+.5*smoothstep(42.,97.,y));
+        col+=returnLight*(.024+.09*foot+.023*meniscus)*transmission;
         float glint=pow(sat(dot(normalize(back.xz),normalize(-L.xz))),114.);
         col+=fire*source*glint*(.014+.12*foot+.14*meniscus)*(.7+.28*sin(.34*y));
         // A narrow off-axis return at grazing incidence in the thick side wall.
@@ -498,6 +505,8 @@ const Counter=(()=>{
         // The reservoir breaks up the light returned through the far wall.
         vec2 side=normalize(R.xz+vec2(.00001));
         float reservoir=smoothstep(.94,.998,dot(side,normalize(vec2(2.50,5.25)-p.xz)));
+        float edge=band(dot(side,normalize(vec2(2.50,5.25)-p.xz))-.969,.002,.013);
+        col+=fire*source*edge*(.085+.38*meniscus+.18*foot)*(.42+.68*grain.r);
         col+=fire*source*reservoir*(.031+.12*foot+.062*meniscus)*(.22+grain.r);
         col*=1.-.48*band(cv-.35,.012,.085)*(1.-rim);
         vec2 cell=vec2(az*15.,y*.37);
@@ -521,7 +530,7 @@ const Counter=(()=>{
       precision highp float;
       void main(){}`);
     const uniforms=new Map([material,depth].map(shader=>[shader,Object.fromEntries(
-      ['eye','camera','lens','night','time','gi','reflection','art','background','patina']
+      ['eye','camera','lens','night','time','gi','reflection','art','background','patina','saloon','capturePoint','captured']
         .map(k=>[k,loc(shader,k)]))]));
     const meshes=[false,true].map(coarse=>{
       const vao=gl.createVertexArray();
@@ -549,14 +558,14 @@ const Counter=(()=>{
     gl.useProgram(material);
     const u=k=>uniforms.get(material)[k];
     gl.uniform1i(u('art'),14);gl.uniform1i(u('background'),12);gl.uniform1i(u('patina'),3);
-    return (eye,camera,sx,sy,night,directOnly,reflection,width,height)=>{
+    gl.uniform1i(u('saloon'),5);gl.uniform3fv(u('capturePoint'),Backbar.center);
+    return (eye,camera,sx,sy,night,directOnly,reflection,width,height,ready,time)=>{
       const x=2.60-eye[0],y=2.24-eye[1],z=5.40-eye[2];
       const at=i=>x*camera[i]+y*camera[3+i]+z*camera[6+i],d=at(2);
       if(d<-.37||d>24||Math.abs(at(0))*sx>d+.37*Math.hypot(1,sx)||
          Math.abs(at(1))*sy>d+.37*Math.hypot(1,sy))return;
       const {vao,count,opaque}=meshes[Number(reflection||d>3.8)];
       gl.bindVertexArray(vao);
-      const time=performance.now()*.001;
       function use(shader){
         const locations=uniforms.get(shader);
         gl.useProgram(shader);
@@ -569,6 +578,7 @@ const Counter=(()=>{
         gl.colorMask(true,true,true,true);gl.depthFunc(gl.EQUAL);
       }
       use(material);
+      gl.uniform1i(u('captured'),Number(ready));
       gl.uniform1f(u('night'),night);gl.uniform1f(u('gi'),directOnly?0:1);
       // Reflection targets do not sample themselves. At distance use the
       // same cheap glass approximation and skip the colour-buffer copy.

@@ -10,6 +10,8 @@ Press **2** for the lamplit bar or **3** for a close look at the glass chimney, 
 
 **One square metre of the Occidental.** Press **6** at the bar, **7** for the whiskey, **8** for the coins or **9** for the lamp. Drag to orbit and scroll to zoom. These views use the same real-time scene as the walk-through.
 
+Watch the window frames sweep across the lamp chimney as you orbit. Switch lighting with **L** and allow six frames for the new reflection to settle. Compare the broken highlights on the wood with the sharper reflections in the glass. **3** looks down the row of wall lamps.
+
 This first-person prototype uses the Rust saloon builder and a real-time browser renderer. The images below are offline lighting studies.
 
 ## The Occidental bar · one square metre

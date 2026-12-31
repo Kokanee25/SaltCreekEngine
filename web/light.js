@@ -87,7 +87,7 @@ const surfaceShader=`#version 300 es
   uniform sampler2DShadow shades,lanterns;
   uniform vec4 lamps[2];
   uniform highp sampler3D field;
-  uniform float flash,night,gi;
+  uniform float flash,night,gi,pulse;
   uniform vec3 playerEye;
   uniform mat3 handBasis;
   ${probeLookup}
@@ -355,6 +355,7 @@ const surfaceShader=`#version 300 es
         vec3 l=delta*inversesqrt(max(.0001,d));
 
         float power=lamps[i].w*(1.-smoothstep(14.,24.,d))/(.145+1.1*d+.109*d*d);
+        if(i==0)power*=pulse;
         float shadow=lampShadow(-delta+geom*.006,i);
         // Approximate the penumbra of the broad reservoir below the wick
         // on the counter. Retain the atlas beyond the lamp's footprint.
@@ -387,7 +388,15 @@ const surfaceShader=`#version 300 es
     }
     if(metal||bottle||glass||m==7.){
       vec3 env=environment(r);
-      if(inRoom&&!pane){
+      if(bottle&&inRoom&&p.x<1.){
+        // Catch the light of the nearest pilaster on the stock behind the bar.
+        float bay=clamp(floor((p.z-.65)/2.5),0.,4.);
+        float z=bay==0.?2.02:bay==4.?11.82:1.9+2.5*bay;
+        vec3 delta=vec3(.824,2.62-.19*mod(bay,2.),z)-p;
+        float spot=pow(sat(dot(r,normalize(delta))),122.)/(.2+dot(delta,delta));
+        env=vec3(.032,.023,.017)+vec3(3.4,1.76,.54)*spot*(.35+night);
+        col*=.4+.6*smoothstep(0.,.052,p.y-1.94);
+      }else if(inRoom&&!pane){
         float stripe=smoothstep(.976,1.,sin(r.x*13.+r.z*8.));
         env=mix(vec3(.038,.018,.01),vec3(.23,.094,.026),sat(r.y))+
             vec3(.59,.39,.2)*stripe*smoothstep(.02,.19,r.y);
@@ -396,13 +405,20 @@ const surfaceShader=`#version 300 es
       vec2 uv=gl_FragCoord.xy/viewport;
       if(mode==0&&m==15.){
         vec2 delta=1./vec2(textureSize(mirrorMap,0));
-        env=.25*(texture(mirrorMap,uv+delta).rgb+texture(mirrorMap,uv-delta).rgb+
-          texture(mirrorMap,uv+delta*vec2(-1.,1.)).rgb+texture(mirrorMap,uv+delta*vec2(1.,-1.)).rgb);
-        col=mix(col,env*vec3(.59,.54,.42),.84);
+        vec2 wave=texture(soilN,p.zy*.31).xy-.5;
+        vec2 q=uv+wave*.018;
+        float edge=min(halfDim.y-abs(local.y),halfDim.z-abs(local.z));
+        float wear=1.-smoothstep(.0,.16,edge);
+        float spot=smoothstep(.48,.7,texture(soil,p.zy*3.8).r+wear*.12);
+        env=.5*texture(mirrorMap,q).rgb+.21*(texture(mirrorMap,q+delta).rgb+
+          texture(mirrorMap,q-delta).rgb)+.08*texture(mirrorMap,q+delta*vec2(2.7,-.7)).rgb;
+        col=mix(col,env*vec3(.69,.71,.65),.87-spot*(.08+.49*wear));
       }else if(mode==0&&m==7.&&geom.y>.95&&eye.y>2.046){
-        vec2 smear=vec2(.001,.004)*rough*4.;
-        vec2 ref=uv+bump*.061;
-        env=.4*texture(counterMap,ref).rgb+.3*(texture(counterMap,ref+smear).rgb+texture(counterMap,ref-smear).rgb);
+        vec2 smear=vec2(.0016,.037)*rough*rough*(1.7+nv);
+        vec2 ref=uv+bump*vec2(.061,.119);
+        env=.30*texture(counterMap,ref).rgb+.23*(texture(counterMap,ref+smear).rgb+
+          texture(counterMap,ref-smear).rgb)+.12*(texture(counterMap,ref+2.2*smear).rgb+
+          texture(counterMap,ref-2.2*smear).rgb);
         vec2 t=p.xz;
         float baseDist=min(length(t-vec2(2.50,5.25))-.081,length(t-vec2(2.54,5.533))-.044);
         vec2 cup=t-vec2(2.682,5.388);
@@ -415,7 +431,7 @@ const surfaceShader=`#version 300 es
         float caustic=abs(length((ray-vec2(.037,0.))*vec2(.6,1.))-.029);
         col*=mix(.31,.124,night)*mix(.44,1.,smoothstep(.69,1.26,shade));
         col+=vec3(.056,.022,.005)*night*(1.-smoothstep(.0002,.011,caustic))*smoothstep(.036,.085,ray.x);
-        col+=env*(.067+grazing*.21)*(1.-rough);
+        col+=env*(.08+grazing*.23)*(1.-rough);
         col*=contact;
       }else{
         col+=env*mix(f0,vec3(1.),grazing)*(1.-rough*.73);

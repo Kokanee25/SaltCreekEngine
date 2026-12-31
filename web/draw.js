@@ -100,7 +100,8 @@ function renderer(canvas, scene, textures) {
   const fb=shadowBuffer(shadowSize,shadowSize,10,'shades');
   const atlas=shadowBuffer(3*tile,4*tile,11,'lanterns');
   gl.uniform1i(loc(main,'mirrorMap'),12);gl.uniform1i(loc(main,'counterMap'),13);
-  const field=lampField(scene.lamps);
+  const dressing=Backbar.build();
+  const field=lampField([...scene.lamps,...dressing.lights]);
   gl.activeTexture(gl.TEXTURE14);gl.bindTexture(gl.TEXTURE_3D,gl.createTexture());
   gl.texImage3D(gl.TEXTURE_3D,0,gl.RGBA8,field.w,field.h,field.d,0,gl.RGBA,gl.UNSIGNED_BYTE,field.data);
   gl.texParameteri(gl.TEXTURE_3D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
@@ -124,26 +125,56 @@ function renderer(canvas, scene, textures) {
   gl.useProgram(shadow);gl.uniform1i(loc(shadow,'mode'),1);gl.uniform1i(loc(shadow,'soil'),3);
   const reflectedPass=program(vertex,`#version 300 es
   precision highp float;
-  in vec3 world,normal;
+  in vec3 world,normal,local;
   flat in vec4 surface;
   out vec4 result;
   uniform float night;
   uniform highp int mode;
-  uniform vec4 lamps[24];
+  uniform vec4 lamps[2];
+  uniform vec3 eye;
+  uniform highp sampler3D field;
+  uniform sampler2D wood;
   void main(){
     if((mode==3&&world.x<.212)||(mode==4&&world.y<2.046))discard;
-    if(surface.a==3.){result=vec4(5.,2.,.5,1.);return;}
+    // Model skylight through the actual panes in the local capture.
+    // Keep the frame and the two glazing bars dark even at low resolution.
+    if(surface.a==4.){
+      vec2 q=abs(vec2(local.x+local.z,local.y));
+      float bar=smoothstep(.024,.067,min(q.x,q.y));
+      vec3 sky=mix(vec3(3.8,4.4,5.1),vec3(.73,1.1,1.62),night);
+      result=vec4(sky*(.24+.76*bar)*(.81+.18*local.y),1.);return;
+    }
+    if(surface.a==3.){result=vec4(vec3(9.,4.7,1.38)*(.36+night),1.);return;}
     vec3 c=surface.rgb;
+    vec3 n=normalize(normal);
+    if(surface.a==1.||surface.a==7.||surface.a==10.||surface.a==23.||surface.a==24.){
+      vec2 uv=abs(n.y)>.8?world.zx:vec2(world.x+world.z,world.y);
+      float fibre=texture(wood,uv).r;
+      c*=.54+1.49*fibre;
+    }
     if(surface.a==23.)c=vec3(.36,.19,.083);
-    vec3 fill=mix(vec3(.33,.29,.23),vec3(.05,.027,.018),night);
+    if(surface.a==14.)c*=.6+.32*smoothstep(.05,.16,abs(sin(local.y*94.)));
+    vec3 fill=mix(vec3(.47,.48,.53),vec3(.059,.042,.035),night);
+    vec4 fieldLight=texture(field,world/(vec3(textureSize(field,0))*.16));
+    vec3 warmth=vec3(1.,.585,.26)*mix(.26,1.,night);
+    fill+=warmth*4.*fieldLight.a*fieldLight.a*(.31+.69*max(dot(n,fieldLight.rgb*2.-1.),0.));
+    vec3 ray=reflect(normalize(world-eye),n),glint=vec3(0.);
     for(int i=0;i<2;i++){
       vec3 l=lamps[i].xyz-world;
-      fill+=vec3(1.,.53,.21)*mix(.2,1.4,night)*(.18+max(dot(normal,normalize(l)),0.))/(.18+dot(l,l));
+      vec3 dir=normalize(l);
+      float attenuation=lamps[i].w/(.22+1.36*dot(l,l));
+      fill+=warmth*attenuation*(.07+max(dot(n,dir),0.));
+      if(surface.a==2.||surface.a==16.||surface.a==7.)
+        glint+=warmth*attenuation*pow(max(0.,dot(ray,dir)),52.)*.64;
     }
-    result=vec4(c*fill,1.);
+    // Match the darker stain and exposure of the full counter material.
+    if(surface.a==7.)c*=vec3(.106,.199,.32);
+    result=vec4(c*fill+glint,1.);
   }`);
   gl.useProgram(reflectedPass);
-  gl.uniform4fv(loc(reflectedPass,'lamps[0]'),scene.lamps);
+  gl.uniform4fv(loc(reflectedPass,'lamps[0]'),scene.lamps.subarray(0,8));
+  gl.uniform1i(loc(reflectedPass,'field'),14);
+  gl.uniform1i(loc(reflectedPass,'wood'),0);
   const cube=[],cylinder=[],oval=[],low=[];
   for(const j of [0,1,2])for(const s of [-1,1]){
     const n=[0,0,0];n[j]=s;
@@ -195,7 +226,7 @@ function renderer(canvas, scene, textures) {
       gl.drawArraysInstanced(gl.TRIANGLES,0,verts.length/6,last);
     }};
   }
-  const {objects,mesh}=scene;
+  const objects=scene.objects.concat(dressing.pieces),mesh=scene.mesh;
   const groups=[cube,cylinder,oval].map((shape,i)=>batch(shape,objects.filter(o=>o.type===i).length+1024));
   groups.push(batch(low,objects.filter(o=>o.type===1).length));
   const tris=[],clearTris=[],solids=[],glass=[];
@@ -220,15 +251,17 @@ function renderer(canvas, scene, textures) {
   const opaqueMesh=triangleBatch(tris),glassMesh=triangleBatch(clearTris);
   let eye,dir,aspect,scale,rev=-1;
   const model=(type,c,h,q,paint)=>groups[type].put([...c,type,...h,0,...conj(q),...paint]);
-  function drawWorld(game,mode,origin,forward,region){
+  function drawWorld(game,mode,origin,forward,region,basis){
     const lamp=mode===5,depthOnly=mode===1;
-    const reflected=mode===3||mode===4;
-    const horizontal=unit(cross(forward||dir,[0,1,0])),vertical=cross(horizontal,forward||dir);
-    const hw=aspect/scale,hh=1/scale;
+    const reflected=mode===3||mode===4||mode===6;
+    const horizontal=basis?[basis[0],basis[3],basis[6]]:unit(cross(forward||dir,[0,1,0]));
+    const vertical=basis?[basis[1],basis[4],basis[7]]:cross(horizontal,forward||dir);
+    const hw=basis?1:aspect/scale,hh=basis?1:1/scale;
     const frustumX=Math.sqrt(1+hw*hw),frustumY=Math.sqrt(1+hh*hh);
-    const tan=lamp?1.415:Math.sqrt(aspect*aspect+1)/scale;
+    const tan=lamp||basis?1.415:Math.sqrt(aspect*aspect+1)/scale;
     for(const o of solids){
       if(o.removed||(o.feature&&!depthOnly&&(!lamp||o.mat===5||o.mat===17)))continue;
+      if(o.dressing&&(depthOnly||lamp))continue;
       if(depthOnly&&region){
         const [x,y,z]=o.c,h=o.size;
         if(Math.abs(x-y*region.sx-region.x)>region.rx+h[0]+Math.abs(region.sx)*h[1]||
@@ -241,18 +274,22 @@ function renderer(canvas, scene, textures) {
         if(!lamp&&(Math.abs(x*horizontal[0]+z*horizontal[2])>t*hw+frustumX*r||
           Math.abs(x*vertical[0]+y*vertical[1]+z*vertical[2])>t*hh+frustumY*r))continue;
         const sq=x*x+y*y+z*z;
-        if(reflected&&(sq>r*r*5000||o.mat===18||o.mat===20||o.mat===22))continue;
+        if(reflected&&((sq>r*r*5000&&o.mat!==3)||o.mat===18||o.mat===20||o.mat===22))continue;
         if(lamp&&(sq>(5+r)**2||o.mat===3||sq<.0225))continue;
         if(mode===3&&o.c[0]+r<.212||mode===4&&o.c[1]+r<2.046)continue;
-        if(sq>t*t+(Math.max(0,t)*tan+r*(tan+1))**2||sq>r*r*(mode===0?90000:18000))continue;
+        if(sq>t*t+(Math.max(0,t)*tan+r*(tan+1))**2||(o.mat!==3&&sq>r*r*(mode===0?90000:18000)))continue;
         if(sq>780&&r<.15)continue;
       }
       const far=o.type===1&&(reflected||(!depthOnly&&Math.abs(o.c[0]-origin[0])+Math.abs(o.c[2]-origin[2])>6&&o.h[0]<.09));
       groups[far?3:o.type].put(o.record);
     }
-    if(!depthOnly&&!lamp)for(const f of game.effects)model(0,f.at,f.h,axis(f.axis,f.angle),f.paint);
+    if(!depthOnly&&!lamp&&!basis)for(const f of game.effects)model(0,f.at,f.h,axis(f.axis,f.angle),f.paint);
     groups.forEach(g=>g.draw());
     if(!lamp)opaqueMesh();
+    if(basis){
+      for(const o of glass)if(o.mat===4&&!o.removed)groups[o.type].put(o.record);
+      groups.forEach(g=>g.draw());
+    }
     if(mode===0){
       // Reuse each uploaded instance buffer. Equal depth rejects hidden
       // fragments before any material, lamp or shadow samples are needed.
@@ -371,8 +408,10 @@ function renderer(canvas, scene, textures) {
   function LiveDot(a,b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
   const {rotate}=Live;
   const setting=Counter.renderer(gl,program,loc);
+  const capture=Backbar.probe(gl);
   let mirrorState;
   return game=>{
+    const time=performance.now()*.001;
     const night=game.night?1:0;
     eye=game.shot?.eye||game.eye;dir=game.shot?.dir||game.direction;
     const w=canvas.width,h=canvas.height;
@@ -383,7 +422,22 @@ function renderer(canvas, scene, textures) {
     const sun=[[.57,.305,-.98],[.98,.285,-.34],[.95,.52,-.51]][setup];
     if(game.revision!==rev||setup!==sunIndex){shadows(game,sun,setup===sunIndex);sunIndex=setup;}
     bounce(game,sun,setup,night);
+    const nearBar=Math.hypot(...Live.sub(eye,Backbar.center))<6;
+    const ready=capture([night,game.revision,setup].join(),nearBar,camera=>{
+      const center=Backbar.center;
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.depthFunc(gl.LEQUAL);gl.useProgram(sky);gl.bindVertexArray(null);
+      gl.uniformMatrix3fv(loc(sky,'camera'),false,camera);gl.uniform2f(loc(sky,'lens'),1,1);
+      gl.uniform1f(loc(sky,'night'),night);gl.drawArrays(gl.TRIANGLES,0,3);
+      gl.depthFunc(gl.LESS);gl.useProgram(reflectedPass);
+      gl.uniform3fv(loc(reflectedPass,'eye'),center);gl.uniform1i(loc(reflectedPass,'mode'),6);
+      gl.uniform1f(loc(reflectedPass,'night'),night);
+      gl.uniformMatrix3fv(loc(reflectedPass,'camera'),false,camera);
+      gl.uniform2f(loc(reflectedPass,'lens'),1,1);
+      drawWorld(game,6,center,[camera[2],camera[5],camera[8]],null,camera);
+    });
     gl.useProgram(main);gl.uniform3fv(loc(main,'solar'),sun);
+    gl.uniform1f(loc(main,'pulse'),game.shot?.focus?1+.024*Math.sin(10*time):1);
     gl.uniform1f(loc(main,'gi'),game.directOnly?0:1);
     function pass(mode,target,axis,plane,visible){
       const reflected=mode!==0;
@@ -409,7 +463,7 @@ function renderer(canvas, scene, textures) {
         gl.uniformMatrix3fv(loc(reflectedPass,'camera'),false,camera);
         gl.uniform2f(loc(reflectedPass,'lens'),scale/aspect,scale);
         drawWorld(game,mode,origin,f);
-        setting(origin,camera,scale/aspect,scale,night,game.directOnly,true,width,height);
+        setting(origin,camera,scale/aspect,scale,night,game.directOnly,true,width,height,ready,time);
         return;
       }
       gl.useProgram(main);
@@ -422,14 +476,14 @@ function renderer(canvas, scene, textures) {
       gl.uniformMatrix3fv(loc(shadow,'camera'),false,camera);
       gl.uniform2f(loc(shadow,'lens'),scale/aspect,scale);
       drawWorld(game,mode,origin,f);
-      setting(origin,camera,scale/aspect,scale,night,game.directOnly,false,width,height);
+      setting(origin,camera,scale/aspect,scale,night,game.directOnly,false,width,height,ready,time);
       mirror.bind(12);gl.useProgram(main);
     }
     const visible=eye[0]<13.2&&eye[0]>.21&&eye[2]>-.2&&eye[2]<15&&dir[0]<.55;
     // The rear mirror is static between review camera changes. Refresh
     // immediately on motion, relighting, resize or damage. Keep rendering
     // the nearby bar reflection every frame for the moving flame.
-    const state=game.shot?[...eye,...dir,scale,night,w,h,game.revision,game.directOnly].join():null;
+    const state=game.shot?[...eye,...dir,scale,night,w,h,game.revision,game.directOnly,ready].join():null;
     if(!state||mirrorState!==state)pass(3,mirror,0,.204,visible);
     mirrorState=state;
     pass(4,bar,1,2.045,visible&&eye[1]>2.045);bar.bind(13);

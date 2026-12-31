@@ -11,6 +11,25 @@ const ticks = (n, forward=0) => { for(let i=0;i<n;i++)game.tick(0,forward); };
 assert.equal(scene.boards,1569);
 assert.equal(scene.lamps.length,24*4);
 assert.ok(scene.lamps[3]>1 && scene.lamps[7]>1,'Counter lamps come first');
+const Backbar=require('../web/backbar.js');
+const dressing=Backbar.build();
+assert.equal(dressing.lights.length,5*4);
+for(const o of dressing.pieces){
+  assert.ok(o.record.length===16&&o.record.every(Number.isFinite)&&o.h.every(x=>x>0));
+}
+const flames=dressing.pieces.filter(o=>o.mat===3);
+assert.equal(flames.length,5);
+flames.forEach((o,i)=>assert.deepEqual(o.c,dressing.lights.slice(i*4,i*4+3)));
+// Check both the centre and the top of each face, especially the poles.
+const axes=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+assert.equal(Backbar.faces.length,6);
+Backbar.faces.forEach((basis,i)=>{
+  const row=j=>[basis[j],basis[j+3],basis[j+6]];
+  assert.deepEqual(row(2),axes[i]);
+  assert.deepEqual(row(1),i===2?[0,0,1]:i===3?[0,0,-1]:[0,-1,0]);
+  const [a,b,c]=row(1),[x,y,z]=row(2);
+  assert.deepEqual(row(0),[y*c-z*b,z*a-x*c,x*b-y*a].map(n=>n||0));
+});
 const {geometry}=require('../web/counter.js');
 for(const coarse of [false,true]){
   const {vertices,indices,opaque}=geometry(coarse);
@@ -46,7 +65,7 @@ assert.ok(energy(...scene.lamps.slice(32,35))>150,'Hanging light illuminates the
 assert.equal(energy(13,1,14),0,'Far corner stays unlit');
 const html=fs.readFileSync('out/live/index.html','utf8');
 assert.ok(!html.includes('@MAPS@')&&!html.includes('@DATA@'));
-for(const script of ['counter','sim','bounce','light','finish','draw','input']){
+for(const script of ['counter','backbar','sim','bounce','light','finish','draw','input']){
   const source=fs.readFileSync('web/'+script+'.js','utf8').replaceAll('\r\n','\n').trim();
   assert.ok(html.replaceAll('\r\n','\n').includes(source),'Check embedded '+script);
 }
