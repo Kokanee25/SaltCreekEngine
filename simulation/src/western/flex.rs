@@ -8,7 +8,61 @@ const D: usize = 2 * (N + 1);
 type Row = [f64; D];
 const DT: f64 = 1. / 60.;
 
+/// Experimental connector. Opening = rotation times lever arm. A linear
+/// spring yields into irreversible pull-out. Travel and yield force are
+/// inputs for a game experiment, not calibrated timber connection data.
+#[derive(Clone, Debug)]
+pub struct Nail {
+    arm: f64,
+    stiffness: f64,
+    yield_force: f64,
+    travel: f64,
+    slip: f64,
+    force: f64,
+}
+impl Nail {
+    pub fn new(arm_m: f64, stiffness_n_m: f64, yield_n: f64, travel_m: f64) -> Self {
+        assert!([arm_m, stiffness_n_m, yield_n, travel_m]
+            .into_iter()
+            .all(|v| v.is_finite() && v > 0.));
+        Self {
+            arm: arm_m,
+            stiffness: stiffness_n_m,
+            yield_force: yield_n,
+            travel: travel_m,
+            slip: 0.,
+            force: 0.,
+        }
+    }
+    pub fn slip(&self) -> f64 {
+        self.slip
+    }
+    pub fn force(&self) -> f64 {
+        self.force
+    }
+    pub fn out(&self) -> bool {
+        self.slip >= self.travel
+    }
+    fn advance(&mut self, rotation: f64) {
+        if self.out() {
+            return;
+        }
+        let opening = rotation * self.arm;
+        let excess = opening - self.slip - self.yield_force / self.stiffness;
+        // Viscoplastic relaxation over 0.1 s. Only tensile overload
+        // accumulates damage. Compression can never re-seat a lost nail.
+        self.slip = (self.slip + excess.max(0.) * (1. - (-DT / 0.1).exp())).min(self.travel);
+        self.force = if self.out() {
+            0.
+        } else {
+            self.stiffness * (opening - self.slip)
+        };
+    }
+}
+
 pub struct Joist {
+    nails: Vec<Nail>,
+    detached: bool,
     span: f64,
     rigidity: f64,
     kg: f64,
@@ -48,9 +102,23 @@ impl Joist {
             rigidity: modulus * width * depth.powi(3) / 12.,
             kg,
             post: true,
+            nails: vec![],
+            detached: false,
             u: [0.; D],
             v: [0.; D],
         }
+    }
+    /// Replace the ideal wall clamp with a row of connector springs.
+    pub fn with_nails(mut self, nails: Vec<Nail>) -> Self {
+        assert!(!nails.is_empty() && self.nails.is_empty());
+        self.nails = nails;
+        self
+    }
+    pub fn nails(&self) -> &[Nail] {
+        &self.nails
+    }
+    pub fn detached(&self) -> bool {
+        self.detached
     }
     pub fn remove_post(&mut self) {
         self.post = false;
@@ -76,7 +144,12 @@ impl Joist {
         (0..4).map(|j| n[j] * self.u[i + j]).sum()
     }
     /// A point load in newtons, plus self-weight. Call once per 60 Hz tick.
-    pub fn step(&mut self, x: f64, force: f64) {
+    /// Returns true once when the last nail pulls free. Stop the elastic
+    /// solve at release so a host can take over rigid-body motion.
+    pub fn step(&mut self, x: f64, force: f64) -> bool {
+        if self.detached {
+            return false;
+        }
         assert!(force.is_finite() && force >= 0.);
         let h = self.span / N as f64;
         let k = self.rigidity / h.powi(3);
@@ -107,7 +180,14 @@ impl Joist {
                 rhs[r] += (inertia + damping) * self.u[r] + inertia * DT * self.v[r];
             }
         }
+        for nail in self.nails.iter().filter(|n| !n.out()) {
+            a[1][1] += nail.stiffness * nail.arm * nail.arm;
+            rhs[1] += nail.stiffness * nail.arm * nail.slip;
+        }
         for i in [0, 1, 2 * N] {
+            if i == 1 && !self.nails.is_empty() {
+                continue;
+            }
             if i == 2 * N && !self.post {
                 continue;
             }
@@ -138,6 +218,11 @@ impl Joist {
             self.v[i] = (u - self.u[i]) / DT;
             self.u[i] = u;
         }
+        for n in &mut self.nails {
+            n.advance(self.u[1]);
+        }
+        self.detached = !self.nails.is_empty() && self.nails.iter().all(Nail::out);
+        self.detached
     }
 }
 
@@ -149,7 +234,7 @@ mod tests {
         let mut j = Joist::new(2., 0.05, 0.2, 10e9, 10.);
         let settle = |j: &mut Joist, x, f| {
             for _ in 0..240 {
-                j.step(x, f)
+                j.step(x, f);
             }
         };
         settle(&mut j, 2., 800.);
@@ -165,7 +250,7 @@ mod tests {
         assert!(first > 0. && first < tip);
         assert!((tip - expected).abs() < 1e-8);
         for tick in 1..=60 {
-            j.step(2. - tick as f64 / 60., 800.)
+            j.step(2. - tick as f64 / 60., 800.);
         }
         settle(&mut j, 1., 800.);
         let middle = j.sag(2.);
@@ -199,4 +284,47 @@ mod tests {
             assert!((v / base - factor).abs() < 1e-5);
         }
     }
+}
+
+#[test]
+fn nail_slip_persists_and_release_fires_once() {
+    let mut j = Joist::new(2., 0.05, 0.2, 10e9, 10.).with_nails(vec![
+        Nail::new(0.15, 8e6, 1800., 0.001),
+        Nail::new(0.15, 8e6, 4000., 0.002),
+        Nail::new(0.15, 8e6, 5200., 0.003),
+    ]);
+    j.remove_post();
+    for _ in 0..180 {
+        assert!(!j.step(2., 100.));
+    }
+    assert!(j.nails().iter().all(|n| n.slip() == 0.));
+    let moment: f64 = j.nails().iter().map(|n| n.arm * n.force()).sum();
+    assert!((moment - 298.1).abs() < 0.01);
+    for _ in 0..4 {
+        assert!(!j.step(2., 500.));
+    }
+    let slip = j.nails()[0].slip();
+    assert!(slip > 0. && !j.nails()[0].out());
+    for _ in 0..120 {
+        assert!(!j.step(2., 0.));
+    }
+    assert!(j.nails()[0].slip() >= slip);
+    let mut releases = 0;
+    let mut lost = 0;
+    let mut events = vec![];
+    for t in 1..=300 {
+        releases += usize::from(j.step(2., 950.));
+        let out = j.nails().iter().filter(|n| n.out()).count();
+        if out != lost {
+            events.push((t, out));
+            lost = out;
+        }
+    }
+    println!("slip_mm={:.4} nail_losses={events:?}", slip * 1000.);
+    assert_eq!(
+        events.iter().map(|x| x.1).collect::<Vec<_>>(),
+        vec![1, 2, 3]
+    );
+    assert_eq!(releases, 1);
+    assert!(j.detached() && j.nails().iter().all(|n| n.force() == 0.));
 }
