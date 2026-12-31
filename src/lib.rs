@@ -2,7 +2,9 @@
 //! No renderer or physics dependencies. These rows are only the structural inventory.
 use std::mem::size_of;
 
-pub mod replay;
+// Preserve the original API for desktop tools. Portable hosts can depend
+// directly on saltcreek-sim without building this package.
+pub use saltcreek_sim as replay;
 
 pub const MEMBERS: usize = 15_697;
 

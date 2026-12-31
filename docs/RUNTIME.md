@@ -8,9 +8,17 @@
 | [Browser simulation](../web/sim.js) and [building model](../web/building.js) | Own the 60 Hz step, shot queries, board damage, support failures, debris and sleep. Whole-building mode derives 208 assemblies from the export. |
 | [WebGL 2 renderer](../web/draw.js) | Draw the playable scene, including changed geometry, shadows and indirect light. |
 | Native CPU and Vulkan renderers | Generate still references. They do not consume live damage or simulate gameplay. |
-| [Rust replay](../src/replay.rs) | Reads boards, supports and commands exported from the browser. Independently checks the shot sequence and assembly failure ticks without a window. The browser continues to run JavaScript. |
+| [Rust simulation](../simulation/src/lib.rs) | Reads boards, supports and commands exported from the browser. Independently checks the shot sequence and assembly failure ticks without a window. The browser continues to run JavaScript. |
 
 The Rust storage trial is separate. Its bytes per row do not predict browser RAM, a furnished building's total memory or a town's frame time.
+
+## Portable simulation
+
+Build `cargo test --release --locked -p saltcreek-sim --lib` on a clean checkout to exercise board apertures without downloading the building plan or compiling a graphics backend. The desktop package re-exports the library as `saltcreek_engine::replay`. New hosts should depend directly on `saltcreek-sim`.
+
+The host reads the fixture and passes bytes to `Replay::load`. It converts a trigger press into a world-space ray and advances `House::tick` at `TICKS_PER_SECOND` (60), independent of display refresh. The simulation owns hole, removal and support decisions. The host owns frame pacing, input mapping, graphics, file access, suspend and resume, and memory counters. The [scale harness](../simulation/examples/occidental_scale.rs) is one such host.
+
+Run `python tools/check_sim_dependencies.py` to audit the simulation's dependency names across Cargo target conditions. The check includes test and build dependencies. A new dependency needs review even if only one platform uses it. This check does not compile console targets. Console toolchain, graphics and SDK integration remain untested. Keep restricted SDK integrations outside the public repository.
 
 ## Remaining migration work
 

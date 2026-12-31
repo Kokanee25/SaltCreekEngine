@@ -1,14 +1,18 @@
 //! The generated scene is local. CI builds it before selecting these tests.
-use saltcreek_engine::replay::Replay;
+use saltcreek_sim::Replay;
 
 fn fixture() -> Vec<u8> {
-    std::fs::read("out/occidental-replay.json").expect("Run node tools/export_replay.cjs first")
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../out/occidental-replay.json");
+    std::fs::read(path).expect("Run node tools/export_replay.cjs first")
 }
 
 #[test]
 #[ignore = "requires exported Occidental"]
 fn six_shots_and_independent_corner_release() {
     let replay = Replay::load(&fixture());
+    assert_eq!(replay.hits, [3400, 3400, 3399, 3399, 3398, 3398]);
+    assert_eq!(replay.rays.len(), replay.hits.len());
     let mut house = replay.intact.clone();
     for (i, ray) in replay.rays.iter().enumerate() {
         let (id, _) = house.shoot(*ray).unwrap();

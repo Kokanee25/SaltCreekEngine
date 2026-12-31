@@ -651,8 +651,17 @@ dependencies = [
  "jpeg-decoder",
  "jpeg-encoder",
  "pollster",
+ "saltcreek-sim",
  "serde_json",
  "wgpu",
+]
+
+[[package]]
+name = "saltcreek-sim"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "serde_json",
 ]
 
 [[package]]

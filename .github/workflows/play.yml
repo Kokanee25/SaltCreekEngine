@@ -16,14 +16,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Check the simulation independently of the desktop package
+        run: |
+          python3 tools/check_sim_dependencies.py
+          cargo test --release --locked -p saltcreek-sim --lib
       - name: Build the saloon, walk in and test board removal
         run: |
           python3 tools/play.py
           node tools/test_play.cjs
           for script in web/*.js tools/*.cjs; do node --check "$script"; done
           node tools/export_replay.cjs
-          cargo test --release --locked --test replay -- --ignored
-          for n in 1 5 20 50; do cargo run --release --locked --example occidental_scale -- "$n"; done
+          cargo test --release --locked -p saltcreek-sim --test replay -- --ignored
+          for n in 1 5 20 50; do cargo run --release --locked -p saltcreek-sim --example occidental_scale -- "$n"; done
       - name: Prepare browser download
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         run: |

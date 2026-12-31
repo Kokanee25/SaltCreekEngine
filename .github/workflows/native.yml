@@ -1,14 +1,12 @@
-name: Native Occidental
+name: Offline Occidental Vulkan stills
 on:
   push:
-    branches: [experiment/occidental-road, main]
+    branches: [main]
     paths:
       - "src/render/**"
       - "assets/surfaces/*.jpg"
       - "tools/native.py"
-      - ".github/workflows/native.yml"
       - "src/main.rs"
-      - "Cargo.*"
   workflow_dispatch:
   issues:
     types: [opened]
@@ -19,7 +17,7 @@ permissions:
 jobs:
   render:
     if: >-
-      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || contains(github.event.head_commit.message, '[native]'))) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'issues' && github.event.issue.user.login == github.repository_owner &&
        github.event.issue.title == 'Render the Occidental')

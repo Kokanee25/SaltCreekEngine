@@ -1,11 +1,16 @@
 //! Headless scaling test of the existing browser prototype's exported graph.
 //! The only colliders here are standing boards. This deliberately omits
 //! rotating debris, furnishing and contact between bodies.
+//! The host supplies bytes, world-space rays and fixed ticks. File access,
+//! clocks, graphics and hardware input stay with the host.
+#![forbid(unsafe_code)]
+
 use glam::Vec3;
 use serde_json::Value;
 use std::{collections::HashSet, mem::size_of};
 
-const STEP: f32 = 1.0 / 60.0;
+pub const TICKS_PER_SECOND: u32 = 60;
+const STEP: f32 = 1.0 / TICKS_PER_SECOND as f32;
 type Index = u16;
 #[derive(Clone, Copy)]
 pub struct Ray(pub Vec3, pub Vec3);
@@ -465,6 +470,33 @@ impl House {
         }
         if changed {
             self.solve();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aperture_transmits_the_original_ray_but_leaves_solid_wood() {
+        // World coordinates only. No camera, asset export or OS input.
+        for half in [Vec3::new(0.02, 1., 0.1), Vec3::new(0.1, 1., 0.02)] {
+            let mut plank = Board {
+                center: Vec3::ZERO,
+                half,
+                source: 1,
+                group: 0,
+                material: 0,
+                hole: None,
+                removed: false,
+            };
+            let dir = if half.x < half.z { Vec3::X } else { Vec3::Z };
+            let ray = Ray(-dir, dir);
+            let t = plank.intersect(ray).unwrap();
+            plank.hole = Some(ray.0 + t * dir);
+            assert!(plank.intersect(ray).is_none());
+            assert!(plank.intersect(Ray(ray.0 + 0.1 * Vec3::Y, dir)).is_some());
         }
     }
 }
