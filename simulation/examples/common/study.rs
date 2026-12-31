@@ -3,6 +3,34 @@
 //! commands. Compare observations only after running the scenario.
 use super::*;
 
+type Event<'a> = (&'a str, u32);
+
+fn first_difference(actual: &[Event], reference: &[Event]) -> Option<usize> {
+    let common = actual
+        .iter()
+        .zip(reference)
+        .take_while(|(a, b)| a == b)
+        .count();
+    (common < actual.len().max(reference.len())).then_some(common)
+}
+
+#[test]
+fn identical_totals_cannot_mask_a_different_collapse() {
+    let want = [("post", 0), ("stone", 55)];
+    assert_eq!(first_difference(&want, &want), None);
+    assert_eq!(
+        first_difference(&[("post", 0), ("other", 55)], &want),
+        Some(1)
+    );
+    assert_eq!(
+        first_difference(&[("post", 0), ("stone", 53)], &want),
+        Some(1)
+    );
+    assert_eq!(first_difference(&[want[1], want[0]], &want), Some(0));
+    assert_eq!(first_difference(&want[..1], &want), Some(1));
+    assert_eq!(first_difference(&want, &want[..1]), Some(1));
+}
+
 pub fn run() {
     let dir = PathBuf::from(std::env::args_os().nth(2).expect("lab export directory"));
     let bytes = |name: &str| std::fs::read(dir.join(format!("{name}.json"))).unwrap();
@@ -62,10 +90,33 @@ pub fn run() {
     );
     #[cfg(native_contacts)]
     let engine = contacts::Engine::new(&read("collisions"));
-    let extended = std::env::args_os()
-        .nth(3)
-        .filter(|s| s != "--fast")
-        .map(PathBuf::from);
+    let mut extended = None;
+    let mut trace = false;
+    let mut strict = false;
+    for arg in std::env::args_os().skip(3) {
+        if arg == "--trace" {
+            trace = true;
+        } else if arg == "--require-collapse" {
+            strict = true;
+        } else if arg != "--fast" {
+            assert!(
+                !arg.to_string_lossy().starts_with("--") && extended.is_none(),
+                "unexpected study argument"
+            );
+            extended = Some(PathBuf::from(arg));
+        }
+    }
+    if strict {
+        assert!(
+            cfg!(native_contacts),
+            "collapse checks require native contacts"
+        );
+        assert!(
+            extended.is_none(),
+            "use the normal uncapped queue for verification"
+        );
+    }
+    let mut failed = vec![];
     if let Some(extra) = &extended {
         for file in [
             "members.json",
@@ -117,7 +168,7 @@ pub fn run() {
             #[cfg(native_contacts)]
             {
                 world.advance(&h, tick);
-                world.feedback(&mut h);
+                world.feedback(&mut h, trace.then_some((name, tick)));
             }
             #[cfg(native_contacts)]
             let settled = world.quiet(&h);
@@ -144,30 +195,38 @@ pub fn run() {
             );
         }
         #[cfg(native_contacts)]
-        println!("case={name} lost_below_world={}", world.lost());
+        let lost = world.lost();
+        #[cfg(not(native_contacts))]
+        let lost = 0;
+        #[cfg(native_contacts)]
+        println!("case={name} lost_below_world={lost}");
         assert_eq!(h.residual(), (0, 0));
         let at_window = h
             .failures()
             .iter()
             .filter(|(t, _)| *t as usize <= until)
             .count();
-        let actual: BTreeSet<_> = h.failures().iter().map(|&(_, id)| b.id(id)).collect();
-        assert_eq!(actual.len(), h.failures().len());
         let seq = c["sequence"].as_array().unwrap();
-        let reference: BTreeSet<_> = seq.iter().map(|e| e["id"].as_str().unwrap()).collect();
-        assert_eq!(reference.len(), seq.len());
-        let prefix = h
-            .failures()
+        let got: Vec<_> = h.failures().iter().map(|&(t, id)| (b.id(id), t)).collect();
+        let want: Vec<_> = seq
             .iter()
-            .zip(seq)
-            .take_while(|((_, id), e)| e["id"] == b.id(*id))
-            .count();
-        let timed = h
-            .failures()
+            .map(|row| {
+                (
+                    row["id"].as_str().unwrap(),
+                    u32::try_from(row["tick"].as_u64().unwrap()).unwrap(),
+                )
+            })
+            .collect();
+        let actual: BTreeSet<_> = got.iter().map(|&(id, _)| id).collect();
+        let reference: BTreeSet<_> = want.iter().map(|&(id, _)| id).collect();
+        assert_eq!(actual.len(), got.len());
+        assert_eq!(reference.len(), want.len());
+        let prefix = got
             .iter()
-            .zip(seq)
-            .filter(|((t, id), e)| e["id"] == b.id(*id) && e["tick"] == *t)
+            .zip(&want)
+            .take_while(|(a, b)| a.0 == b.0)
             .count();
+        let timed = got.iter().zip(&want).filter(|(a, b)| a == b).count();
         let losses: BTreeSet<_> = h.losses().map(|(a, z)| (b.id(a), b.id(z))).collect();
         let expected: BTreeSet<_> = c["support_losses"]
             .as_array()
@@ -175,11 +234,30 @@ pub fn run() {
             .iter()
             .map(|row| (row[0].as_str().unwrap(), row[1].as_str().unwrap()))
             .collect();
-        if name == "forced" || name == "hung" {
-            assert!(
-                actual == reference && expected == losses && timed == seq.len(),
-                "{name} regression"
+        let first = first_difference(&got, &want);
+        let matches = first.is_none() && expected == losses;
+        if trace {
+            eprintln!(
+                "{}",
+                serde_json::json!({
+                    "case":name, "first_index":first,
+                    "actual":first.and_then(|i| got.get(i)),
+                    "expected":first.and_then(|i| want.get(i)),
+                    "additional":actual.difference(&reference).collect::<Vec<_>>(),
+                    "missing":reference.difference(&actual).collect::<Vec<_>>(),
+                    "first_additional_loss":losses.difference(&expected).next(),
+                    "first_missing_loss":expected.difference(&losses).next()
+                })
             );
+        }
+        let complete = c["queue_idle"] == true
+            && c["left_overloaded"].as_array().unwrap().is_empty()
+            && c["left_falling"].as_array().unwrap().is_empty();
+        if !matches || !complete || lost != 0 {
+            failed.push(name);
+        }
+        if name == "forced" || name == "hung" {
+            assert!(matches, "{name} regression");
         }
         let mut accounted = vec![0u8; b.len()];
         for piece in h.pieces() {
@@ -223,4 +301,8 @@ pub fn run() {
             c["left_falling"].as_array().unwrap().len()
         );
     }
+    assert!(
+        !strict || failed.is_empty(),
+        "collapse mismatch or unfinished reference in {failed:?}"
+    );
 }

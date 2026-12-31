@@ -64,6 +64,19 @@ struct Strike {
 };
 static_assert(sizeof(Strike) == 24);
 
+// Match the lab's strike calculation for a fixed target. The monitor
+// reports world points from contact generation, then reads the body's
+// centre and inverse inertia together after integration. Use the incoming
+// velocity and spin. A new report is gated by speed and contact history.
+float strike_energy(Vec3 point, Vec3 normal, Vec3 center, Vec3 velocity, Vec3 spin,
+                    float inverse_mass, const Mat44 &inverse_inertia) {
+    const Vec3 r = point - center;
+    const float vn = (velocity + spin.Cross(r)).Dot(normal);
+    const Vec3 arm = r.Cross(normal);
+    const float k = inverse_mass + arm.Dot(inverse_inertia.Multiply3x3(arm));
+    return 0.5f * std::min(vn * vn / k, velocity.LengthSq() / inverse_mass);
+}
+
 // Single-threaded contacts only. Dynamic bodies keep their one-based slot
 // when held. Zero denotes fixed scene geometry, never another held fragment.
 struct Support : ContactListener {
@@ -81,7 +94,7 @@ struct Support : ContactListener {
     struct Point {
         uint32_t tag;
         float depth;
-        Vec3 arm, normal;
+        Vec3 position, normal;
     };
     struct Report {
         uint32_t after = 0, count = 0;
@@ -107,7 +120,7 @@ struct Support : ContactListener {
                 if (m.mPenetrationDepth <= report.points[slot].depth) continue;
             }
             auto p = second ? m.GetWorldSpaceContactPointOn2(j) : m.GetWorldSpaceContactPointOn1(j);
-            report.points[slot] = {tag, m.mPenetrationDepth, p - body.GetCenterOfMassPosition(),
+            report.points[slot] = {tag, m.mPenetrationDepth, Vec3(p),
                                    second ? m.mWorldSpaceNormal : -m.mWorldSpaceNormal};
         }
     }
@@ -118,27 +131,21 @@ struct Support : ContactListener {
             const uint32_t tag = report.points[i].tag;
             if (tag < 2 || tick <= report.after || v.LengthSq() < min_speed * min_speed) continue;
             if (std::find(report.prior, report.prior + 4, tag) != report.prior + 4) continue;
-            Vec3 r = Vec3::sZero(), normal = Vec3::sZero();
+            Vec3 center = Vec3::sZero(), normal = Vec3::sZero();
             uint n = 0;
             for (uint j = 0; j < report.count; ++j) {
                 const auto &point = report.points[j];
                 if (point.tag != tag) continue;
                 if (j < i) break; // already processed this surface
-                r += point.arm;
+                center += point.position;
                 normal += normal.Dot(point.normal) < 0 ? -point.normal : point.normal;
                 ++n;
             }
             if (!n || normal.LengthSq() < 0.01f) continue;
-            r /= float(n);
-            normal = normal.Normalized();
-            const float approach = -(v + report.spin.Cross(r)).Dot(normal);
-            if (approach <= 0) continue;
-            // Normal effective mass at the contact centroid, capped at
-            // incoming translational energy. Tangential speed alone cannot break a board.
-            const Vec3 arm = r.Cross(normal);
-            const float inv = body.GetMotionProperties()->GetInverseMass();
-            const float k = inv + arm.Dot(body.GetInverseInertia().Multiply3x3(arm));
-            Strike hit{tag - 2, source, 0.5f * std::min(approach * approach / k, v.LengthSq() / inv), {}};
+            const float energy = strike_energy(center / float(n), normal.Normalized(),
+                Vec3(body.GetCenterOfMassPosition()), v, report.spin,
+                body.GetMotionProperties()->GetInverseMass(), body.GetInverseInertia());
+            Strike hit{tag - 2, source, energy, {}};
             store(hit.velocity, v);
             strikes.push_back(hit);
         }
@@ -298,6 +305,17 @@ struct World {
 };
 } // namespace
 
+// Analytic controls for --landing. A 2 kg body, inverse inertia 1,
+// 4 m/s incoming. Offset the centre one metre from the contact line.
+API int contacts_energy_control() {
+    auto energy = [](float offset, float speed, float spin) {
+        return strike_energy(Vec3(2,0,0), Vec3::sAxisY(), Vec3(2-offset,0,0),
+                             Vec3(0,speed,0), Vec3(0,0,spin), 0.5f, Mat44::sIdentity());
+    };
+    return energy(0,-4,0) == 16 && energy(0,4,0) == 16 &&
+           std::abs(energy(1,-4,0) - 16.0f/3) < 1e-5f &&
+           energy(1,-4,4) == 0 && energy(1,-4,-8) == 16;
+}
 API void contacts_init() {
     RegisterDefaultAllocator();
     Factory::sInstance = new Factory;

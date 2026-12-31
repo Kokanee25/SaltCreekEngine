@@ -17,6 +17,7 @@ use shots::Bullet;
 pub use shots::{Impact, BORE_RADIUS};
 
 type Id = usize;
+const QUEUE_BUDGET: usize = 120;
 
 #[derive(Clone)]
 struct Bearing {
@@ -259,29 +260,30 @@ impl Instance<'_> {
         if self.changes.len() > 48 {
             // A broad command hands even the first analysis to the queue.
             let n = self.mark();
-            self.schedule(n, true);
+            self.schedule(n, 0);
         } else {
             self.round(true);
         }
     }
     fn round(&mut self, immediate: bool) {
         self.next = None;
-        // Small changes can finish on the command tick. Each successful
-        // round consumes a previously live member, so this terminates.
-        let mut budget: usize = if immediate { 90 } else { 0 };
+        let mut budget: usize = if immediate { 90 } else { QUEUE_BUDGET };
+        let mut work = if immediate { self.mark() } else { 0 };
         loop {
-            let work = self.mark();
-            budget = budget.saturating_sub(work + 1);
+            // Each productive round consumes at least one live member.
+            // A command pays for the solve directly. In the queue the
+            // worker delay for the rows due this tick has already elapsed.
+            budget = budget.saturating_sub(if immediate { work + 1 } else { 50 });
             self.update();
             if !self.apply_round() {
                 return;
             }
-            if budget == 0 {
-                break;
+            work = self.mark();
+            if budget == 0 || (!immediate && work > 0) {
+                self.schedule(work, budget);
+                return;
             }
         }
-        let n = self.mark();
-        self.schedule(n, immediate);
     }
     fn apply_round(&mut self) -> bool {
         let mut worst = None;
@@ -304,15 +306,21 @@ impl Instance<'_> {
             self.drop_unsupported()
         }
     }
-    fn schedule(&mut self, n: usize, immediate: bool) {
-        // Every continuation has removed at least one previously live member.
-        // Slice the work over ticks, never discard a pending collapse.
-        // Deterministic queue: 120 work units per tick, 50 already
-        // spent when continuing a round. Preparing 150 rows costs 25
-        // units; the final partial slice can dispatch in that same tick.
-        let available = if immediate { 750 } else { 450 };
-        let prepare = n.saturating_sub(available).div_ceil(750) as u32;
-        self.next = Some(self.tick + u32::from(immediate) + prepare + 1 + n as u32 / 200);
+    fn schedule(&mut self, n: usize, remaining: usize) {
+        // No budget means a handoff to the next tick. Preparation takes
+        // 25 units per 150 rows. A partial slice can still dispatch.
+        let handoff = u32::from(remaining == 0);
+        let budget = if remaining == 0 {
+            QUEUE_BUDGET
+        } else {
+            remaining
+        };
+        let available = budget.div_ceil(25) * 150;
+        let per_tick = QUEUE_BUDGET.div_ceil(25) * 150;
+        let prepare = n.saturating_sub(available).div_ceil(per_tick) as u32;
+        // An empty check has no worker to wait for.
+        let worker = u32::from(n != 0) + n as u32 / 200;
+        self.next = Some(self.tick + handoff + prepare + worker);
     }
     pub fn pending(&self) -> bool {
         self.next.is_some() || !self.changes.is_empty()
@@ -345,7 +353,18 @@ impl Instance<'_> {
             self.advance(b)
         }
         if self.next == Some(self.tick) {
-            self.round(false);
+            // A strike can arrive while the worker is busy. Discard the
+            // stale result on its due tick and dispatch the replacement.
+            let rows = if self.changes.is_empty() {
+                0
+            } else {
+                self.mark()
+            };
+            if rows > 0 {
+                self.schedule(rows, QUEUE_BUDGET);
+            } else {
+                self.round(false);
+            }
         }
         self.tick += 1;
     }

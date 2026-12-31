@@ -189,6 +189,151 @@ fn landing_threshold_releases_the_remaining_span_once() {
 }
 
 #[test]
+fn releasing_a_group_rechecks_its_surviving_neighbours() {
+    let mut b = fixture(false);
+    let beam = b.index("beam").unwrap();
+    let left = b.index("left").unwrap();
+    let right = b.index("right").unwrap();
+    // Six hundred grounded members touch the beam without supporting it.
+    // One neighbour is shared with a foot. Charge each surviving row once.
+    for i in 0..600 {
+        let mut m = b.members[right].clone();
+        m.name = format!("side{i:03}").into();
+        m.incoming.clear();
+        let id = b.len();
+        b.members[beam].touches.push(id);
+        if i == 0 {
+            b.members[left].touches.push(id);
+            m.touches.push(left);
+        }
+        b.members.push(m);
+    }
+    let mut h = b.spawn();
+    h.release(&[left, right]);
+    assert_eq!(h.dropped(), 1);
+    // The detached group was already unsupported. Its release still costs
+    // the command handoff, one worker tick and three 200-row slices.
+    assert_eq!(h.next, Some(5));
+    for _ in 0..5 {
+        h.step(None);
+        assert!(h.pending());
+    }
+    h.step(None);
+    assert!(!h.pending());
+    assert_eq!(h.failures(), &[(0, left), (0, right), (0, beam)]);
+    assert_eq!(h.residual(), (0, 0));
+}
+
+#[test]
+fn empty_rechecks_share_a_tick_until_the_round_budget_runs_out() {
+    let mut b = fixture(false);
+    let beam = b.index("beam").unwrap();
+    let support = b.index("left").unwrap();
+    let side = b.index("right").unwrap();
+    let mut release = vec![support];
+    for i in 0..48 {
+        let mut m = b.members[support].clone();
+        m.name = format!("foot{i}").into();
+        m.incoming.clear();
+        m.touches.clear();
+        release.push(b.len());
+        b.members.push(m);
+    }
+    b.members[beam].capacity = None;
+    // A queued release of four disconnected groups of 40. Only the
+    // third group borders live structure, so only it needs a worker.
+    for group in 0..4 {
+        let first = b.len();
+        for j in 0..40 {
+            let mut m = b.members[beam].clone();
+            m.name = format!("loose{group}_{j}").into();
+            let id = b.len();
+            m.supports.retain(|link| link.lower == support);
+            m.supports[0].edge = b.edges;
+            b.members[support].incoming.push(Incoming {
+                upper: id,
+                edge: b.edges,
+                t: 0.,
+            });
+            b.edges += 1;
+            m.touches = vec![support];
+            b.members[support].touches.push(id);
+            if j > 0 {
+                m.touches.push(first);
+                b.members[first].touches.push(id);
+            }
+            if group == 2 && j == 0 {
+                m.touches.push(side);
+                b.members[side].touches.push(id);
+            }
+            b.members.push(m);
+        }
+    }
+    let mut h = b.spawn();
+    h.release(&release);
+    let first_tick = h.next.unwrap();
+    for _ in 0..first_tick {
+        h.step(None);
+    }
+    h.step(None);
+    assert_eq!(h.dropped(), 120);
+    // Three rounds cost 150 units. Preparation starts next tick, then
+    // the worker returns two ticks after release starts.
+    assert_eq!(h.next, Some(first_tick + 2));
+    h.step(None);
+    assert_eq!(h.dropped(), 120);
+    h.step(None);
+    assert_eq!(h.dropped(), 160);
+    assert_eq!(h.failures()[release.len() + 120].0, first_tick + 2);
+    assert!(!h.pending());
+    assert_eq!(h.residual(), (0, 0));
+}
+
+#[test]
+fn dispatch_deadlines_cover_partial_slices_and_exhausted_ticks() {
+    let b = fixture(false);
+    let mut h = b.spawn();
+    // Row counts alone test the queue arithmetic, independent of a solve.
+    for (rows, remaining, delay) in [
+        (0, 0, 1),
+        (150, 20, 1),
+        (151, 20, 2),
+        (450, 70, 3),
+        (451, 70, 4),
+        (2682, 70, 17),
+        (3705, 70, 24),
+        (452, 70, 4),
+        (1080, 0, 8),
+        (607, 70, 5),
+    ] {
+        h.schedule(rows, remaining);
+        assert_eq!(h.next, Some(delay), "{rows} rows, {remaining} units left");
+    }
+}
+
+#[test]
+fn landing_during_a_queued_check_does_not_apply_old_loads() {
+    let b = fixture(false);
+    let mut h = b.spawn();
+    let left = b.index("left").unwrap();
+    let beam = b.index("beam").unwrap();
+    // A previous analysis is due on tick 2. The landing breaks a foot
+    // immediately. Its overload must wait for the replacement analysis.
+    h.next = Some(2);
+    h.land(&[(left, 100., Vec3::NEG_Y)], 30000.);
+    assert_eq!(h.failures(), &[(0, left)]);
+    assert_eq!(h.next, Some(2));
+    for _ in 0..3 {
+        h.step(None);
+    }
+    assert_eq!(h.next, Some(3));
+    assert_eq!(h.failures(), &[(0, left)]);
+    h.step(None);
+    assert_eq!(h.failures(), &[(0, left), (3, beam)]);
+    assert_eq!(h.struck(), 1);
+}
+
+#[test]
 fn a_queue_longer_than_sixty_four_rounds_drains() {
     let mut b = fixture(false);
     let left = b.index("left").unwrap();

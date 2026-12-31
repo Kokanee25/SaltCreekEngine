@@ -4,6 +4,8 @@ use super::*;
 use serde_json::json;
 
 pub fn run() {
+    let trace = std::env::args_os().any(|arg| arg == "--trace");
+    contacts::check_strike_energy();
     contacts::joist_landing();
     let mut rows = vec![];
     let identity = json!({"p":[0,0,0],"basis":[[1,0,0],[0,1,0],[0,0,1]]});
@@ -57,7 +59,7 @@ pub fn run() {
         for t in 0..120 {
             h.step(None);
             w.advance(&h, t);
-            w.feedback(&mut h);
+            w.feedback(&mut h, trace.then_some(("landing", t)));
             if t < 20 {
                 assert_eq!(h.struck(), 0);
                 assert!(!h.pieces()[1].retired);
