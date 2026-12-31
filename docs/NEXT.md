@@ -1,6 +1,17 @@
-# Occidental decision checklist
+# SaltCreekEngine master list
 
-Salt Creek stays in Godot. Use one active branch, verify each change and merge or close it before starting another. Publish the machine, test conditions, outcomes and costs with each significant change. No decorating. Hold new rendering work until the full simulation test below is published.
+**Resume here · Step 5 is on hold.** Sean will confirm when Western [#2324](https://github.com/Kokanee25/Western/issues/2324) and the run-to-completion collapse decision in [#2323](https://github.com/Kokanee25/Western/issues/2323) have both landed. Wait for that confirmation. Then verify a Western revision containing both changes before exporting or repeating the comparison. A green engine build does not lift this hold.
+
+[Current evidence](#current-evidence) · [Next tests](#before-rendering) · [Balcony experiment](#balcony-sag-and-progressive-failure) · [Native rendering](#native-window-and-path-tracing) · [Full game inventory](SYSTEMS.md) · [Session handoff](#session-handoff)
+
+Salt Creek stays in Godot. This experiment asks whether the same damage and destruction can run with less memory and CPU time while delivering the intended lighting. Keep one working branch. Finish or close the current pull request before starting another. Hold new rendering work and dressing until the full simulation comparison and scale test are published.
+
+## Current evidence
+
+- [x] [Foundation collisions and historical 50-building trials](FOUNDATIONS.md) merged in [#31](https://github.com/Kokanee25/SaltCreekEngine/pull/31). Those trials stop structural damage at the old cutoff.
+- [x] [#32](https://github.com/Kokanee25/SaltCreekEngine/pull/32) implements falling assemblies, damage from landing impacts and a Rust queue without the 64-round limit. [Tested revision](https://github.com/Kokanee25/SaltCreekEngine/commit/f657c45fee74bd318bba4ebc431dfe20475d33ac) · [Report](COLLAPSE.md) · [All 12 cases](COLLAPSE.csv). Check the PR for merge status.
+- [x] Western 9079 baseline across 25,276 members. All 136 sole-support failures matched by ID, order and tick. Nine of twelve structural tests matched the failed IDs, seven also matched order and tick. Four references required a local workaround to keep Godot running. Preserve these numbers as historical evidence.
+- [ ] Full agreement remains open. Recheck the two Occidental corners and the hotel's far corner first. The latter had equal totals but one different member. Compare timing at the hotel and barber's near corners. Shot sequences matched 14 of 17. Investigate mismatches before tuning.
 
 ## Phase 1 status
 
@@ -8,18 +19,38 @@ Salt Creek stays in Godot. Use one active branch, verify each change and merge o
 | --- | --- |
 | JavaScript walk, board shots, damage lighting, collapse | Browser prototype only |
 | CPU and Vulkan studies | Offline still images only |
-| Native Rust simulation | [Western structural replay through fragment release](WESTERN-SCALE.md) and a separate browser regression |
-| Performance evidence | [Local Intel UHD trials](BENCHMARKS.md) and [CPU measurements](SCALE.md) only |
+| Native Rust simulation | [Headless structural replay and Jolt contacts](COLLAPSE.md) |
+| Performance evidence | [Browser trials](BENCHMARKS.md) and [historical headless trials](FOUNDATIONS.md) |
 | Shadow PC and gaming desktop | Unmeasured |
 | Native playable Occidental | Outstanding |
 
 ## Before rendering
 
-1. Keep browser timing reproducible at 720p and 1080p. Include the view through the door, east wall, six shots and a separate corner release. Reject wrong outcomes. Keep the game checks on pull requests and main.
-2. When Shadow is available, repeat with default pacing and the frame-limit flags disabled. Verify the graphics adapter and publish the reviewed results separately. Keep software-renderer runs for correctness only. This action can wait while simulation work proceeds.
-3. The [private 9079 export](OCCIDENTAL-EXPORT.md) and [first real-member stress test](WESTERN-SCALE.md) are complete. Reordering passes. Identity across authored edits remains untested.
-4. Finish task 8. The 60 Hz Rust build matches the recorded shots, failure ticks and fragment launches. [Contact and sleep comparison](CONTACTS.md) reproduced 107/159 sleep histories. Resolve divergent contacts and add voxel damage. Keep the browser's separate 14-tick settling difference visible.
-5. The 1, 5, 20 and 50 copy runs now include post-release motion. Repeat after physics corrections. Keep the separate forced break. Add a verified full wall fall. Measure one active building and all active. Target 1 ms for intact and impact ticks, 4 ms for collapse. A single release already exceeds budget. A wrong outcome invalidates a timing.
+1. Keep the [browser regression](RUNTIME.md) on PRs and main. Test the doorway, east wall, six shots and separate corner release at 720p and 1080p. Keep its 14-tick settling difference visible.
+2. When Shadow is available, repeat with default pacing and frame-limit flags disabled. Verify the adapter and publish reviewed results. This can wait. Reserve the mini PC and software adapters for diagnostics. Never use their timings as a gaming standard or equate 60 simulation ticks with 60 fps.
+3. Preserve stable member IDs through import. The [9079 export](OCCIDENTAL-EXPORT.md) and [initial scale test](WESTERN-SCALE.md) support reordered input. Identity across authored edits still needs a test.
+4. Track remaining Rust physics work separately. Check material resistance and shot timing, cut and hole geometry, collision shapes, debris sleep, contact order and breakup of falling groups on impact. Retain the [archived contact control](CONTACTS.md) for regression checks.
+5. **Blocked on Western and Sean's confirmation.** Follow the comparison below. Keep the old 4 ms collapse target parked. No decision about playability follows from this headless run.
+
+### Step 5 comparison and scale test
+
+- [ ] Record both repository revisions and the actual Western build. Capture fresh Occidental, hotel and barber exports from the same merged Western revision. Use its normal queue without the local workaround. Keep private captures and per-member traces local. If unavailable, regenerate them from Western rather than inferring members from geometry.
+- [ ] Run the same loads, seeded shots, forced break, sole-support loss and near and far releases on each side. Use [the live study](COLLAPSE.md#reproduce). Check IDs, order, ticks, lost bearings, residual loads, hanging members, impacts and bodies at rest. Record the first disagreement. A timeout or a wrong outcome invalidates a performance comparison.
+- [ ] Repeat with 1, 5, 20 and 50 Occidentals, one active and all active. Verify intact, shot, forced break and a full wall collapse. Run three trials, reporting mean, p95 and worst step time, bytes per member including links, peak process memory and active bodies. Time both implementations on the same machine before assigning a bottleneck.
+- [ ] Publish aggregate outcomes, conditions and limitations. Keep the archived results separate. Review the remaining differences before opening the native window.
+
+## Balcony sag and progressive failure
+
+**Proposed after the Western comparison.** Keep the rigid baseline reproducible. This is an optional experiment, separate from matching Western. No deformation solver has been implemented here.
+
+Western checks bending stress and joint capacity. Released rigid beams can swing down. Ageing can give timber a pre-existing curve. None of those behaviours demonstrates a supported beam flexing under a changing load. See the Western [load check](https://github.com/Kokanee25/Western/blob/bb4d5888cbe5056ba3b00d2fc754841b8cd9d34a/src/structures/structural_analysis.gd#L979-L994), [balcony joints](https://github.com/Kokanee25/Western/blob/bb4d5888cbe5056ba3b00d2fc754841b8cd9d34a/src/structures/building_stairs.gd#L202-L211) and [ageing](https://github.com/Kokanee25/Western/blob/bb4d5888cbe5056ba3b00d2fc754841b8cd9d34a/src/structures/building_age.gd#L14-L20).
+
+**Test scene** — remove one balcony post. Measure the free edge as weight shifts. Move a known load across the deck, remove it, then overload the damaged bay. Let the remaining connections determine whether it recovers, hangs, twists or tears away.
+
+- [ ] Start with a single supported beam. Check deflection against a known elastic solution. Vary span, section, wood stiffness and weight. Verify recovery after unloading below the damage threshold.
+- [ ] Test joist flex, board separation, fastener slip and pull-out, splitting and partial attachment. Transfer detached pieces into the existing rigid-body simulation once. Record displacement, joint forces, failure order and residual deformation.
+- [ ] Keep the visible deck, foot placement, collision and shot rays aligned as it moves. Check an undamaged neighbouring bay and compare the same replay with deformation disabled.
+- [ ] Try waking only affected spans. Measure memory, awake members and step cost against the rigid baseline before considering wider use.
 
 ## Native window and path tracing
 
@@ -48,3 +79,9 @@ Implement from published ideas and cite the source beside each implementation. V
 
 - Keep the [Western system inventory](SYSTEMS.md) separate from the capabilities demonstrated here. Confirm the repository licence with the owner and verify shader attribution before adding licensing claims.
 - For Western, prepare design notes on the damage-aware lighting grid, fixed-exposure comparisons, Rust wall records and replay validation. Include measured costs and limits before proposing adoption. Changes to Western require a separate decision.
+
+## Session handoff
+
+1. Read this page, [AGENTS.md](../AGENTS.md) and [README.md](../README.md). Check the open PR, current branch, latest owner feedback and CI. If the PR has a newer version of this page, read it before resuming. Verify claims against the relevant commit.
+2. Keep this file as the master list. Record decisions, new ideas, open discrepancies, blockers and the next action as they arise. Link detailed evidence instead of duplicating reports. Keep proposed work separate from tested features. Use [SYSTEMS.md](SYSTEMS.md) for the wider game inventory, including fire, cloth, characters, sound, saves and tools.
+3. Before handoff, update the top of this page if the next action or hold changed. Save changes on the active branch and verify the GitHub revision and checks. State which evidence is local only and what remains unverified. Never put private game assets, captures, local paths, credentials or private reports here.

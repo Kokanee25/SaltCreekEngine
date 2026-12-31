@@ -1,5 +1,7 @@
 # SaltCreekEngine
 
+**[Master list and session handoff](docs/NEXT.md)** · [Game systems](docs/SYSTEMS.md) · [Test results](docs/COLLAPSE.md)
+
 An experiment with one playable WebGL 2 saloon, a headless Rust replay and two offline still studies. Salt Creek remains in Godot. A native playable build is outstanding.
 
 ## Collapse through stability
@@ -40,7 +42,7 @@ Windows, Intel N100, Intel UHD Graphics, Chrome 159.0.8154.113 headless, WebGL 2
 
 **Rust CPU test.** On the same N100, 50 copies of the prototype held 78,450 boards and 10,400 assemblies in 5.06 MiB of model data. Process peak was 11.46 MiB. Releasing all 50 corners together took 2.78 ms on the worst tick. All failure IDs and ticks matched the browser. Simplified debris settled 14 ticks early. No graphics, furnishing or character costs are included.
 
-[Browser measurements](docs/BENCHMARKS.md) · [75 trial results](docs/BROWSER-TRIALS.csv) · [Rust scale test](docs/SCALE.md) · [Decision checklist](docs/NEXT.md) · [Private export format](docs/OCCIDENTAL-EXPORT.md) · [System map](docs/SYSTEMS.md)
+[Browser measurements](docs/BENCHMARKS.md) · [75 trial results](docs/BROWSER-TRIALS.csv) · [Rust scale test](docs/SCALE.md) · [Private export format](docs/OCCIDENTAL-EXPORT.md) · [System map](docs/SYSTEMS.md)
 
 The first native gameplay image is planned as a compute path trace. Work on that window waits for post-release physics and a repeat of the full CPU test.
 
