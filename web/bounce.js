@@ -5,15 +5,19 @@ function voxelRoom(scene){
   const voxels=new Uint8Array(w*h*d*4);
   const clamp=(x,n)=>Math.max(0,Math.min(x,n-1));
   // One simplified, opaque diffuse colour per occupied cell.
-  function stamp(o){
+  function stamp(o,clip){
     const {c,size,h:half,mat,q}=o;
     if(o.removed||o.type===3||[3,4,6,8,18,20,21,22].includes(mat))return;
     const [u,v,t]=size;
     if(c[0]+u< -1.5||c[0]-u>15.3||c[1]-v>9.6||c[1]+v<.3||c[2]-t>22.8||c[2]+t< -1.2)return;
     if(!o.board&&u*v+u*t+v*t<.015)return;
-    const lx=clamp(Math.floor((c[0]-u)/step+10),w),hx=clamp(Math.floor((c[0]+u)/step+10),w);
-    const ly=clamp(Math.floor((c[1]-v)/step),h),hy=clamp(Math.floor((c[1]+v)/step),h);
-    const lz=clamp(Math.floor((c[2]-t)/step+8),d),hz=clamp(Math.floor((c[2]+t)/step+8),d);
+    const lx=Math.max(clip?.x??0,clamp(Math.floor((c[0]-u)/step+10),w));
+    const hx=Math.min(clip?.right??w-1,clamp(Math.floor((c[0]+u)/step+10),w));
+    const ly=Math.max(clip?.y??0,clamp(Math.floor((c[1]-v)/step),h));
+    const hy=Math.min(clip?.top??h-1,clamp(Math.floor((c[1]+v)/step),h));
+    const lz=Math.max(clip?.z??0,clamp(Math.floor((c[2]-t)/step+8),d));
+    const hz=Math.min(clip?.back??d-1,clamp(Math.floor((c[2]+t)/step+8),d));
+    if(lx>hx||ly>hy||lz>hz)return;
     const [r,g,b]=mat===23?[.43,.25,.14]:o.record.subarray(12,15);
     const rotated=Math.abs(q[0])+Math.abs(q[1])+Math.abs(q[2])>.001;
     const [a,e,f,s]=q;
@@ -42,7 +46,21 @@ function voxelRoom(scene){
     for(const o of boards)stamp(o);
     return voxels;
   }
-  return {w,h,d,step,rebuild};
+  // Restore the static layer, then replay all overlapping members in
+  // authored order. Adjacent planks can occupy the same 15 cm cell.
+  function removeBoard({c,size}){
+    const cell=(i,sign,offset,n)=>clamp(Math.floor((c[i]+sign*size[i])/step+offset),n);
+    const box={x:cell(0,-1,10,w),right:cell(0,1,10,w),
+      y:cell(1,-1,0,h),top:cell(1,1,0,h),z:cell(2,-1,8,d),back:cell(2,1,8,d)};
+    const width=box.right-box.x+1,height=box.top-box.y+1,depth=box.back-box.z+1;
+    for(let z=box.z;z<=box.back;z++)for(let y=box.y;y<=box.top;y++){
+      const i=4*(box.x+w*(y+h*z));
+      voxels.set(fixed.subarray(i,i+4*width),i);
+    }
+    for(const o of boards)stamp(o,box);
+    return {x:box.x,y:box.y,z:box.z,width,height,depth,voxels};
+  }
+  return {w,h,d,step,rebuild,removeBoard};
 }
 if(typeof module!=='undefined')module.exports={voxelRoom};
 
@@ -204,7 +222,20 @@ function bounceVolume(gl,scene,program,quad,loc,main){
   return (game,sun,setup,night,settled,energy)=>{
     if(revision!==game.revision||settled){
       gl.activeTexture(gl.TEXTURE0);
-      gl.texSubImage3D(gl.TEXTURE_3D,0,0,0,0,grid.w,grid.h,grid.d,gl.RGBA,gl.UNSIGNED_BYTE,grid.rebuild());
+      const edit=!settled&&Live.isolatedBoard(game,revision);
+      if(edit?.board){
+        const {x,y,z,width,height,depth,voxels}=grid.removeBoard(edit.hit.obj);
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH,grid.w);
+        gl.pixelStorei(gl.UNPACK_IMAGE_HEIGHT,grid.h);
+        gl.texSubImage3D(gl.TEXTURE_3D,0,x,y,z,width,height,depth,gl.RGBA,gl.UNSIGNED_BYTE,
+          voxels,4*(x+grid.w*(y+grid.h*z)));
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH,0);
+        gl.pixelStorei(gl.UNPACK_IMAGE_HEIGHT,0);
+      }else if(!edit){
+        gl.texSubImage3D(gl.TEXTURE_3D,0,0,0,0,grid.w,grid.h,grid.d,gl.RGBA,gl.UNSIGNED_BYTE,grid.rebuild());
+      }
+      // A through-hole is finer than the occupancy grid. Its shadow map
+      // still changes, so run the same lighting passes for both hit types.
       transition=revision!==-1;
       revision=game.revision;phase=0;
     }

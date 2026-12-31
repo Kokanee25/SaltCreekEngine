@@ -468,10 +468,7 @@ function renderer(canvas, scene, textures) {
   function shadows(game,sun,sameSun,moving){
     // Only one recorded removal can be updated incrementally. Reset,
     // multiple edits between frames and the initial draw need a full map.
-    const house=game.building;
-    const isolated=!house||(!house.fallen.length&&!house.pending&&!house.active.length&&
-      (game.last?.hole||game.last?.board));
-    const edit=isolated&&game.revision===rev+1?game.last:null;
+    const edit=game.building?Live.isolatedBoard(game,rev):game.revision===rev+1?game.last:null;
     const removed=edit&&(edit.board||edit.support||edit.hole||edit.glass)?edit.hit.obj:null;
     let region,bounds=null;
     const sx=sun[0]/sun[1],sz=sun[2]/sun[1];

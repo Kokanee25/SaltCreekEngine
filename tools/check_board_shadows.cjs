@@ -8,7 +8,8 @@ async function run(){
   const html=fs.readFileSync(process.argv[2]||'out/live/index.html','utf8')
     .replace('function shadows(game,sun,sameSun,moving){',
       'window.forceFull=()=>{rev=-1;};function shadows(game,sun,sameSun,moving){')
-    .replace('if(milestone)runMilestone(', 'window.test={game,draw,survey,release,reset};return;if(milestone)runMilestone(');
+    .replace('if(milestone)runMilestone(',
+      'window.test={game,draw,survey,release,reset,grid:voxelRoom(scene)};return;if(milestone)runMilestone(');
   const browser=await chromium.launch({channel:'chrome',headless:true});
   try{
     const page=await browser.newPage({viewport:{width:640,height:360},offline:true});
@@ -17,8 +18,30 @@ async function run(){
     await page.goto('https://test.invalid/?bench#building');
     await page.waitForFunction(()=>window.test&&window.forceFull);
     const rows=await page.evaluate(()=>{
-      const {game,draw,survey,reset,release}=window.test;
+      const {game,draw,survey,reset,release,grid}=window.test;
       const gl=document.querySelector('#game').getContext('webgl2');
+      const upload=gl.texSubImage3D.bind(gl),volume=gl.createFramebuffer();
+      let bytes=0;
+      gl.texSubImage3D=(...args)=>{
+        if(args[0]===gl.TEXTURE_3D)bytes+=4*args[5]*args[6]*args[7];
+        upload(...args);
+      };
+      function verifyVolume(){
+        // Read back every layer, including unchanged neighbours. Checking
+        // the CPU buffer alone cannot detect an incorrect upload stride.
+        const {w,h,d}=grid,expected=grid.rebuild(),slice=new Uint8Array(4*w*h);
+        gl.activeTexture(gl.TEXTURE0);
+        const tex=gl.getParameter(gl.TEXTURE_BINDING_3D);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER,volume);
+        for(let z=0;z<d;z++){
+          gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER,gl.COLOR_ATTACHMENT0,tex,0,z);
+          gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,slice);
+          for(let i=0;i<slice.length;i++)if(slice[i]!==expected[z*slice.length+i])
+            throw Error('Volume mismatch in layer '+z+' at byte '+i);
+        }
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER,null);
+        if(gl.getError())throw Error('Volume read failed');
+      }
       const program=gl.createProgram(),fb=gl.createFramebuffer(),sampler=gl.createSampler();
       gl.samplerParameteri(sampler,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
       gl.samplerParameteri(sampler,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
@@ -64,10 +87,13 @@ async function run(){
       const rows=[];
       let previous;
       function compare(label){
+        bytes=0;
         const calls=draw(game),sun=read(10,2048,2048),lamp=read(11,1152,1536);
+        verifyVolume();
+        const uploadBytes=bytes;
         window.forceFull();
         const full=draw(game);
-        rows.push({label,calls,full,sunErrors:diff(sun,read(10,2048,2048)),
+        rows.push({label,calls,full,uploadBytes,sunErrors:diff(sun,read(10,2048,2048)),
           lampErrors:diff(lamp,read(11,1152,1536)),lampChanges:previous?diff(previous,lamp):0});
         previous=lamp;
       }
@@ -97,6 +123,9 @@ async function run(){
     for(const r of rows){
       assert.equal(r.lampErrors,0,r.label+' lamp');
       assert.equal(r.sunErrors,0,r.label+' sunlight');
+      if(r.label.endsWith('hole'))assert.equal(r.uploadBytes,0);
+      else if(r.label.endsWith('removal'))assert.ok(r.uploadBytes>0&&r.uploadBytes<4096);
+      else assert.equal(r.uploadBytes,112*64*160*4);
     }
     for(const r of rows.slice(1,3)){
       assert.equal(r.lampChanges,0);

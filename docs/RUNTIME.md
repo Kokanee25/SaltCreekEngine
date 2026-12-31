@@ -32,3 +32,9 @@ Three trials use the Performance preset at a fixed 1280 × 720 with adaptive sca
 The output in `out/milestone.json` stores each frame as [interval in ms, WebGL draw submissions]. FPS is frame count divided by elapsed seconds. Use nearest-rank p95, maximum interval, mean and peak draws, and peak observed JS heap. Frame intervals include browser scheduling. They are not GPU timings. JS heap estimates exclude GPU memory and much of the browser.
 
 On Windows run `node tools/bench_milestone.cjs --memory` separately for peak private committed bytes across the isolated Chrome process group. This includes browser overhead and the GPU process. It does not measure resident RAM or VRAM. Sampling can miss brief peaks. Keep raw output local in `out/milestone-memory.json`. Compare timing from the uninstrumented pass.
+
+## Verify localized damage
+
+Run `node tools/check_board_shadows.cjs` against the packed game with Playwright and Chrome. This separate correctness test reads back the sun and lamp depth maps at the same simulation tick as a full redraw. It compares every layer of the GPU occupancy texture with a CPU rebuild. Readback stalls make this test unsuitable for timing.
+
+One board on a stable frame can update a bounded region. A through-hole changes the shadow geometry while leaving the coarse 15 cm lighting cells intact. Removing the board restores the fixed layer and overlapping members inside its bounds. Both events refresh indirect lighting. Multiple edits between frames, overload, support failure, collapse and reset use the full update path. The solver still recomputes load and checks for overload on every removal.

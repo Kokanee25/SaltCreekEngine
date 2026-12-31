@@ -334,11 +334,26 @@ console.log('Passed entrance, breach, independent supports, collapse, debris col
   assert.ok(!b.pending&&!b.active.length);
   player.reset();
   assert.deepEqual(signature(),rest);
+  const incremental=voxelRoom(world),reference=voxelRoom(world);
+  incremental.rebuild();
+  // Include both wall directions, upper and lower walls and overlapping
+  // cells. Compare every byte against a fresh full-volume rebuild.
+  const planks=world.objects.filter(o=>o.board);
+  for(let i=0;i<planks.length;i+=61){
+    const o=planks[i];o.removed=true;
+    const patch=incremental.removeBoard(o);
+    assert.deepEqual(patch.voxels,reference.rebuild(),'Grid mismatch at board '+o.id);
+  }
+  player.reset();
+  const beforePiercing=incremental.rebuild().slice();
   for(let i=0;i<360;i++)player.tick(0,1);
   assert.ok(player.entered);
   player.aimAt([12.8,2.2,7]);
   const hit=player.cast().obj,panel=hit.assembly;
+  const beforeHole=player.revision;
   assert.ok(player.fire().hole);
+  assert.ok(Live.isolatedBoard(player,beforeHole).hole);
+  assert.deepEqual(beforePiercing,reference.rebuild(),'A hole leaves the coarse occupancy grid unchanged');
   assert.equal(panel.lost,0);
   run(22);
   player.aimAt([12.8,2.5,7]);
@@ -348,9 +363,15 @@ console.log('Passed entrance, breach, independent supports, collapse, debris col
   run(22);
   assert.equal(player.revision,beforeRemoval+1,'A stable board edit must not issue a second scene invalidation');
   assert.equal(player.last.hit.obj,hit);
+  assert.ok(Live.isolatedBoard(player,beforeRemoval).board);
+  assert.equal(Live.isolatedBoard(player,beforeHole),null,'Two edits require a full update');
+  const patch=incremental.removeBoard(hit);
+  assert.ok(patch.width*patch.height*patch.depth*4<4096);
+  assert.deepEqual(patch.voxels,reference.rebuild());
   assert.ok(!b.pending&&b.stress<=1&&panel.ratio<=b.stress);
   for(const o of panel.parts)if(o.board&&!o.removed){o.removed=true;b.damage(o);}
   assert.ok(b.pending,'An overloaded panel must wake the solver');
+  assert.equal(Live.isolatedBoard(player,beforeRemoval),null);
   run(180);
   assert.ok(panel.failed&&!b.active.length);
   player.reset();

@@ -512,6 +512,13 @@ const Live = (() => {
       return event;
     }
   }
-  return {Game,unpack,add,sub,mul,cross,unit,axis,conj,rotate,step,clamp};
+  // Revisions are per consumer. Only a single edit on a fully supported
+  // building may be bounded by the board's original volume.
+  function isolatedBoard(game,revision){
+    const b=game.building,e=game.last;
+    return revision>=0&&game.revision===revision+1&&b&&!b.fallen.length&&!b.pending&&
+      !b.active.length&&(e?.hole||e?.board)?e:null;
+  }
+  return {Game,unpack,add,sub,mul,cross,unit,axis,conj,rotate,step,clamp,isolatedBoard};
 })();
 if(typeof module!=='undefined')module.exports=Live;
