@@ -178,11 +178,14 @@ const surfaceShader=`#version 300 es
   vec3 label(vec3 p,vec3 c){
     if(world.x<.8){
       float id=floor(key*6.);
-      float az=atan(p.z,p.x)+.68*(key-.5);
+      float turn=sin(21.*(world.z-p.z)+9.*(world.y-p.y));
+      float az=atan(p.z,p.x)+turn*(key>.85?2.7:1.13);
       vec2 uv=vec2(.5-az*.352,.5-.5*p.y/halfDim.y);
       if(abs(az)>1.42)return vec3(.027,.016,.007);
       vec4 tile=vec4(512.+256.*mod(id,2.),512.+168.*floor(id/2.),256.,168.);
-      return printed(uv,tile,1.)*(.37+.48*texture(soil,uv).r);
+      float grime=texture(soil,uv*1.3+key).r;
+      float edge=smoothstep(.38,.51,abs(uv.y-.5));
+      return printed(uv,tile,1.)*(.27+.57*grime)*(1.-.5*edge*grime);
     }
     vec2 t=vec2(fract((-atan(p.z,p.x)-.8)/3.141593+.5)-.5,p.y/.076);
     vec2 a=abs(t);
@@ -296,8 +299,15 @@ const surfaceShader=`#version 300 es
           vec2 t=p.xz;
           float fibres=texture(wood,t*vec2(3.8,.92)).r;
           float grit=texture(soil,t*7.).r;
+          // Old rings lose their clear coat unevenly. Break the outlines
+          // with the same varnish variation as the damp glass edge.
+          vec2 old=t-vec2(2.584,5.705);
+          float oldRing=abs(length(old)-.038+.0012*(grit-.5));
+          oldRing=min(oldRing,abs(length(t-vec2(2.41,5.826))-.041+.001*(grit-.5)));
+          oldRing=min(oldRing,abs(length(t-vec2(2.654,5.083))-.035+.002*(grit-.5)));
           float d=min(abs(length(t-vec2(2.731,5.482))-.034),abs(length(t-vec2(2.665,5.221))-.037));
           float ring=(1.-smoothstep(.0004,.0022,d+.002*(grit-.41)))*smoothstep(.28,.64,grit);
+          ring=max(ring,(1.-smoothstep(.0003,.0035,oldRing))*smoothstep(.25,.58,grit));
           float cut=scratch(t,vec2(.87,.5))+scratch(t,vec2(-.24,.97))+scratch(t,vec2(.42,-.91));
           // The finish wears through on the customer side. The damp edge
           // of the last glass interrupts the grain and sharpens reflections.
@@ -316,7 +326,10 @@ const surfaceShader=`#version 300 es
           c*=mix(vec3(1.),vec3(1.16,1.4,1.56),rub)*(1.-.21*damp);
           c*=1.-.81*seam;
           rough=clamp(.13+.24*gloss+.20*grit+.18*ring+.35*cut-.11*fibres,.14,.82);
-          rough=mix(rough+.24*rub,.087,damp);
+          float rubbed=smoothstep(.26,.56,varnish)*smoothstep(2.64,2.86,p.x);
+          c*=1.-.31*ring-.12*rubbed;
+          rough=mix(rough+.18*rub,.074,damp);
+          rough=mix(rough,.158,.45*rubbed);
           bump=bump*1.55+vec2(.067*ring+.096*cut+.15*seam,.026*(grit-.4));
           bump=mix(bump,bump*.16,damp)+bead*spill*6.;
         }
@@ -452,7 +465,11 @@ const surfaceShader=`#version 300 es
       rough=m==15.?.12:(c.x>.32?.125:.25)+.16*pit;
       if(m==2.&&p.y<1.33&&p.x>2.7&&p.x<3.5){
         float polish=smoothstep(.0,.8,geom.y)*smoothstep(.21,.51,pit);
-        rough=mix(.37,.16,polish);
+        // Scuffed boot contact along the crown of the footrail.
+        float boot=smoothstep(.38,.65,texture(soil,vec2(p.z*.86,p.x*4.7)).r);
+        polish*=.39+.61*boot;
+        rough=mix(.41,.096,polish);
+        c+=vec3(.16,.079,.021)*polish;
         c=mix(c,vec3(.076,.104,.067),oxide*.63)*(1.-.32*sat(-geom.y));
         if(halfDim.x>.99){
           float inward=dot(geom.xz,local.xz);
@@ -461,6 +478,15 @@ const surfaceShader=`#version 300 es
         }
       }
     }else if(bottle||m==5.||glass){rough=.14;}
+    else if(m==34.){
+      vec2 fabric=vec2(p.z,p.x-p.y);
+      float stain=texture(soil,fabric*1.26).r;
+      float warp=sin(fabric.x*2450.)*sin(fabric.y*1730.);
+      float weave=1.-smoothstep(.00045,.002,length(fwidth(fabric)));
+      c*=(.54+.61*stain+.096*weave*warp)*(.77+.23*abs(geom.y));
+      c*=mix(vec3(.44,.21,.094),vec3(1.),smoothstep(.21,.39,stain));
+      rough=.91;
+    }
     else if(m==14.)c=label(local,c);
     else if(m==12.)c*=.62+.68*texture(soil,p.xz).r;
     else if(leaf){
@@ -573,7 +599,15 @@ const surfaceShader=`#version 300 es
         vec3 delta=vec3(.824,2.62-.19*mod(bay,2.),z)-p;
         float spot=pow(sat(dot(r,normalize(delta))),122.)/(.2+dot(delta,delta));
         env=vec3(.032,.023,.017)+vec3(3.4,1.76,.54)*spot*(.35+night);
-        col*=.4+.6*smoothstep(0.,.052,p.y-1.94);
+        float shelf=p.y<2.4?1.941:p.y<2.9?2.415:2.915;
+        float baseHeight=p.y-shelf;
+        float level=.062+.132*fract(sin(dot(p.xz-local.xz,vec2(4.37,11.73)))*43.73);
+        float wet=1.-smoothstep(level-.002,level+.002,baseHeight);
+        float depth=.012+.076*nv;
+        vec3 trans=exp(-vec3(9.,17.,34.)*depth*wet);
+        col*=mix(vec3(.46),vec3(1.),smoothstep(.0,.048,baseHeight))*trans;
+        col+=vec3(.071,.032,.007)*spot*trans;
+        col+=vec3(.016,.008,.003)*exp(-410.*abs(level-baseHeight));
       }else if(inRoom&&!pane){
         float stripe=smoothstep(.976,1.,sin(r.x*13.+r.z*8.));
         env=mix(vec3(.038,.018,.01),vec3(.23,.094,.026),sat(r.y))+
@@ -623,7 +657,10 @@ const surfaceShader=`#version 300 es
         float caustic=abs(length((ray-vec2(.037,0.))*vec2(.6,1.))-.029);
         col*=mix(.54,.79,night)*mix(.31,1.,smoothstep(.69,1.26,shade));
         col+=vec3(.056,.022,.005)*night*(1.-smoothstep(.0002,.011,caustic))*smoothstep(.036,.085,ray.x);
-        col+=env*(.072+grazing*.26)*(1.-rough);
+        col+=env*(.084+grazing*.39)*(1.-rough)*(.62+.64*nv);
+        // The cloth cuts off the last sliver of reflected light at its hem.
+        float linen=min(abs(p.z-6.414)-.14,abs(p.z-8.976)-.103);
+        col*=1.-.39*smoothstep(2.54,2.66,p.x)*(1.-smoothstep(.0,.023,linen));
         col*=contact;
       }else{
         col+=env*mix(f0,vec3(1.),grazing)*(1.-rough*.73);
@@ -675,15 +712,19 @@ const surfaceShader=`#version 300 es
       if(night<.5&&range>1.&&eye.z>0.&&eye.x<12.8){
         float dust=0.;
         float offset=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837)))+dustPhase);
+        float towardSun=max(0.,dot(-v,sun));
+        float scatter=.86+1.7*towardSun*towardSun*towardSun;
+        // Density varies slowly. Sample it once for each half of the path.
+        vec3 nearPoint=eye-v*(.25*range),farPoint=eye-v*(.75*range);
+        vec2 drift=vec2(.009,-.004)*seconds;
+        float nearDust=.68+.58*textureLod(soil,(nearPoint.xz+nearPoint.yy*.46)*.21+drift,2.).r;
+        float farDust=.68+.58*textureLod(soil,(farPoint.xz+farPoint.yy*.46)*.21+drift,2.).r;
         for(int j=0;j<14;j++){
           vec3 sampleAt=eye-v*(range*(float(j)+offset)/14.);
           vec3 s=sunlight(sampleAt)*.5+.5;
-          float towardSun=max(0.,dot(-v,sun));
-          float density=.68+.58*textureLod(soil,(sampleAt.xz+sampleAt.yy*.46)*.21+
-            vec2(.009,-.004)*seconds,2.).r;
-          dust+=texture(shades,s)*density*(.86+1.7*towardSun*towardSun*towardSun);
+          dust+=texture(shades,s)*(j<7?nearDust:farDust);
         }
-        col+=vec3(1.,.79,.51)*(dust/14.)*(1.-transmission)*(floorReflection?4.1:1.45);
+        col+=vec3(1.,.79,.51)*(dust*scatter/14.)*(1.-transmission)*(floorReflection?4.1:1.45);
       }
     }
     if(!hand&&bore.w>.5&&night<.5&&eye.z>0.&&eye.z<8.){

@@ -10,7 +10,7 @@ Start with `#interior` and press **Q** to cycle Performance, High and Cinematic.
 
 The eight-phase light grid now records the direction and fraction of rays reaching open sky alongside coloured indirect light. Both respond to damaged timber. This is a coarse 45 cm grid with 15 cm occupancy, so narrow cuts still rely on direct sun and the separate bullet shaft. Reflected geometry receives sun shadows. Lamp atlases soften with blocker distance. The moving wick drives the visible flame, light pool and reflected light. Volumetric dust samples the sun shadow map. The two counter lamps have depth maps, while secondary lamps use the shared approximate light field.
 
-Locked review views use the mean wick power, fixed dust time and eight subpixel samples. To check the walk, run `node tools/check_quality.cjs` after repacking. Measure the presets on the target device. Fixed images cannot establish frame rate or motion quality.
+Locked review views use the mean wick power, fixed dust time and eight subpixel samples. To check the walk, run `node tools/check_quality.cjs` after repacking. Run `node tools/check_skylight.cjs` to measure the resolved sky and bounce fields before and after a wall shot, then verify reset. This GPU readback runs only in the test. Measure the presets on the target device. Fixed images cannot establish frame rate or motion quality.
 
 ## Exposure in the Occidental
 
@@ -21,6 +21,8 @@ The GPU samples a centre-weighted grid of 144 points in the linear scene before 
 ## The Occidental from floor to ceiling
 
 Start the playable build with `#millwork` to see the new woodwork. Use `#interior` to walk up to the counter. Press **L** to switch lighting. **Views** cycles through the original nine cameras, then **Millwork**, **Footrail**, **Service**, **Canopy** and **Daylight**.
+
+The folded linen uses a fixed mesh and receives both wick and sun shadows. Bottle shapes and label angles vary deterministically. Glass colour and liquid depth attenuate the captured room light in the two close-up bottles. Shelf glass uses a simpler approximation. The cloth and the contents of bottles are visual details with no independent simulation.
 
 The six-metre counter and four mirrored cases retain the original layout and collision volumes. The new panels, trim, drawer fronts, overhead coffers, hand-lettered glass, floor grilles and countertop items are instanced details. They do not each simulate or break apart. The four spittoons share one turned mesh. Their collision shapes and the shelf bottles move with their visual placement. Selected new props cast shadows. The small room capture supplies approximate reflections on brass, bottles and floorboards. It can miss nearby objects.
 

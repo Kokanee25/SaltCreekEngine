@@ -194,7 +194,7 @@ function filmPipeline(gl,program,quad,loc,lamps){
         float visible=smoothstep(-.135,-.05,depth-wick.w);
         fog+=vec3(1.,.403,.095)*visible*(exp(-r2*19.)+1.62*exp(-r2*285.));
       }
-      return fog*mix(.012,.083,night);
+      return fog*mix(.008,.059,night);
     }
     void main(){
       vec2 p=uv*.5+.5,t=1./vec2(textureSize(frame,0));
@@ -213,7 +213,7 @@ function filmPipeline(gl,program,quad,loc,lamps){
       }
       vec4 small=textureLod(glow,p,0.);
       vec3 bloom=textureLod(glow,p,1.7).rgb*.23+textureLod(glow,p,3.35).rgb*.27+textureLod(glow,p,5.).rgb*.36;
-      c=c*mix(small.a,1.,amount)+bloom*mix(.092,.32,night)+scatter(p);
+      c=c*mix(small.a,1.,amount)+bloom*mix(.084,.257,night)+scatter(p);
       c*=mix(.86,1.14,night)*(adapt?exp2(stops()):1.);
       // Gentle lens falloff, cooler shadow response and a soft roll
       // towards neutral at the top of the exposure range.

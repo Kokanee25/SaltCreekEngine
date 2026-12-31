@@ -27,6 +27,13 @@ for(const o of trim){
 const vessels=scene.objects.filter(o=>o.type===2&&o.mat===2&&Math.abs(o.c[0]-3.198)<.001);
 assert.equal(vessels.length,4,'One instance of the hollow shell per spittoon');
 for(const o of vessels)assert.ok(o.c[0]-o.h[0]>2.957+.039,'Clear the rail');
+const towels=Millwork.towels();
+assert.equal(towels.length,2*24*24*6*10);
+assert.ok(towels.every(Number.isFinite));
+for(let i=0;i<towels.length;i+=10){
+  assert.ok(Math.abs(Math.hypot(...towels.slice(i+3,i+6))-1)<1e-6);
+  assert.ok(towels[i+1]>2.045||towels[i]>2.89,'Linen clears the edge');
+}
 const shell=Millwork.brassShell();
 assert.ok(shell.every(Number.isFinite)&&shell.length%18===0);
 for(let j=0;j<shell.length;j+=6){

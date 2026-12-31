@@ -39,12 +39,22 @@ const Live = (() => {
         const shelf=record[1]<2.91?2.415:2.915;
         const slot=Math.round(record[2]*100)+(shelf>2.5?113:0);
         const noise=n=>Math.sin(slot*n)*.5+.5;
-        const height=.78+.35*noise(21.1),width=.84+.26*noise(1.7);
+        const height=.66+.55*noise(21.1),width=.79+.32*noise(1.7);
+        // Use one spindle for the whole bottle, including its neck and
+        // foil. A few squat bottles have shoulders above wider bodies.
+        const belly=noise(12.7)>.61;
+        const base=record[1]-shelf,shoulder=.192;
+        const stretch=belly?(base<shoulder?1.09:.86):1;
         record=record.slice();
-        record[0]+=.103*noise(.709);
+        record[0]+=.111*noise(.709);
         record[2]+=.047*(noise(5.34)-.5);
-        record[1]=shelf+(record[1]-shelf)*height;
-        record[4]*=width;record[5]*=height;record[6]*=width;
+        record[1]=shelf+(base*stretch+(belly&&base>=shoulder?shoulder*.23:0))*height;
+        record[4]*=width;record[5]*=height*stretch;record[6]*=width;
+        if(record[15]===16){
+          const age=.46+.81*noise(2.17);
+          record[12]*=age;record[13]*=age;record[14]*=age;
+        }
+        if(record[15]===14)record[5]*=.68+.57*noise(8.9);
       }
       const feature=counter.stage(record);
       let at=(i,n=3)=>Array.from(record.subarray(i,i+n));

@@ -370,6 +370,8 @@ function renderer(canvas, scene, textures) {
     gl.vertexAttrib4f(2,0,0,0,0);gl.vertexAttrib4f(3,1,1,1,0);gl.vertexAttrib4f(4,0,0,0,1);
     return ()=>{gl.bindVertexArray(vao);gl.drawArrays(gl.TRIANGLES,0,list.length/10);};
   }
+  const linen=Millwork.towels(),clothShadow=triangleBatch(linen);
+  for(const v of linen)tris.push(v);
   const opaqueMesh=triangleBatch(tris),glassMesh=triangleBatch(clearTris);
   let eye,dir,aspect,scale,rev=-1;
   const model=(type,c,h,q,paint)=>groups[type].put([...c,type,...h,0,...conj(q),...paint]);
@@ -431,7 +433,8 @@ function renderer(canvas, scene, textures) {
     }
     if(!depthOnly&&!lamp&&!basis)for(const f of game.effects)model(f.glass?4:0,f.at,f.h,axis(f.axis,f.angle),f.paint);
     groups.forEach(g=>g.draw());
-    if(!lamp&&(!depthOnly||!fixedDepth||siteOnly))opaqueMesh();
+    if(lamp)clothShadow();
+    else if(!depthOnly||!fixedDepth||siteOnly)opaqueMesh();
     if(basis){
       for(const o of glass)if(o.mat===4&&!o.removed)groups[o.type].put(o.record);
       groups.forEach(g=>g.draw());

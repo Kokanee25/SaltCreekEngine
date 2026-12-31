@@ -325,6 +325,44 @@ const Millwork=(()=>{
     }
     return data;
   }
-  return {build,sheets,brassShell};
+  // A linen strip runs across the varnish, bends around the bullnose,
+  // then gathers into larger folds below it. Parameter distances in metres.
+  function towels(){
+    const out=[];
+    for(const [center,width,drop,angle] of [[6.414,.286,.427,.19],[8.976,.207,.295,-.13]]){
+      const rows=24,cols=24;
+      function point(u,v){
+        const t=u-.5,a=t*width;
+        const run=.282+a*angle;
+        const s=v*(run+.064+drop+.026*Math.sin(u*4.2))-run;
+        const phi=Math.max(0,Math.min(Math.PI*.5,s/.041));
+        const over=Math.max(0,s-.041*Math.PI*.5);
+        const ripple=Math.sin(u*19+center+over*2.7)+.41*Math.cos(u*33-4*over);
+        const fall=Math.min(1,over*3.6);
+        const fold=.003+(.002+.012*fall)*ripple+.018*fall;
+        const x=2.88+Math.min(0,s)+(.041+fold)*Math.sin(phi);
+        const y=2.009+(.041+fold)*Math.cos(phi)-over;
+        return [x,y,center+a*(1-.079*fall)+.022*over*Math.cos(center)+.013*v*angle];
+      }
+      function vertex(i,j){
+        const u=i/cols,v=j/rows,p=point(u,v);
+        const tangent=(a,b)=>point(u+a,v+b).map((x,k)=>x-p[k]);
+        const a=tangent(.0001,0),b=tangent(0,.0001);
+        const n=[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+        const len=Math.hypot(...n);
+        return [...p,...n.map(x=>x/len)];
+      }
+      const grid=Array.from({length:rows+1},(_,j)=>Array.from({length:cols+1},(_,i)=>vertex(i,j)));
+      for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+        const edge=Math.min(i,cols-1-i);
+        const tint=edge===2||j===rows-3?[.24,.032,.021]:
+          edge===0||j===rows-1?[.33,.245,.147]:[.53,.444,.314];
+        for(const [x,y] of [[0,0],[1,0],[1,1],[0,0],[1,1],[0,1]])
+          out.push(...grid[j+y][i+x],...tint,34);
+      }
+    }
+    return out;
+  }
+  return {build,sheets,brassShell,towels};
 })();
 if(typeof module!=='undefined')module.exports=Millwork;

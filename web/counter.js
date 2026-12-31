@@ -350,7 +350,10 @@ const Counter=(()=>{
         float facing=sat(dot(N,V));
         float t=smoothstep(186.,196.,y-8.*facing);
         float core=smoothstep(.24,.95,facing)*(1.-smoothstep(208.,240.,y));
-        vec3 heat=mix(vec3(4.,1.59,.22),vec3(13.,7.8,2.7),core);
+        float tip=1.-smoothstep(224.,263.,y);
+        float darkCore=band(y-199.,1.,11.)*smoothstep(.56,.99,facing);
+        vec3 heat=mix(vec3(3.9,1.1,.09),vec3(11.,6.55,2.53),core);
+        heat=mix(heat,vec3(.36,.128,.039),.84*darkCore)*(.43+.57*tip);
         vec3 base=mix(vec3(.095,.155,.38),vec3(.032,.012,.006),facing);
         frag=vec4(mix(base,heat,t)*pulse*(.33+.67*night)*(.43+.57*facing),1.);return;
       }
@@ -431,6 +434,22 @@ const Counter=(()=>{
         }
         float seam=band(az-1.04,.004,.013)*(1.-smoothstep(185.,207.,y));
         float haze=smoothstep(.52,.79,grain.r)*(.11+wear)*(.28+.72*sat(N.y));
+        // Approximate the optical chord through the liquid, accounting
+        // for a curved meniscus and the narrowing shoulder above it.
+        float level=p.x<2.35?177.:121.;
+        float radius=length(q.xz);
+        float liquid=1.-smoothstep(level-1.,level+1.,y-2.*smoothstep(38.,45.,radius));
+        vec3 refracted=refract(-V,N,1./1.51);
+        float chord=2.*radius*max(0.,-dot(refracted.xz,normalize(q.xz+vec2(.0001))));
+        vec3 absorb=p.x<2.35?vec3(.012,.042,.097):vec3(.041,.023,.069);
+        vec3 trans=exp(-absorb*chord*liquid);
+        float backlight=smoothstep(-.21,.94,dot(L,-V));
+        // Light crosses coloured glass even above the liquid level.
+        vec3 wall=p.x<2.35?vec3(.62,.23,.049):vec3(.081,.37,.103);
+        vec3 through=min(room(refracted,.055),vec3(1.3))*(.046+.102*backlight);
+        through+=fire*backlight*.042;
+        green=green*(.43+.57*trans)+through*trans*wall*(.38+.62*cv);
+        green+=fire*.029*band(y-level,.43,1.65)*(.24+focus);
         frag=vec4(green+env*(f+.013*seam)+hot*.52+vec3(.016,.015,.011)*haze,1.);return;
       }
       if(kind==3||coin){
@@ -478,7 +497,13 @@ const Counter=(()=>{
         vec3 bg=texture(background,at).rgb;
         bg=mix(bg,(texture(background,at+vec2(.002,.002)).rgb+
           texture(background,at-vec2(.002,.002)).rgb)*.5,.43);
-        float soot=smoothstep(283.,399.,y)*wear;
+        float soot=smoothstep(280.,399.,y)*(.35+.89*wear);
+        // Fresnel glints at the rolled lip and a faint inner ghost of
+        // the wick in the two curved surfaces of the chimney.
+        float rimLight=band(y-399.,.55,2.3)+.4*band(y-165.,1.,3.);
+        float ghost=pow(sat(dot(R,normalize(vec3(2.5,2.26,5.25)-p))),66.);
+        env+=fire*source*(.8*rimLight+ghost*.65);
+        bg*=vec3(.992,.982,.951);
         frag=vec4(bg*(.96-.23*soot)*(1.-f)+env*f*1.68+fire*.55*pow(focus,170.),1.);
         return;
       }
