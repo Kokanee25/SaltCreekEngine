@@ -64,8 +64,21 @@ if windows:
             shutil.copy2(toolchain/name,bin_dir/name)
 env = os.environ.copy()
 env['LD_LIBRARY_PATH'] = str(bin_dir) + os.pathsep + env.get('LD_LIBRARY_PATH','')
-frames = json.loads(subprocess.check_output([str(bin_dir/exe),'--control'],env=env))
-if len(frames)!=181 or not frames[-1][-1]:
-    sys.exit('Incomplete drop control')
-print('Drop control passed. First sleep at tick',next(r[0] for r in frames if r[-1]))
+for mode in ([], ['--fast']):
+    for case in ('drop', 'buried', 'below', 'release'):
+        frames = json.loads(subprocess.check_output(
+            [str(bin_dir/exe), '--control', case, *mode], env=env))
+        if len(frames) != 181 or [r[0] for r in frames] != list(range(181)):
+            sys.exit(f'Incomplete {case} control')
+        if case in ('below', 'release'):
+            if frames[-1][-1] or frames[-1][1][1] >= -5:
+                sys.exit(f'Stuck block in {case} control')
+        elif not frames[-1][-1]:
+            sys.exit(f'Unsettled block in {case} control')
+        first = next((r[0] for r in frames if r[-1]), None)
+        if case == 'release' and (not frames[89][-1] or frames[90][-1]):
+            sys.exit('Removing support failed to wake the block')
+        if mode and case == 'release' and first >= 60:
+            sys.exit('Fast hold did not engage before ordinary sleep')
+        print('fast' if mode else 'full', case, 'passed. First sleep', first)
 print(bin_dir/exe)

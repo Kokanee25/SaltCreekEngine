@@ -1,5 +1,7 @@
 # Occidental debris after launch
 
+For the newer two-sided terrain tests and separate speed profile, see [Foundation contacts](FOUNDATIONS.md). This page preserves the earlier baseline.
+
 **The contact comparison is still open.** The new native host reproduces the [Western 9079 structural results](WESTERN-SCALE.md), then advances rigid bodies through impact, sliding, rest and wake-up. Jolt runs inside the Rust benchmark without starting Godot. The original portable build still stops at fragment creation.
 
 ## Evidence

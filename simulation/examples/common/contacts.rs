@@ -30,7 +30,7 @@ type Handle = *mut c_void;
 extern "C" {
     fn contacts_init();
     fn contacts_finish();
-    fn contacts_world() -> Handle;
+    fn contacts_world(fast: u32) -> Handle;
     fn contacts_drop(w: Handle);
     fn contacts_add(w: Handle, b: &Collider, kind: u32) -> i32;
     fn contacts_ready(w: Handle);
@@ -55,47 +55,87 @@ fn fixed(p: Vec3, q: Quat, size: Vec3) -> Collider {
     }
 }
 
-// Public single-body control, independent of the private saloon.
+// Public controls require no game data. A shallow intersection on each
+// side of a height field exercises both signs of the contact normal.
 pub fn control() {
+    let arg = std::env::args().nth(2).unwrap_or_else(|| "drop".into());
+    let terrain = match arg.as_str() {
+        "drop" | "release" => false,
+        "buried" | "below" => true,
+        _ => panic!("unknown control {arg}"),
+    };
     let engine = Engine::new(&serde_json::json!({"boxes":[],"ground":[]}));
     let world = engine.empty();
-    world.add(
-        3,
-        &fixed(
-            Vec3::new(0., -0.5, 0.),
+    let mut block = if terrain {
+        // SAFETY: 8x8 samples copied before this call returns.
+        assert_eq!(
+            unsafe { contacts_ground(world.ptr, [0.; 3].as_ptr(), [0.; 64].as_ptr(), 8) },
+            1
+        );
+        let y = if arg == "below" { -0.09 } else { 0.09 };
+        fixed(
+            Vec3::new(0.4, y, 0.4),
             Quat::IDENTITY,
-            Vec3::new(10., 1., 10.),
-        ),
-    );
-    let mut block = fixed(
-        Vec3::new(0., 2., 0.),
-        Quat::IDENTITY,
-        Vec3::new(1.2, 0.25, 0.5),
-    );
-    block.mass = 8.;
+            Vec3::new(0.7, 0.775, 0.45),
+        )
+    } else {
+        world.add(
+            3,
+            &fixed(
+                Vec3::new(0., -0.5, 0.),
+                Quat::IDENTITY,
+                Vec3::new(10., 1., 10.),
+            ),
+        );
+        fixed(
+            Vec3::new(0., 2., 0.),
+            Quat::IDENTITY,
+            Vec3::new(1.2, 0.25, 0.5),
+        )
+    };
+    block.mass = if terrain { 570. } else { 8. };
     block.friction = 0.8;
     block.bounce = 0.05;
-    block.pose.v = [0.4, 0., 0.];
+    if !terrain {
+        block.pose.v = [0.4, 0., 0.];
+    }
     world.add(3, &block);
     let mut pose = block.pose;
     let mut frames = vec![];
     for t in 0..=180 {
+        if t == 90 && arg == "release" {
+            assert_ne!(pose.asleep, 0);
+            // SAFETY: remove the only fixed box.
+            assert_eq!(unsafe { contacts_release(world.ptr, 0) }, 1);
+        }
         if t > 0 {
             // SAFETY: one live body, one output pose.
             assert_eq!(unsafe { contacts_step(world.ptr, &mut pose, 1) }, 1);
         }
-        if t == 15 {
+        if t == 15 && !terrain {
             assert!(pose.p[1] < 1.8 && pose.p[1] > 1.5);
         }
-        assert!(pose.p[1] > 0.05 && pose.p[1] <= 2.01);
+        if t == 1 && terrain {
+            assert!(
+                pose.p[1] * block.pose.p[1].signum() > 0.15,
+                "wrong terrain response {pose:?}"
+            );
+        }
+        if arg == "drop" {
+            assert!(pose.p[1] > 0.05 && pose.p[1] <= 2.01);
+        }
         frames.push((t, pose.p, pose.v, pose.q, pose.asleep != 0));
     }
-    assert!(pose.asleep != 0 && (pose.p[1] - 0.125).abs() < 0.03);
+    match arg.as_str() {
+        "below" | "release" => assert!(pose.asleep == 0 && pose.p[1] < -5.),
+        _ => assert!(pose.asleep != 0 && (pose.p[1] - block.size[1] * 0.5).abs() < 0.03),
+    }
     println!("{}", serde_json::to_string(&frames).unwrap());
 }
 
 static IN_USE: AtomicBool = AtomicBool::new(false);
 pub struct Engine {
+    fast: bool,
     context: Vec<(u32, Collider)>,
     ground: Vec<([f32; 3], Vec<f32>, u32)>,
     _single: PhantomData<Rc<()>>,
@@ -129,7 +169,10 @@ impl Engine {
         assert!(!IN_USE.swap(true, Ordering::SeqCst));
         // SAFETY: this owner serializes access to Jolt's process-global factory.
         unsafe { contacts_init() }
+        let fast = std::env::args_os().any(|a| a == "--fast");
+        eprintln!("contact_solver={}", if fast { "fast" } else { "full" });
         Self {
+            fast,
             context,
             ground,
             _single: PhantomData,
@@ -137,7 +180,7 @@ impl Engine {
     }
     fn empty(&self) -> World<'_> {
         // SAFETY: returned pointer has exclusive ownership until World::drop.
-        let ptr = unsafe { contacts_world() };
+        let ptr = unsafe { contacts_world(u32::from(self.fast)) };
         assert!(!ptr.is_null());
         World {
             ptr,
@@ -315,6 +358,7 @@ impl Trace {
         let mut velocity = vec![];
         let mut final_pos = vec![];
         let mut final_rot = vec![];
+        let mut groups = std::collections::BTreeMap::new();
         let mut within = 0;
         let mut equal = 0;
         let mut last = 0;
@@ -356,9 +400,12 @@ impl Trace {
                 velocity.push(Vec3::from(p.v).distance(vec3(&row[3])));
             }
             let (pos, deg) = measure(&self.poses.last().unwrap()[i], samples.last().unwrap());
-            if pos <= 0.05 && deg <= 5. {
-                within += 1;
-            }
+            let matched = usize::from(pos <= 0.05 && deg <= 5.);
+            within += matched;
+            let category = b.id(f.source).split('/').nth(1).unwrap_or("other");
+            let group = groups.entry(category).or_insert((0usize, 0usize));
+            group.0 += matched;
+            group.1 += 1;
             final_pos.push(pos);
             final_rot.push(deg);
         }
@@ -370,6 +417,9 @@ impl Trace {
             equal,
             within
         );
+        for (category, (hits, total)) in groups {
+            println!("group={category} final_5cm_5deg={hits}/{total}");
+        }
         let matches = equal == ds.len()
             && distance.iter().all(|&e| e <= 0.05)
             && angle.iter().all(|&e| e <= 5.)
