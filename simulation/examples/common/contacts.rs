@@ -46,6 +46,7 @@ extern "C" {
     fn contacts_ready(w: Handle);
     fn contacts_ground(w: Handle, p: *const f32, h: *const f32, n: u32) -> i32;
     fn contacts_release(w: Handle, idx: u32) -> i32;
+    fn contacts_retire(w: Handle, idx: u32) -> i32;
     fn contacts_freeze(w: Handle, idx: u32) -> i32;
     fn contacts_step(w: Handle, out: *mut Pose, n: u32) -> i32;
 }
@@ -143,11 +144,60 @@ pub fn control() {
     println!("{}", serde_json::to_string(&frames).unwrap());
 }
 
+/// Standalone bridge control. The elastic solver owns the joist until
+/// release. Only then may the native world receive one free rigid body.
+pub fn joist_landing() {
+    use saltcreek_sim::western::flex::{Joist, Nail};
+    let engine = Engine::new(&serde_json::json!({"boxes":[],"ground":[]}));
+    let world = engine.empty(0);
+    world.add(
+        3,
+        &fixed(
+            Vec3::new(0., -0.5, 0.),
+            Quat::IDENTITY,
+            Vec3::new(20., 1., 20.),
+        ),
+    );
+    let mut beam = Joist::new(2., 0.05, 0.2, 10e9, 10.).with_nails(vec![
+        Nail::new(0.15, 8e6, 1800., 0.001),
+        Nail::new(0.15, 8e6, 4000., 0.002),
+        Nail::new(0.15, 8e6, 5200., 0.003),
+    ]);
+    assert!(beam.release_motion().is_none());
+    beam.remove_post();
+    let tick = (1..=300).find(|_| beam.step(2., 950.)).expect("no release");
+    let release = beam.release_motion().unwrap();
+    let mut c = fixed(
+        Vec3::new(0., 2. - release.down_m as f32, 0.),
+        Quat::from_rotation_z(-release.angle_rad as f32),
+        Vec3::new(2., 0.2, 0.05),
+    );
+    c.mass = 10.;
+    c.pose.v[1] = -release.speed_m_s as f32;
+    c.pose.w[2] = -release.spin_rad_s as f32;
+    assert!(c.pose.p[1] > 1.8 && c.pose.p[1] < 2. && c.pose.v[1] < 0.);
+    world.add(3, &c);
+    let mut pose = c.pose;
+    for _ in 0..360 {
+        assert!(!beam.step(2., 950.));
+        // SAFETY: the world has exactly one dynamic slot and one output.
+        assert_eq!(unsafe { contacts_step(world.ptr, &mut pose, 1) }, 1);
+        assert!(pose.p[1] > 0.);
+    }
+    assert_eq!(pose.asleep, 1);
+    assert!((0.015..0.12).contains(&pose.p[1]));
+    println!(
+        "joist release_tick={tick} drop_m={} speed_m_s={} rest_y={}",
+        release.down_m, release.speed_m_s, pose.p[1]
+    );
+}
+
 static IN_USE: AtomicBool = AtomicBool::new(false);
 pub struct Engine {
     fast: bool,
     speed: f32,
     toughness: f32,
+    breakup: Option<f32>,
     context: Vec<(u32, Collider)>,
     ground: Vec<([f32; 3], Vec<f32>, u32)>,
     _single: PhantomData<Rc<()>>,
@@ -195,6 +245,11 @@ impl Engine {
             fast,
             speed,
             toughness,
+            breakup: v.get("group_break_j_kg").map(|x| {
+                let value = x.as_f64().unwrap() as f32;
+                assert!(value.is_finite() && value > 0. && speed > 0.);
+                value
+            }),
             context,
             ground,
             _single: PhantomData,
@@ -328,7 +383,7 @@ impl World<'_> {
         );
         self.rest(t);
     }
-    pub fn feedback(&self, h: &mut Instance) {
+    pub fn feedback(&mut self, h: &mut Instance) {
         assert!(self._engine.speed > 0.);
         let mut count = 0;
         // SAFETY: Jolt has finished. The world's buffer remains valid until
@@ -343,6 +398,34 @@ impl World<'_> {
             .filter(|hit| (hit.target as usize) < h.building().len())
             .map(|hit| (hit.target as usize, hit.joules, Vec3::from(hit.velocity)))
             .collect();
+        // Copy candidates before removing any body from the physics world.
+        if let Some(limit) = self._engine.breakup {
+            let candidates: Vec<_> = contacts
+                .iter()
+                .filter_map(|hit| {
+                    let i = hit.source as usize;
+                    let part = &h.pieces()[i];
+                    (part.group.len() > 1 && hit.joules >= limit * part.mass).then_some(i)
+                })
+                .collect();
+            for i in candidates {
+                let p = &mut self.poses[i];
+                if p.asleep >= 2 {
+                    continue;
+                }
+                if h.disassemble(
+                    i,
+                    Vec3::from(p.p),
+                    glam::Mat3::from_quat(Quat::from_array(p.q).normalize()),
+                    Vec3::from(p.v),
+                    Vec3::from(p.w),
+                ) {
+                    // SAFETY: slot i is live and the native step has returned.
+                    assert_eq!(unsafe { contacts_retire(self.ptr, i as u32) }, 1);
+                    p.asleep = 3;
+                }
+            }
+        }
         h.land(&hits, self._engine.toughness);
     }
     pub fn lost(&self) -> usize {

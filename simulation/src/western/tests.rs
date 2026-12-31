@@ -228,3 +228,219 @@ fn a_queue_longer_than_sixty_four_rounds_drains() {
     assert_eq!(h.residual(), (0, 0));
     assert!(h.failures().last().unwrap().0 > 64);
 }
+
+#[test]
+fn material_table_drives_shots_and_strength() {
+    let cases = [
+        ("weathered_pine", 42.),
+        ("painted_ochre", 42.),
+        ("painted_rust", 42.),
+        ("painted_white", 42.),
+        ("painted_red", 42.),
+        ("painted_green", 42.),
+        ("sign", 42.),
+        ("floor", 48.),
+        ("framing", 55.),
+        ("dark_trim", 70.),
+        ("glass", 8.),
+        ("iron", 4000.),
+        ("oak", 120.),
+        ("walnut", 120.),
+        ("green_pine", 120.),
+        ("rough", 120.),
+        ("saloon_red", 120.),
+        ("stone", 120.),
+    ];
+    for (n, (wood, rate)) in cases.into_iter().enumerate() {
+        let (mut rows, mut mat, graph) = fixture_data("beam");
+        rows[2]["wood"] = json!(wood);
+        let strength = 20_000_000. + n as f64 * 1000.;
+        mat["wood_parameters"][wood] = json!({"bending":strength,"stiffness":8e9});
+        for table in [false, true] {
+            let expected = if table {
+                mat["resistance_by_wood"] = json!({"framing":55.,(wood):rate*1.1});
+                rate * 1.1
+            } else {
+                rate
+            };
+            let b = import(rows.clone(), mat.clone(), graph.clone());
+            let i = b.index("beam").unwrap();
+            let m = &b.members[i];
+            assert_eq!(m.timber, !matches!(wood, "glass" | "iron" | "stone"));
+            assert_eq!(m.stiffness, 8e9);
+            assert!((m.capacity.unwrap() - strength * 0.02 * 0.1 * 0.1 / 6.).abs() < 0.001);
+            let mut h = b.spawn();
+            h.step(Some(Ray(Vec3::new(0., 1., -1.), Vec3::Z)));
+            let hit = &h.impacts()[0];
+            assert_eq!(hit.member, i);
+            assert!((hit.after - (hit.before - 2. * expected).max(0.)).abs() < 0.001);
+        }
+    }
+}
+
+#[test]
+#[should_panic(expected = "missing material resistance")]
+fn partial_table_is_not_legacy() {
+    let (rows, mut mat, graph) = fixture_data("beam");
+    mat["resistance_by_wood"] = json!({});
+    import(rows, mat, graph);
+}
+
+#[test]
+fn bores_work_backwards_and_only_remove_their_own_volume() {
+    let b = fixture(false);
+    let mut h = b.spawn();
+    let fire = |h: &mut Instance, x: f32, sign: f32| {
+        h.step(Some(Ray(Vec3::new(x, 1., -sign), sign * Vec3::Z)));
+        for _ in 0..35 {
+            h.step(None)
+        }
+    };
+    fire(&mut h, 0., 1.);
+    fire(&mut h, 0., -1.);
+    fire(&mut h, 0.9 * BORE_RADIUS, -1.);
+    assert_eq!(h.impacts().len(), 1);
+    fire(&mut h, 1.1 * BORE_RADIUS, -1.);
+    assert_eq!(h.impacts().len(), 2);
+    let hole = &h.impacts()[0];
+    let (a, b) = hole.bore_interval(-Vec3::X * 0.1, Vec3::X).unwrap();
+    assert!((b - a - 2. * BORE_RADIUS).abs() < 1e-6);
+    assert!(hole.bore_interval(Vec3::Z, Vec3::X).is_none());
+}
+
+#[test]
+fn repeated_hits_extend_a_blind_bore_without_double_charging() {
+    let mut b = fixture(false);
+    let i = b.index("beam").unwrap();
+    b.members[i].resistance = 600.;
+    let mut h = b.spawn();
+    for count in 1..=3 {
+        h.step(Some(Ray(Vec3::new(0., 1., -1.), Vec3::Z)));
+        let hit = &h.impacts()[count - 1];
+        assert!((hit.exit.z - (-0.01 + count as f32 * 0.0082247).min(0.01)).abs() < 1e-5);
+        assert_eq!(hit.after > 0., count == 3);
+        for _ in 0..35 {
+            h.step(None)
+        }
+    }
+    let total: f64 = h.impacts().iter().map(|hit| hit.before - hit.after).sum();
+    assert!((total - 1200.).abs() < 0.01);
+}
+
+#[test]
+fn grain_split_keeps_length_mass_and_momentum() {
+    let b = fixture(false).placed(Vec3::new(3., 2., 4.), Mat3::from_rotation_z(0.8), 1);
+    let i = b.index("beam").unwrap();
+    let mut h = b.spawn();
+    h.step(Some(Ray(Vec3::new(0., 1.02, -1.), Vec3::Z)));
+    assert!(!h.split_from_hit(0, 1e6));
+    assert!(h.split_from_hit(0, 100.));
+    assert!(!h.split_from_hit(0, 100.));
+    assert_eq!(h.losses().count(), 2);
+    let p = h.pieces();
+    assert_eq!(p.len(), 2);
+    let mass = p[0].mass + p[1].mass;
+    assert!((mass - 200. / 9.81).abs() < 1e-5);
+    let com = (p[0].center * p[0].mass + p[1].center * p[1].mass) / mass;
+    assert!(com.distance(b.world_box(i).0) < 1e-5);
+    assert!((p[0].linear * p[0].mass + p[1].linear * p[1].mass).length() < 1e-5);
+    for (part, width) in p.iter().zip([0.07, 0.03]) {
+        assert!(part.size.abs_diff_eq(Vec3::new(2., width, 0.02), 1e-6));
+        assert_eq!(part.basis, b.world_box(i).1);
+    }
+}
+
+#[test]
+fn grain_split_skips_non_timber_and_slivers() {
+    for (wood, y) in [("iron", 1.), ("glass", 1.), ("framing", 1.049)] {
+        let (mut rows, mut mat, graph) = fixture_data("beam");
+        rows[2]["wood"] = json!(wood);
+        mat["wood_parameters"][wood] = mat["wood_parameters"]["framing"].clone();
+        let b = import(rows, mat, graph);
+        let mut h = b.spawn();
+        h.step(Some(Ray(Vec3::new(0., y, -1.), Vec3::Z)));
+        assert_eq!(h.impacts().len(), 1);
+        assert!(!h.split_from_hit(0, 1.));
+        assert!(h.failures().is_empty());
+    }
+}
+
+#[test]
+fn imported_beam_flex_is_isolated() {
+    let (rows, mut mat, graph) = fixture_data("beam");
+    mat["wood_parameters"]["framing"]["stiffness"] = json!(10e9);
+    let b = import(rows, mat, graph);
+    let h = b.spawn();
+    let mut j = b.joist("beam").unwrap();
+    j.remove_post();
+    for _ in 0..300 {
+        j.step(2., 100.);
+    }
+    let ei = 10e9 * 0.02 * 0.1_f64.powi(3) / 12.;
+    assert!((j.sag(2.) - (200. + 100. * 8. / 3.) / ei).abs() < 1e-6);
+    assert_eq!(h.load(b.index("left").unwrap()).0, 300.);
+    assert!(h.failures().is_empty());
+}
+
+#[test]
+fn sleeping_keeps_hit_history_and_ticks() {
+    let b = fixture(false);
+    let mut cold = Sleeper::new(&b);
+    let bytes = cold.allocated_bytes();
+    let mut control = b.spawn();
+    for tick in 0..300 {
+        let ray = match tick {
+            120 | 200 => Some(Ray(Vec3::new(0., 1., -6.), Vec3::Z)),
+            260 => Some(Ray(Vec3::new(0.25, 1., -1.), Vec3::Z)),
+            _ => None,
+        };
+        cold.step(ray);
+        control.step(ray);
+        match tick {
+            20 => {
+                cold.wake();
+                assert!(cold.allocated_bytes() > bytes);
+                assert!(cold.try_sleep(true));
+                assert_eq!(cold.allocated_bytes(), bytes);
+            }
+            120 => assert!(!cold.try_sleep(true)),
+            155 | 240 => {
+                assert!(!cold.try_sleep(false));
+                assert!(cold.try_sleep(true));
+                assert!(cold.allocated_bytes() > bytes);
+            }
+            190 => assert!(cold.sleeping()),
+            _ => {}
+        }
+    }
+    let h = cold.wake();
+    assert_eq!(h.tick, control.tick);
+    assert_eq!(h.impacts().len(), 2);
+    assert_eq!(h.impacts().len(), control.impacts().len());
+    for (a, b) in h.impacts().iter().zip(control.impacts()) {
+        assert_eq!(
+            (a.tick, a.member, a.entry, a.exit),
+            (b.tick, b.member, b.entry, b.exit)
+        );
+    }
+    h.release_named(["left"]).unwrap();
+    control.release_named(["left"]).unwrap();
+    assert!(!cold.try_sleep(false));
+    assert!(cold.try_sleep(true));
+    assert_eq!(cold.wake().failures(), control.failures());
+    assert_eq!(cold.wake().pieces().len(), control.pieces().len());
+}
+
+#[test]
+fn cavity_at_tick_boundary_cannot_skip_the_remaining_material() {
+    let mut b = fixture(false);
+    let i = b.index("beam").unwrap();
+    b.members[i].resistance = 600.;
+    let mut h = b.spawn();
+    h.step(Some(Ray(Vec3::new(0., 1., -1.), Vec3::Z)));
+    let distance = 260. / 60. + 0.01 - 0.001;
+    h.step(Some(Ray(Vec3::new(0., 1., -distance), Vec3::Z)));
+    assert_eq!(h.impacts().len(), 2);
+    assert!(h.impacts()[1].exit.z > h.impacts()[0].exit.z);
+    assert_eq!(h.impacts()[1].after, 0.);
+}

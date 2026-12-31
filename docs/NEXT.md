@@ -2,9 +2,32 @@
 
 **Resume here · Step 5 is on hold.** Sean will confirm when Western [#2324](https://github.com/Kokanee25/Western/issues/2324) and the run-to-completion collapse decision in [#2323](https://github.com/Kokanee25/Western/issues/2323) have both landed. Wait for that confirmation. Then verify a Western revision containing both changes before exporting or repeating the comparison. A green engine build does not lift this hold.
 
-[Current evidence](#current-evidence) · [Next tests](#before-rendering) · [Balcony experiment](#balcony-sag-and-progressive-failure) · [Native rendering](#native-window-and-path-tracing) · [Full game inventory](SYSTEMS.md) · [Session handoff](#session-handoff)
+[Timber tests](#timber-and-damage-work) · [Current evidence](#current-evidence) · [Next tests](#before-rendering) · [Balcony experiment](#balcony-sag-and-progressive-failure) · [Native rendering](#native-window-and-path-tracing) · [Full game inventory](SYSTEMS.md) · [Session handoff](#session-handoff)
 
 Salt Creek stays in Godot. This experiment asks whether the same damage and destruction can run with less memory and CPU time while delivering the intended lighting. Keep one working branch. Finish or close the current pull request before starting another. Hold new rendering work and dressing until the full simulation comparison and scale test are published.
+
+## Timber and damage work
+
+[Member identity](https://github.com/Kokanee25/SaltCreekEngine/pull/33) merged. While the comparison is paused, keep the rigid replay as the control. A check below means the stated headless test passed. Game integration and Western parity need their own evidence. T5 and T6 are isolated experiments. The hold on using them in the comparison still applies.
+
+- [x] T1 Material tests cover 12 named resistance entries (including glass and iron) plus six fallback materials. All 36 combinations of legacy and explicit tables passed. Partial tables fail explicitly.
+- [x] T2 Finite cylindrical bores pass reverse, offset and blind-hole tests. Three successive shots cut through one test piece. All 14 archived impacts still matched. Ray queries only, no voxel spall or visible mesh cuts yet.
+- [x] T3 Opt-in split at a shot divides a rotated beam into 70 and 30 mm strips along the original grain. Length, mass, centre and net momentum passed. The threshold needs calibration and cracks currently run the full length.
+- [x] T4 Jolt passed five landing cases in both solver modes. The 100 kg pair separates on hard landings with an explicit group_break_j_kg threshold in the contact input. The original compound retires once. Omit the setting for the rigid baseline.
+- [x] T5 Isolated 60 Hz joist test with a removable post, 2 m span and 800 N moving load. Free-edge deflection measured 6.6943 mm under the tip load, 2.2943 mm under the centre load and 0.2943 mm unloaded. Static formulas and scaling passed. No visible deck or collision deformation yet.
+- [x] T6 An isolated three-nail test retained 0.0425 mm slip after brief overload. Under sustained 950 N tip loading, nails released at ticks 50, 83 and 91. One release event ended the elastic solve. Thresholds are synthetic. A separate test with fresh nails released at tick 92. The joist then fell and settled as one Jolt body in each solver mode.
+- [x] T7 The optional Sleeper defers 632,152 bytes of mutable arrays and instance data on the archived Occidental. Its idle handle is 24 bytes and the separate 5,157,923-byte model stays resident. Damage remains allocated when sleeping. All 7,025 loads matched on wake.
+
+**Test conditions.** Windows x64, Intel N100, Rust release build, Jolt 5.5. Headless diagnostics. No GPU, browser, viewport, drawing buffer, FPS or gaming target. The six-shot control uses the archived valley fixture. No new Western comparison ran.
+
+**Reproduce.** Run the [simulation tests](../simulation/src/western/tests.rs) and [joist controls](../simulation/src/western/flex.rs) with the first command. For the [private controls](OCCIDENTAL-EXPORT.md#member-identity-across-edits), set `OCCIDENTAL_9079` before the second command. The [native build](CONTACTS.md#reproduce) runs the [landing controls](../simulation/examples/common/landing.rs) via `--landing` in full and fast modes.
+
+```text
+cargo test --release --locked -p saltcreek-sim --lib -- --nocapture
+cargo test --release --locked -p saltcreek-sim --example western_scale -- --ignored --nocapture
+```
+
+**Limits and next test.** [Shot geometry](../simulation/src/western/shots.rs) uses finite cylinders. It still handles one member traversal in a tick and approximates strength loss. [Splitting](../simulation/src/western/debris.rs) needs an explicit hit and fracture work. Compound breakup responds to reported landing contacts and releases all group members together. [Sleeping](../simulation/src/western/sleep.rs) is an optional host path. Its retained bytes exclude allocator overhead, process memory, Jolt and graphics. Measure first-wake time before using it in gameplay. The next isolated balcony test should connect adjacent joists with a deck, then check how a foot load redistributes after one joint lets go. Keep the comparison hold above.
 
 ## Current evidence
 
@@ -41,14 +64,15 @@ Salt Creek stays in Godot. This experiment asks whether the same damage and dest
 
 ## Balcony sag and progressive failure
 
-**Proposed after the Western comparison.** Keep the rigid baseline reproducible. This is an optional experiment, separate from matching Western. No deformation solver has been implemented here.
+**Isolated headless experiment.** The single-joist solver and three-fastener control run independently of Western. The rigid comparison stays unchanged by these options. A full balcony in the playable saloon remains open.
 
 Western checks bending stress and joint capacity. Released rigid beams can swing down. Ageing can give timber a pre-existing curve. None of those behaviours demonstrates a supported beam flexing under a changing load. See the Western [load check](https://github.com/Kokanee25/Western/blob/bb4d5888cbe5056ba3b00d2fc754841b8cd9d34a/src/structures/structural_analysis.gd#L979-L994), [balcony joints](https://github.com/Kokanee25/Western/blob/bb4d5888cbe5056ba3b00d2fc754841b8cd9d34a/src/structures/building_stairs.gd#L202-L211) and [ageing](https://github.com/Kokanee25/Western/blob/bb4d5888cbe5056ba3b00d2fc754841b8cd9d34a/src/structures/building_age.gd#L14-L20).
 
 **Test scene** — remove one balcony post. Measure the free edge as weight shifts. Move a known load across the deck, remove it, then overload the damaged bay. Let the remaining connections determine whether it recovers, hangs, twists or tears away.
 
-- [ ] Start with a single supported beam. Check deflection against a known elastic solution. Vary span, section, wood stiffness and weight. Verify recovery after unloading below the damage threshold.
-- [ ] Test joist flex, board separation, fastener slip and pull-out, splitting and partial attachment. Transfer detached pieces into the existing rigid-body simulation once. Record displacement, joint forces, failure order and residual deformation.
+- [x] Single joist with a removable post. Checked tip and centre loads, unloading to self-weight, span, section depth and material stiffness against elastic solutions.
+- [x] Measured permanent slip, force balance and sequential nail pull-out. Transferred a detached test joist to Jolt once using its fitted centre, rotation and velocities.
+- [ ] Couple multiple joists and boards. Check partial attachment, twisting and grain separation while adjacent members still carry load.
 - [ ] Keep the visible deck, foot placement, collision and shot rays aligned as it moves. Check an undamaged neighbouring bay and compare the same replay with deformation disabled.
 - [ ] Try waking only affected spans. Measure memory, awake members and step cost against the rigid baseline before considering wider use.
 

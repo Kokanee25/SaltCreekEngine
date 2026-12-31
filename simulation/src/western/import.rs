@@ -14,6 +14,27 @@ fn basis(x: &Value) -> Mat3 {
     Mat3::from_cols(point(&x[0]), point(&x[1]), point(&x[2]))
 }
 
+// Legacy exports omit the shot table. Preserve the game material categories
+// for that format. A present table must cover every imported member.
+fn resistance(materials: &Value, wood: &str) -> f64 {
+    let rate = if let Some(table) = materials.get("resistance_by_wood") {
+        table[wood].as_f64().expect("missing material resistance")
+    } else {
+        match wood {
+            "weathered_pine" | "painted_ochre" | "painted_rust" | "painted_white"
+            | "painted_red" | "painted_green" | "sign" => 42.,
+            "floor" => 48.,
+            "framing" => 55.,
+            "dark_trim" => 70.,
+            "glass" => 8.,
+            "iron" => 4000.,
+            _ => 120.,
+        }
+    };
+    assert!(rate.is_finite() && rate > 0., "invalid material resistance");
+    rate
+}
+
 fn member(v: &Value, materials: &Value) -> Member {
     let size = point(&v["size"]);
     let transform = &v["transform"];
@@ -75,13 +96,26 @@ fn member(v: &Value, materials: &Value) -> Member {
         grounded: v["grounded"].as_bool().unwrap(),
         weight: num(&v["self_weight_N"]),
         capacity,
-        resistance: materials["resistance_by_wood"][wood]
-            .as_f64()
-            .unwrap_or(match wood {
-                "framing" => 55.,
-                "weathered_pine" => 42.,
-                _ => 120.,
-            }),
+        resistance: resistance(materials, wood),
+        timber: matches!(
+            wood,
+            "weathered_pine"
+                | "painted_ochre"
+                | "painted_rust"
+                | "painted_white"
+                | "painted_red"
+                | "painted_green"
+                | "sign"
+                | "floor"
+                | "framing"
+                | "dark_trim"
+                | "oak"
+                | "walnut"
+                | "green_pine"
+                | "rough"
+                | "saloon_red"
+        ),
+        stiffness: params["stiffness"].as_f64().unwrap_or(0.) as f32,
         supports: vec![],
         incoming: vec![],
         touches: vec![],

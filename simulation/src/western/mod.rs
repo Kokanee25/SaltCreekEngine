@@ -4,14 +4,17 @@ use crate::Ray;
 use glam::{Mat3, Vec3};
 use std::mem::size_of;
 mod debris;
+pub mod flex;
 pub use debris::Piece;
 mod import;
 mod load;
 mod shots;
+mod sleep;
+pub use sleep::Sleeper;
 #[cfg(test)]
 mod tests;
 use shots::Bullet;
-pub use shots::Impact;
+pub use shots::{Impact, BORE_RADIUS};
 
 type Id = usize;
 
@@ -38,6 +41,8 @@ struct Member {
     upright: bool,
     grounded: bool,
     resistance: f64,
+    timber: bool,
+    stiffness: f32,
     weight: f64,
     capacity: Option<f64>,
     supports: Vec<Bearing>,

@@ -502,3 +502,32 @@ fn stress(
         stats(label, times);
     }
 }
+
+#[test]
+#[ignore = "requires OCCIDENTAL_9079 pointing to the private valley export"]
+fn dormant_storage() {
+    let dir = PathBuf::from(std::env::var_os("OCCIDENTAL_9079").unwrap());
+    let read = |name: &str| std::fs::read(dir.join(format!("{name}.json"))).unwrap();
+    let b = Building::import(&read("members"), &read("materials"), &read("graph"));
+    assert_eq!(b.len(), 7025);
+    let mut cold = saltcreek_sim::western::Sleeper::new(&b);
+    let dormant = cold.allocated_bytes();
+    for _ in 0..3600 {
+        cold.step(None)
+    }
+    assert_eq!(cold.allocated_bytes(), dormant);
+    let normal = b.spawn();
+    let active = cold.wake();
+    for i in 0..b.len() {
+        assert_eq!(normal.load(i), active.load(i));
+    }
+    println!(
+        "bytes model={} eager={} cold={} awake={}",
+        b.allocated_bytes(),
+        normal.allocated_bytes(),
+        dormant,
+        cold.allocated_bytes()
+    );
+    assert!(cold.try_sleep(true));
+    assert_eq!(cold.allocated_bytes(), dormant);
+}

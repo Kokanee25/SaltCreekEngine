@@ -382,6 +382,15 @@ API int contacts_release(World *w, uint32_t index) {
     id = BodyID();
     return 1;
 }
+// Keep stable dynamic slot numbers for contact events and the replay.
+API int contacts_retire(World *w, uint32_t index) {
+    if (index >= w->loose.size() || w->loose[index].IsInvalid()) return 0;
+    auto &id = w->loose[index];
+    w->bodies().RemoveBody(id);
+    w->removed.push_back(id);
+    id = BodyID();
+    return 1;
+}
 API int contacts_freeze(World *w, uint32_t index) {
     if (index >= w->loose.size()) return 0;
     BodyID id = w->loose[index];

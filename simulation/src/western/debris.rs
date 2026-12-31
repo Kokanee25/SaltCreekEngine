@@ -25,6 +25,8 @@ impl Stream {
 
 #[derive(Clone, Debug)]
 pub struct Piece {
+    /// A split compound retains its launch slot for replay identity only.
+    pub retired: bool,
     pub source: usize,
     /// Whole members sharing a rigid transform. Empty for snapped fragments.
     pub group: Vec<usize>,
@@ -79,6 +81,7 @@ impl Instance<'_> {
             removed += group.len();
             let (center, _, size) = self.b.world_box(root);
             self.pieces.push(Piece {
+                retired: false,
                 source: root,
                 group,
                 tick: self.tick,
@@ -119,12 +122,119 @@ impl Instance<'_> {
         }
     }
 
+    /// Replace a detached compound with its original members, at the current
+    /// body origin. Velocities use the post-solver motion, never the incoming
+    /// impact energy a second time. No new structural failures are recorded.
+    pub fn disassemble(
+        &mut self,
+        slot: usize,
+        origin: Vec3,
+        rotation: Mat3,
+        velocity: Vec3,
+        spin: Vec3,
+    ) -> bool {
+        let Some(parent) = self.pieces.get_mut(slot) else {
+            return false;
+        };
+        if parent.retired || parent.group.len() < 2 {
+            return false;
+        }
+        let weight: f64 = parent.group.iter().map(|&i| self.b.members[i].weight).sum();
+        if weight <= 0. || parent.group.iter().any(|&i| self.b.members[i].weight <= 0.) {
+            return false;
+        }
+        let mut com = Vec3::ZERO;
+        let mut children = Vec::with_capacity(parent.group.len());
+        for &i in &parent.group {
+            let (at, basis, size) = self.b.world_box(i);
+            let share = (self.b.members[i].weight / weight) as f32;
+            let center = origin + rotation * (at - parent.center);
+            com += center * share;
+            children.push(Piece {
+                source: i,
+                group: vec![],
+                retired: false,
+                tick: self.tick,
+                size,
+                mass: parent.mass * share,
+                center,
+                basis: rotation * basis,
+                linear: velocity,
+                angular: spin,
+            });
+        }
+        for p in &mut children {
+            p.linear += spin.cross(p.center - com)
+        }
+        parent.retired = true;
+        self.pieces.extend(children);
+        true
+    }
+
+    /// Experimental full-length split at a recorded impact. Fracture work
+    /// is J/m² of new crack plane, supplied explicitly until calibrated.
+    /// Split across the wider transverse dimension, retaining the grain axis.
+    pub fn split_from_hit(&mut self, hit: usize, work_per_area: f32) -> bool {
+        assert!(work_per_area.is_finite() && work_per_area > 0.);
+        let Some(h) = self.hits.get(hit) else {
+            return false;
+        };
+        let i = h.member;
+        let m = &self.b.members[i];
+        if !m.timber || self.state[i].gone() {
+            return false;
+        }
+        let mut width = (m.axis + 1) % 3;
+        let mut thick = (m.axis + 2) % 3;
+        if m.size[width] < m.size[thick] {
+            std::mem::swap(&mut width, &mut thick)
+        }
+        let work = m.size[m.axis] * m.size[thick] * work_per_area;
+        let energy = (h.before - h.after) as f32;
+        let cut = 0.5 * (h.entry[width] + h.exit[width]);
+        let half = 0.5 * m.size[width];
+        if energy < work || half - cut.abs() < 0.005 || m.weight <= 0. {
+            return false;
+        }
+        let mass = (m.weight / 9.81) as f32;
+        let basis = self.b.rotation * m.basis;
+        let origin = self.b.translation + self.b.rotation * m.center;
+        let normal = basis.col(width);
+        let left = (half + cut) / (2. * half);
+        // Equal and opposite impulses. Spend at most 1% of surplus energy.
+        let reduced = mass * left * (1. - left);
+        let impulse = (0.02 * (energy - work) * reduced).sqrt();
+        for sign in [-1., 1.] {
+            let mut size = m.size;
+            size[width] = half - sign * cut;
+            let kg = mass * size[width] / m.size[width];
+            self.pieces.push(Piece {
+                retired: false,
+                source: i,
+                group: vec![],
+                tick: self.tick,
+                size,
+                mass: kg,
+                center: origin + normal * (cut + sign * half) * 0.5,
+                basis,
+                linear: normal * (sign * impulse / kg),
+                angular: Vec3::ZERO,
+            });
+        }
+        self.state[i].broken = true;
+        self.failures.push((self.tick, i));
+        self.changes.push(i);
+        self.round(true);
+        true
+    }
+
     pub(super) fn separate(&mut self, i: Id, cut: f64) {
         let m = &self.b.members[i];
         let mass = m.weight / 9.81;
         let basis = self.b.rotation * m.basis;
         let center = self.b.translation + self.b.rotation * m.center;
         let intact = Piece {
+            retired: false,
             source: i,
             group: Vec::new(),
             tick: self.tick,
