@@ -81,6 +81,7 @@ impl Building {
     pub fn bearings(&self) -> usize {
         self.edges
     }
+    /// Persistent key within this building. Numeric slots are local to this import.
     pub fn id(&self, i: Id) -> &str {
         &self.members[i].name
     }
@@ -225,7 +226,21 @@ impl Instance<'_> {
         self.separate(i, cut);
     }
 
-    // A direct break command is distinct from ballistic damage.
+    /// Resolve the full command against this revision before breaking anything.
+    /// Return the first missing source ID so a stale replay cannot partially run.
+    pub fn release_named<'a>(
+        &mut self,
+        names: impl IntoIterator<Item = &'a str>,
+    ) -> Result<(), &'a str> {
+        let ids = names
+            .into_iter()
+            .map(|name| self.b.index(name).ok_or(name))
+            .collect::<Result<Vec<_>, _>>()?;
+        self.release(&ids);
+        Ok(())
+    }
+
+    /// Direct break using current building slots. Use release_named across imports.
     pub fn release(&mut self, ids: &[Id]) {
         for &i in ids {
             if !self.state[i].gone() {

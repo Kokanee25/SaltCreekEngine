@@ -9,7 +9,7 @@ Salt Creek stays in Godot. This experiment asks whether the same damage and dest
 ## Current evidence
 
 - [x] [Foundation collisions and historical 50-building trials](FOUNDATIONS.md) merged in [#31](https://github.com/Kokanee25/SaltCreekEngine/pull/31). Those trials stop structural damage at the old cutoff.
-- [x] [#32](https://github.com/Kokanee25/SaltCreekEngine/pull/32) implements falling assemblies, damage from landing impacts and a Rust queue without the 64-round limit. [Tested revision](https://github.com/Kokanee25/SaltCreekEngine/commit/f657c45fee74bd318bba4ebc431dfe20475d33ac) · [Report](COLLAPSE.md) · [All 12 cases](COLLAPSE.csv). Check the PR for merge status.
+- [x] [#32](https://github.com/Kokanee25/SaltCreekEngine/pull/32) merged falling assemblies, damage from landing impacts and a Rust queue without the 64-round limit. [Tested revision](https://github.com/Kokanee25/SaltCreekEngine/commit/f657c45fee74bd318bba4ebc431dfe20475d33ac) · [Report](COLLAPSE.md) · [All 12 cases](COLLAPSE.csv).
 - [x] Western 9079 baseline across 25,276 members. All 136 sole-support failures matched by ID, order and tick. Nine of twelve structural tests matched the failed IDs, seven also matched order and tick. Four references required a local workaround to keep Godot running. Preserve these numbers as historical evidence.
 - [ ] Full agreement remains open. Recheck the two Occidental corners and the hotel's far corner first. The latter had equal totals but one different member. Compare timing at the hotel and barber's near corners. Shot sequences matched 14 of 17. Investigate mismatches before tuning.
 
@@ -28,7 +28,7 @@ Salt Creek stays in Godot. This experiment asks whether the same damage and dest
 
 1. Keep the [browser regression](RUNTIME.md) on PRs and main. Test the doorway, east wall, six shots and separate corner release at 720p and 1080p. Keep its 14-tick settling difference visible.
 2. When Shadow is available, repeat with default pacing and frame-limit flags disabled. Verify the adapter and publish reviewed results. This can wait. Reserve the mini PC and software adapters for diagnostics. Never use their timings as a gaming standard or equate 60 simulation ticks with 60 fps.
-3. Preserve stable member IDs through import. The [9079 export](OCCIDENTAL-EXPORT.md) and [initial scale test](WESTERN-SCALE.md) support reordered input. Identity across authored edits still needs a test.
+3. [Member identity across edits](OCCIDENTAL-EXPORT.md#member-identity-across-edits) passed controlled moves, resizing, insertion and replacement. All 7,025 original slots shifted in the archived valley test. All 14 impacts still matched. Separately verify that Western preserves IDs across a real source revision when suitable exports are available. Never infer a replacement by proximity.
 4. Track remaining Rust physics work separately. Check material resistance and shot timing, cut and hole geometry, collision shapes, debris sleep, contact order and breakup of falling groups on impact. Retain the [archived contact control](CONTACTS.md) for regression checks.
 5. **Blocked on Western and Sean's confirmation.** Follow the comparison below. Keep the old 4 ms collapse target parked. No decision about playability follows from this headless run.
 

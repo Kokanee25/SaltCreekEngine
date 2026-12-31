@@ -103,18 +103,14 @@ pub fn run() {
                 println!("continued={name}");
             }
         }
-        let ids = input
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|s| b.index(s.as_str().unwrap()).unwrap())
-            .collect::<Vec<_>>();
-        assert!(!ids.is_empty());
+        let names = input.as_array().unwrap();
+        assert!(!names.is_empty());
         let mut h = b.spawn();
         #[cfg(native_contacts)]
         let mut world = engine.create(&b);
         let until = c["last_tick"].as_u64().unwrap() as usize;
-        h.release(&ids);
+        h.release_named(names.iter().map(|s| s.as_str().unwrap()))
+            .expect("release refers to a missing member");
         let mut tick = 0;
         loop {
             h.step(None);

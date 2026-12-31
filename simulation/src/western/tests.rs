@@ -1,9 +1,9 @@
 use super::*;
-use serde_json::json;
+use serde_json::{json, Value};
 
 // A small public regression fixture. Two feet share a beam. Removing
 // either leaves a cantilever that exceeds the joint moment limit.
-fn fixture(reversed: bool) -> Building {
+fn fixture_data(beam: &str) -> (Vec<Value>, Value, Value) {
     let pose = json!({"basis":[[1,0,0],[0,1,0],[0,0,1]],"p":[0,0,0]});
     let make = |id: &str, grounded: bool, x: f32| {
         let size = if grounded {
@@ -20,28 +20,120 @@ fn fixture(reversed: bool) -> Building {
         v["transform"]["p"] = json!([x, if grounded { 0 } else { 1 }, 0]);
         v
     };
-    let mut rows = vec![
+    let rows = vec![
         make("left", true, -1.),
         make("right", true, 1.),
-        make("beam", false, 0.),
+        make(beam, false, 0.),
     ];
-    if reversed {
-        rows.reverse()
-    }
     let mat = json!({"wood_parameters":{"framing":{"bending":40000000.}},
         "hole_weakening":1.6,"joint_moment_Nm":120.,"joint_uplift_N":600.});
     let graph = json!({
-        "rests_on":[{"from":"beam","index":1,"to":"right","at":[1,1,0],"box":null},
-                    {"from":"beam","index":0,"to":"left","at":[-1,1,0],"box":null}],
-        "touches":{"left":["beam"],"right":["beam"],"beam":["left","right"]},
-        "holds_up":{"left":["beam"],"right":["beam"],"beam":[]}
+        "rests_on":[{"from":beam,"index":1,"to":"right","at":[1,1,0],"box":null},
+                    {"from":beam,"index":0,"to":"left","at":[-1,1,0],"box":null}],
+        "touches":{"left":[beam],"right":[beam],(beam):["left","right"]},
+        "holds_up":{"left":[beam],"right":[beam],(beam):[]}
     });
+    (rows, mat, graph)
+}
+
+fn fixture(reversed: bool) -> Building {
+    let (mut rows, mat, graph) = fixture_data("beam");
+    if reversed {
+        rows.reverse()
+    }
+    import(rows, mat, graph)
+}
+
+fn import(rows: Vec<Value>, mat: Value, graph: Value) -> Building {
     Building::import(
         &serde_json::to_vec(&rows).unwrap(),
         &serde_json::to_vec(&mat).unwrap(),
         &serde_json::to_vec(&graph).unwrap(),
     )
 }
+
+#[test]
+fn edits_preserve_authored_targets_and_bearing_endpoints() {
+    let original = fixture(false);
+    let (mut rows, mat, mut graph) = fixture_data("beam");
+    // Insert a distant grounded member before every old slot, then move
+    // the beam and change its thickness without replacing its authored ID.
+    let mut extra = rows[0].clone();
+    extra["id"] = json!("added");
+    extra["transform"]["p"][0] = json!(5);
+    graph["holds_up"]["added"] = json!([]);
+    graph["touches"]["added"] = json!([]);
+    rows[2]["transform"]["p"][1] = json!(1.5);
+    rows[2]["size"][2] = json!(0.04);
+    rows[2]["colliders"][0]["size"][2] = json!(0.04);
+    rows[2]["self_weight_N"] = json!(400.);
+    for bearing in graph["rests_on"].as_array_mut().unwrap() {
+        bearing["at"][1] = json!(1.5);
+    }
+    rows.push(extra);
+    rows.reverse();
+    let edited = import(rows, mat, graph);
+    for old in 0..original.len() {
+        assert_eq!(edited.index(original.id(old)), Some(old + 1));
+    }
+    let mut h = edited.spawn();
+    let shot = |y| Ray(Vec3::new(0., y, -1.), Vec3::Z);
+    h.step(Some(shot(1.)));
+    for _ in 0..35 {
+        h.step(None);
+    }
+    assert!(h.impacts().is_empty());
+    h.step(Some(shot(1.5)));
+    assert_eq!(h.impacts().len(), 1);
+    assert_eq!(edited.id(h.impacts()[0].member), "beam");
+    assert_eq!(h.load(edited.index("left").unwrap()).0, 400.);
+    let support = original.id(original.index("left").unwrap());
+    h.release_named([support]).unwrap();
+    let failed: Vec<_> = h.failures().iter().map(|&(_, i)| edited.id(i)).collect();
+    assert_eq!(failed, ["left", "beam"]);
+    let lost: Vec<_> = h
+        .losses()
+        .map(|(a, b)| (edited.id(a), edited.id(b)))
+        .collect();
+    assert_eq!(lost, [("beam", "left"), ("beam", "right")]);
+    assert!(h
+        .pieces()
+        .iter()
+        .all(|p| failed.contains(&edited.id(p.source))));
+}
+
+#[test]
+fn replacement_at_identical_pose_rejects_entire_stale_command() {
+    let original = fixture(false);
+    // Change only the source ID and its graph references. Same slot and box.
+    let (rows, mat, graph) = fixture_data("replacement");
+    let edited = import(rows, mat, graph);
+    let old = original.index("beam").unwrap();
+    assert_eq!(edited.id(old), "replacement");
+    assert_eq!(edited.world_box(old), original.world_box(old));
+    let mut h = edited.spawn();
+    assert_eq!(h.release_named(["left", original.id(old)]), Err("beam"));
+    assert!(h.failures().is_empty() && h.pieces().is_empty() && !h.pending());
+    assert_eq!(h.losses().count(), 0);
+    h.release_named(["replacement"]).unwrap();
+    assert_eq!(h.failures(), &[(0, old)]);
+}
+
+#[test]
+#[should_panic(expected = "empty source ID")]
+fn blank_source_id_is_invalid() {
+    let (rows, mat, graph) = fixture_data("  ");
+    import(rows, mat, graph);
+}
+
+#[test]
+#[should_panic(expected = "duplicate source ID")]
+fn duplicate_source_id_is_invalid() {
+    let (mut rows, mat, graph) = fixture_data("beam");
+    rows.push(rows[0].clone());
+    import(rows, mat, graph);
+}
+
 #[test]
 fn independent_copies_and_reordered_inputs() {
     for reversed in [false, true] {
