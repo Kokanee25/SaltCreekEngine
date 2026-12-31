@@ -11,7 +11,7 @@ Salt Creek stays in Godot. This experiment asks whether the same damage and dest
 [Member identity](https://github.com/Kokanee25/SaltCreekEngine/pull/33) merged. While the comparison is paused, keep the rigid replay as the control. A check below means the stated headless test passed. Game integration and Western parity need their own evidence. T5 and T6 are isolated experiments. The hold on using them in the comparison still applies.
 
 - [x] T1 Material tests cover 12 named resistance entries (including glass and iron) plus six fallback materials. All 36 combinations of legacy and explicit tables passed. Partial tables fail explicitly.
-- [ ] T2 Shot paths and hole geometry
+- [x] T2 Finite cylindrical bores pass reverse, offset and blind-hole tests. Three successive shots cut through one test piece. All 14 archived impacts still matched. Ray queries only, no voxel spall or visible mesh cuts yet.
 - [ ] T3 Grain splits
 - [ ] T4 Impact breakup
 - [ ] T5 Elastic balcony

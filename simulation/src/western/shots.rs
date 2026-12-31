@@ -71,8 +71,81 @@ fn drag(speed: f64) -> f64 {
     let area = std::f64::consts::PI * (RADIUS as f64).powi(2);
     (-0.5 * 101325. / (287.05 * 288.15) * cd * area / MASS * speed * STEP as f64).exp()
 }
+// Clip a unit ray to the finite cylinder cut by one previous impact.
+// All points are in the member frame. A stopped projectile leaves a blind bore.
+pub const BORE_RADIUS: f32 = RADIUS;
+impl Impact {
+    pub fn bore_interval(&self, origin: Vec3, direction: Vec3) -> Option<(f32, f32)> {
+        let span = self.exit - self.entry;
+        let axis = span.try_normalize()?;
+        let offset = origin - self.entry;
+        let u = offset.dot(axis);
+        let v = direction.dot(axis);
+        let (mut lo, mut hi) = (0.0_f32, f32::INFINITY);
+        if v.abs() < 1e-7 {
+            if u < 0. || u > span.length() {
+                return None;
+            }
+        } else {
+            let a = -u / v;
+            let b = (span.length() - u) / v;
+            lo = lo.max(a.min(b));
+            hi = hi.min(a.max(b));
+        }
+        let x = offset - u * axis;
+        let y = direction - v * axis;
+        let a = y.length_squared();
+        let b = x.dot(y);
+        let c = x.length_squared() - RADIUS * RADIUS;
+        if a < 1e-12 {
+            if c > 0. {
+                return None;
+            }
+        } else {
+            let disc = b * b - a * c;
+            if disc <= 0. {
+                return None;
+            }
+            lo = lo.max((-b - disc.sqrt()) / a);
+            hi = hi.min((-b + disc.sqrt()) / a);
+        }
+        (hi > lo).then_some((lo, hi))
+    }
+}
+
+struct Path {
+    member: Id,
+    start: f32,
+    entry: Vec3,
+    direction: Vec3,
+    length: f32,
+    empty: Vec<(f32, f32)>,
+}
+impl Path {
+    // Consume only solid material. Sorted intervals can overlap or touch.
+    fn travel(&self, mut budget: f32) -> (f32, f32) {
+        let mut at = 0_f32;
+        let mut solid = 0.;
+        for (a, b) in self
+            .empty
+            .iter()
+            .copied()
+            .chain([(self.length, self.length)])
+        {
+            let gap = (a.min(self.length) - at).max(0.);
+            if gap > budget {
+                return (at + budget, solid + budget);
+            }
+            solid += gap;
+            budget -= gap;
+            at = at.max(b.min(self.length));
+        }
+        (self.length, solid)
+    }
+}
+
 impl Instance<'_> {
-    fn nearest(&self, p: Vec3, dir: Vec3, mut limit: f32) -> Option<(Id, f32, Vec3, Vec3, f32)> {
+    fn nearest(&self, p: Vec3, dir: Vec3, mut limit: f32) -> Option<Path> {
         let mut best = None;
         for (i, m) in self.b.members.iter().enumerate() {
             if self.state[i].gone() {
@@ -81,23 +154,40 @@ impl Instance<'_> {
             let inv = m.basis.transpose();
             let o = inv * (p - m.center);
             let d = inv * dir;
-            if let Some((t, end)) = intersect(o, d, m.collider, limit) {
-                let entry = o + t * d;
-                let len = intersect(o, d, m.size * 0.5, f32::INFINITY).map_or(end, |v| v.1) - t;
-                if len <= 0. {
-                    continue;
-                }
-                if self.hits.iter().any(|h| {
-                    h.member == i
-                        && h.after > 0.
-                        && h.entry.distance(entry) < RADIUS
-                        && h.exit.distance(entry + d * len) < RADIUS
-                }) {
-                    continue;
-                }
-                limit = t;
-                best = Some((i, t, entry, d, len));
+            let Some((t, end)) = intersect(o, d, m.collider, limit) else {
+                continue;
+            };
+            let length = intersect(o, d, m.size * 0.5, f32::INFINITY).map_or(end, |v| v.1) - t;
+            if length <= 0. {
+                continue;
             }
+            let entry = o + t * d;
+            let mut empty: Vec<_> = self
+                .hits
+                .iter()
+                .filter(|h| h.member == i)
+                .filter_map(|h| h.bore_interval(entry, d))
+                .collect();
+            empty.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+            let mut first = 0_f32;
+            for &(a, b) in &empty {
+                if a > first + 1e-6 {
+                    break;
+                }
+                first = first.max(b);
+            }
+            if first >= length - 1e-6 || t + first > limit {
+                continue;
+            }
+            limit = t + first;
+            best = Some(Path {
+                member: i,
+                start: t,
+                entry,
+                direction: d,
+                length,
+                empty,
+            });
         }
         best
     }
@@ -109,23 +199,27 @@ impl Instance<'_> {
                 break;
             }
             let dir = b.v.normalize();
-            let Some((i, t, entry, d, len)) = self.nearest(b.p, dir, left) else {
+            let Some(path) = self.nearest(b.p, dir, left) else {
                 b.p += dir * left;
                 break;
             };
+            let Path {
+                member: i,
+                start: t,
+                entry,
+                direction: d,
+                length: len,
+                ..
+            } = path;
             let m = &self.b.members[i];
             let before = 0.5 * MASS * b.v.length_squared() as f64;
             let rate = m.resistance * 100.;
-            let cost = len as f64 * rate;
+            let (depth, solid) = path.travel((before / rate) as f32);
+            let cost = solid as f64 * rate;
             let after = if before > cost + 1. {
                 before - cost
             } else {
                 0.
-            };
-            let depth = if after > 0. {
-                len
-            } else {
-                (before / rate) as f32
             };
             self.hits.push(Impact {
                 member: i,

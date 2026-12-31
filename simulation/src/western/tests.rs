@@ -285,3 +285,44 @@ fn partial_table_is_not_legacy() {
     mat["resistance_by_wood"] = json!({});
     import(rows, mat, graph);
 }
+
+#[test]
+fn bores_work_backwards_and_only_remove_their_own_volume() {
+    let b = fixture(false);
+    let mut h = b.spawn();
+    let fire = |h: &mut Instance, x: f32, sign: f32| {
+        h.step(Some(Ray(Vec3::new(x, 1., -sign), sign * Vec3::Z)));
+        for _ in 0..35 {
+            h.step(None)
+        }
+    };
+    fire(&mut h, 0., 1.);
+    fire(&mut h, 0., -1.);
+    fire(&mut h, 0.9 * BORE_RADIUS, -1.);
+    assert_eq!(h.impacts().len(), 1);
+    fire(&mut h, 1.1 * BORE_RADIUS, -1.);
+    assert_eq!(h.impacts().len(), 2);
+    let hole = &h.impacts()[0];
+    let (a, b) = hole.bore_interval(-Vec3::X * 0.1, Vec3::X).unwrap();
+    assert!((b - a - 2. * BORE_RADIUS).abs() < 1e-6);
+    assert!(hole.bore_interval(Vec3::Z, Vec3::X).is_none());
+}
+
+#[test]
+fn repeated_hits_extend_a_blind_bore_without_double_charging() {
+    let mut b = fixture(false);
+    let i = b.index("beam").unwrap();
+    b.members[i].resistance = 600.;
+    let mut h = b.spawn();
+    for count in 1..=3 {
+        h.step(Some(Ray(Vec3::new(0., 1., -1.), Vec3::Z)));
+        let hit = &h.impacts()[count - 1];
+        assert!((hit.exit.z - (-0.01 + count as f32 * 0.0082247).min(0.01)).abs() < 1e-5);
+        assert_eq!(hit.after > 0., count == 3);
+        for _ in 0..35 {
+            h.step(None)
+        }
+    }
+    let total: f64 = h.impacts().iter().map(|hit| hit.before - hit.after).sum();
+    assert!((total - 1200.).abs() < 0.01);
+}

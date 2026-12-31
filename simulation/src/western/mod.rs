@@ -11,7 +11,7 @@ mod shots;
 #[cfg(test)]
 mod tests;
 use shots::Bullet;
-pub use shots::Impact;
+pub use shots::{Impact, BORE_RADIUS};
 
 type Id = usize;
 
