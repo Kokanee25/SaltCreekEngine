@@ -9,6 +9,7 @@
 | [WebGL 2 renderer](../web/draw.js) | Draw the playable scene, including changed geometry, shadows and indirect light. |
 | Native CPU and Vulkan renderers | Generate still references. They do not consume live damage or simulate gameplay. |
 | [Rust simulation](../simulation/src/lib.rs) | Reads boards, supports and commands exported from the browser. Independently checks the shot sequence and assembly failure ticks without a window. The browser continues to run JavaScript. |
+| [Western import](../simulation/src/western/mod.rs) | Reads the private member graph and computes hits, loads, failures and fragment launch states at 60 Hz. See the [full-member benchmark](WESTERN-SCALE.md). |
 
 The Rust storage trial is separate. Its bytes per row do not predict browser RAM, a furnished building's total memory or a town's frame time.
 
@@ -22,8 +23,8 @@ Run `python tools/check_sim_dependencies.py` to audit the simulation's dependenc
 
 ## Remaining migration work
 
-1. Make the exporter assign durable IDs from building and authored member identities. Today's insertion indices only survive within one revision. Test source reordering before storing damage.
-2. Expand the [headless replay](SCALE.md) to record the actual Western members, transforms, velocities, fasteners and contact history. Test holes and support loss after leaving and reloading.
+1. Verify Western source IDs survive authored edits. Reordering the 7,025 records already passes. Browser insertion indices remain revision-specific.
+2. Extend the [Western replay](WESTERN-SCALE.md) with voxel damage and post-release contact history. Test holes and support loss after leaving and reloading.
 3. Add fragment motion and contact to Rust. Agree on tolerances for pose and settling time before replacing JavaScript. Run the four-size CPU test again before any native window work.
 4. Run that same crate natively and via WebAssembly. Send changed transforms, cut geometry and invalidated shadow and lighting regions to the renderer. Keep input and presentation in the host. Remove duplicate JavaScript decisions only after parity.
 5. After the full scale test, use a compute path tracer for the first native scene. Apply the same changes to ray visibility, collision and light. Follow the [comparison sequence](NEXT.md#native-window-and-path-tracing). Keep the browser as a review client. Do not infer native performance from a browser score or an offline picture.

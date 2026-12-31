@@ -4,6 +4,17 @@ An experiment with one playable WebGL 2 saloon, a headless Rust replay and two o
 
 ## Measured on the MINI S
 
+**[Western 9079 structural replay](docs/WESTERN-SCALE.md)** · [Measurements](docs/WESTERN-SCALE.csv)
+
+Rust reproduced 14 impacts, 90 corner failures by member and tick, 2,038 lost supports and 159 fragment launches. Contact and sleep remain open. On one Windows N100 thread, 50 independent Occidentals held 351,250 members in 277.65 MiB of model and state, 313.86 MiB peak process. Headless, no graphics or browser.
+
+| Active out of 50 | Worst impact ms | Worst corner ms |
+| ---: | ---: | ---: |
+| 1 | 0.661 | 1.387 |
+| 50 | 33.469 | 68.784 |
+
+### Earlier browser prototype
+
 Windows, Intel N100, Intel UHD Graphics, Chrome 159.0.8154.113 headless, WebGL 2, Performance preset. Viewport and drawing buffer both 1280 × 720, DPR 1, default pacing. Three trials per scenario. CPU columns and draw calls are means per frame.
 
 | Browser view | FPS | p95 ms | Worst ms | Draws | Sim ms | Draw CPU ms |
@@ -15,9 +26,9 @@ Windows, Intel N100, Intel UHD Graphics, Chrome 159.0.8154.113 headless, WebGL 2
 
 **Rust CPU test.** On the same N100, 50 copies of the prototype held 78,450 boards and 10,400 assemblies in 5.06 MiB of model data. Process peak was 11.46 MiB. Releasing all 50 corners together took 2.78 ms on the worst tick. All failure IDs and ticks matched the browser. Simplified debris settled 14 ticks early. No graphics, furnishing or character costs are included.
 
-[Browser measurements](docs/BENCHMARKS.md) · [75 trial results](docs/BROWSER-TRIALS.csv) · [Rust scale test](docs/SCALE.md) · [Decision checklist](docs/NEXT.md) · [Member export needed](docs/OCCIDENTAL-EXPORT.md) · [System map](docs/SYSTEMS.md)
+[Browser measurements](docs/BENCHMARKS.md) · [75 trial results](docs/BROWSER-TRIALS.csv) · [Rust scale test](docs/SCALE.md) · [Decision checklist](docs/NEXT.md) · [Private export format](docs/OCCIDENTAL-EXPORT.md) · [System map](docs/SYSTEMS.md)
 
-The first native gameplay image is planned as a compute path trace. Work on that window waits for a published CPU test of the actual Western member graph. The present 1,569-board replay tests the prototype only.
+The first native gameplay image is planned as a compute path trace. Work on that window waits for post-release physics and a repeat of the full CPU test.
 
 ## What runs the game
 

@@ -8,7 +8,7 @@ Salt Creek stays in Godot. Use one active branch, verify each change and merge o
 | --- | --- |
 | JavaScript walk, board shots, damage lighting, collapse | Browser prototype only |
 | CPU and Vulkan studies | Offline still images only |
-| Native Rust simulation | Headless subset of the browser model |
+| Native Rust simulation | [Western structural replay through fragment release](WESTERN-SCALE.md) and a separate browser regression |
 | Performance evidence | [Local Intel UHD trials](BENCHMARKS.md) and [CPU measurements](SCALE.md) only |
 | Shadow PC and gaming desktop | Unmeasured |
 | Native playable Occidental | Outstanding |
@@ -17,11 +17,9 @@ Salt Creek stays in Godot. Use one active branch, verify each change and merge o
 
 1. Keep browser timing reproducible at 720p and 1080p. Include the view through the door, east wall, six shots and a separate corner release. Reject wrong outcomes. Keep the game checks on pull requests and main.
 2. When Shadow is available, repeat with default pacing and the frame-limit flags disabled. Verify the graphics adapter and publish the reviewed results separately. Keep software-renderer runs for correctness only. This action can wait while simulation work proceeds.
-3. Get the [member and replay export](OCCIDENTAL-EXPORT.md). Check identity after reordering and edits, then import the real member graph. Keep the current demonstration replay as a regression test.
-4. Finish the 60 Hz Rust simulation through task 8. Verify pass-through, fracture, attachment loss, poses, contact and sleep timing. Resolve the current 14-tick settling difference and compare equivalent shots against the source build.
-5. **Immediately after task 8**, repeat the [headless scale test](SCALE.md) at 1, 5, 20 and 50 copies with the authoritative member graph. Publish record and graph storage, peak process RAM and mean, p95 and worst step time for intact, shot and collapse. Inspect both one active building and every building active. Investigate if the 50-copy simulation exceeds a few hundred MiB. Target at most 1 ms for intact and shot ticks and 4 ms for collapse. A wrong outcome invalidates a timing.
-
-The preliminary 1,569-board graph has 208 groups. Its low memory cost cannot clear this test. Reconcile the full export against the 7,025 members reported for Western build 9079, allowing documented differences for a newer source revision. In addition to the six-shot replay, time the tick that ejects a board separately. Verify a wall actually loses its supports and falls. The controlled corner release and the six shots are distinct experiments.
+3. The [private 9079 export](OCCIDENTAL-EXPORT.md) and [first real-member stress test](WESTERN-SCALE.md) are complete. Reordering passes. Identity across authored edits remains untested.
+4. Finish task 8. The 60 Hz Rust build matches the recorded shots, failure ticks and fragment launches. Add voxel damage, rigid motion, contact and sleep. Compare against Godot trajectories. Keep the browser's separate 14-tick settling difference visible.
+5. Repeat 1, 5, 20 and 50 copies including post-release motion. Keep the separate forced break. Add a verified full wall fall. Measure one active building and all active. Target 1 ms for intact and impact ticks, 4 ms for collapse. Simultaneous releases already exceed budget at five buildings. A wrong outcome invalidates a timing.
 
 ## Native window and path tracing
 

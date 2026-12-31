@@ -1,6 +1,6 @@
-# Saloon B export requested for the native comparison
+# Saloon B export for the native comparison
 
-The current test replays a 1,569-board browser reconstruction. To compare with Godot, export one intact, fully instantiated saloon B from Western **before any hit**. Preserve the authored members and connections. The plan alone cannot tell us which fasteners survived a revision.
+The private build 9079 export is available locally. The [member replay](WESTERN-SCALE.md) uses it through fragment release. The matched GPU comparison is outstanding. The earlier 1,569-board browser reconstruction remains a separate regression. To compare with Godot, export one intact, fully instantiated saloon B from Western **before any hit**. Preserve the authored members and connections. The plan alone cannot tell us which fasteners survived a revision.
 
 ## One local package
 
