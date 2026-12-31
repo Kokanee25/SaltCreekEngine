@@ -30,6 +30,8 @@ function lampField(lamps){
 // Shared world-space projection for the sun and its receivers.
 const sunProjection=`
   uniform highp vec3 solar;
+  // A light setup supplies one energy to direct, reflected and bounced light.
+  uniform highp vec3 sunEnergy;
   vec3 sunlight(vec3 p){
     vec2 xz=p.xz-solar.xz*(p.y/solar.y);
     return vec3((xz.x+1.)/22.,(xz.y-16.)/24.,.88-p.y*.155);
@@ -507,12 +509,16 @@ const surfaceShader=`#version 300 es
     bool inRoom=hand?point.x>0.&&point.x<12.8&&point.z>0.&&point.z<21.9:inside;
     if(inRoom){
       vec3 at=point+geom*.245;
-      vec3 fill=bounceAt(at);
+      // The upper half holds the luminance-weighted ray direction
+      // and sky fraction. Evaluate the first angular term against the
+      // receiver normal without another atlas or extra pixel samples.
+      vec4 moment=probeField(at,108.);
+      vec3 direction=(moment.rgb*255.-128.)/127.;
+      float cosine=dot(n,direction);
+      vec3 fill=bounceAt(at)*clamp(1.+1.6*cosine,.18,2.6);
       vec3 minimum=mix(vec3(.032,.041,.062),vec3(.013,.017,.026),night);
-      ambient=minimum+gi*fill*mix(vec3(1.48,1.69,1.98),vec3(1.28,1.49,1.79),night);
-      // First angular moment of unobstructed sky rays.
-      vec4 opening=probeField(at,108.);
-      float sky=max(0.,.46*opening.a+dot(n,opening.rgb-vec3(128./255.)));
+      ambient=minimum+gi*fill*mix(vec3(2.26,2.19,2.28),vec3(1.28,1.49,1.79),night);
+      float sky=moment.a*max(0.,.46+cosine);
       ambient+=gi*sky*mix(vec3(.52,.74,1.12),vec3(.056,.125,.27),night);
     }
     vec3 col=base*ambient;
@@ -522,10 +528,10 @@ const surfaceShader=`#version 300 es
     if(night<.5&&(leaf||dot(n,sun)>0.)){
       float vis=sunlit(point,geom);
       vec3 lit=leaf?base*(.32+.73*sat(dot(n,sun))):direct(n,v,sun,base,f0,rough,.038);
-      col+=vec3(3.02,2.54,2.02)*lit*vis;
+      col+=sunEnergy*lit*vis;
     }
     if(inRoom){
-      vec3 lampLight=vec3(1.,.52,.21)*mix(.21,.82,night);
+      vec3 lampLight=vec3(1.,.555,.225)*mix(.21,.84,night);
       vec4 incoming=texture(field,point/(vec3(textureSize(field,0))*.16));
       vec3 moment=incoming.xyz*2.-1.;
       float strength=sat(length(moment));
@@ -564,7 +570,7 @@ const surfaceShader=`#version 300 es
         col+=lampLight*power*spec*mix(.035,1.,shadow);
         // Diffuse return from the pool, including surfaces facing away
         // from the wick, such as the customer side of the bar.
-        col+=gi*base*lampLight*power*vec3(.092,.069,.047)*(.48+.52*shadow);
+        col+=gi*base*lampLight*power*vec3(.143,.106,.057)*(.48+.52*shadow);
         // Resolve the bright patch of varnish under each counter lamp at
         // sub-probe scale. A small area source reflects the lamp upwards.
         if(gi>.5&&point.y>2.046&&d<1.25){
@@ -574,7 +580,7 @@ const surfaceShader=`#version 300 es
           float weight=height/(height+.052)/(.18+dot(toPatch,toPatch));
           float facing=clamp(.34+.64*dot(n,normalize(toPatch)),0.,1.);
           vec3 reflectance=base+f0*(metal?.8:.21);
-          col+=lampLight*lamps[i].w*pulse*reflectance*vec3(.29,.122,.046)*weight*facing;
+          col+=lampLight*lamps[i].w*pulse*reflectance*vec3(.35,.18,.056)*weight*facing;
         }
       }
     }

@@ -471,7 +471,7 @@ const Counter=(()=>{
           vec2 hit=q.xz+R.xz*y/max(.04,-R.y);
           float radius=length(hit);
           float pool=smoothstep(78.,162.,radius)*(1.-smoothstep(230.,620.,radius));
-          sheen+=gi*source*vec3(.57,.25,.069)*(.18+.16*sat(-N.y)+
+          sheen+=gi*source*vec3(.75,.347,.084)*(.18+.16*sat(-N.y)+
             pool*smoothstep(.04,.26,-R.y)*(.29+.57*grain.r)*(1.-.6*oxide));
           float ridge=band(y-95.,1.3,3.)+band(y-8.,2.,5.)+band(y-157.,2.,6.);
           sheen+=fire*ridge*(.025+.21*sat(R.z+.34))*(1.-.8*oxide);

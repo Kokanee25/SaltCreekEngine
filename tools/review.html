@@ -47,6 +47,9 @@ nav button img{width:100%;aspect-ratio:16/8;object-fit:cover;filter:brightness(.
 nav button:is(:hover,[aria-pressed=true]) img{filter:none;border-color:var(--gold)}
 nav button[aria-pressed=true]{color:var(--gold)}
 footer{padding-top:12px;color:#bab3a7;font-size:.875rem}
+#score{padding:13px 14px 0;color:var(--gold);font-variant-numeric:tabular-nums}
+#score details{color:#d5cab6;font-size:.9rem;margin-top:6px;max-width:68ch}
+#score summary{cursor:pointer;width:fit-content}
 [hidden]{display:none!important}
 @media(max-width:610px){
 main{width:100%;padding-top:18px}
@@ -80,6 +83,12 @@ footer{flex-wrap:wrap;gap:4px}
 <h2 id="scene" aria-live="polite"></h2>
 <aside><button id="compare" aria-pressed="false">Compare</button><a id="open" target="_blank" rel="noopener">Full size</a></aside>
 </section>
+<div id="score" hidden>
+<strong id="values"></strong>
+<details><summary>How to read this</summary>
+<p>Lower is closer to the native render. Both builds use fixed exposure and the same camera. Each score averages the absolute brightness difference across 144 equal areas, in stops. One stop is a doubling of light.</p>
+<p>The older scene has different props. This test covers the finished image, including shadows and reflections. It cannot isolate bounce light or measure motion quality. The playable build starts with automatic exposure. Use J to switch.</p>
+</details></div>
 <nav aria-label="Camera views"></nav>
 <footer><span id="format"></span><span>SaltCreekEngine &nbsp;·&nbsp; WebGL 2</span></footer>
 </main>
@@ -88,7 +97,7 @@ const data=/*REVIEW*/;
 const el=id=>document.getElementById(id);
 const photo=el('photo'),slider=el('slider'),compare=el('compare');
 const source=el('source');
-let preferred=data.views.includes('millwork')&&data.compare?'before':'reference';
+let preferred=(data.runs||data.views.includes('millwork'))&&data.compare?'before':'reference';
 el('options').hidden=false;
 if(!data.compare)source.lastElementChild.remove();
 function updateSource(v){
@@ -105,7 +114,7 @@ source.onchange=()=>{
   updateSource(nav.querySelector('[aria-pressed=true]').dataset.view);
   if(slider.hidden)compare.click();
 };
-el('format').textContent=data.width+' × '+data.height+'   /   In-engine stills';
+el('format').textContent=data.width+' × '+data.height+'   /   In-engine stills'+(data.fixed?' · Fixed exposure':'')+(data.direct?' · Bounce off':'');
 function split(){photo.style.setProperty('--split',slider.value+'%')}
 slider.oninput=split;split();
 compare.onclick=()=>{
@@ -120,6 +129,11 @@ function select(v){
   if(!data.views.includes(v))v=data.views[0];
   for(const button of nav.children)button.setAttribute('aria-pressed',String(button.dataset.view===v));
   el('scene').textContent=title(v);
+  if(data.runs){
+    const [before,after]=data.runs.map(r=>r[v].error.toFixed(3));
+    el('score').hidden=false;
+    el('values').textContent='Brightness error · '+before+' → '+after+' stops';
+  }
   el('current').alt='The Occidental · '+title(v);el('current').src=v+'.jpg';
   const traced=data.references.includes(v);
   source.parentElement.hidden=!traced||!data.compare;

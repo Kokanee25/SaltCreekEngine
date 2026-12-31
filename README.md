@@ -1,5 +1,19 @@
 # SaltCreekEngine
 
+## Compare room lighting at fixed exposure
+
+In local Chrome, capture the same four cameras from two exports with the J exposure switch. Use the original 1280 × 720 JPEGs from [the native study](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-11-1) as references. Pick a fresh output directory for the combined gallery.
+
+```text
+node tools/pictures.cjs --fixed --width 1280 --views lamplight,counter,saloon,gallery --game path/to/baseline.html --reference path/to/native --out out/base
+node tools/pictures.cjs --fixed --width 1280 --views lamplight,counter,saloon,gallery --reference path/to/native --out out/candidate
+node tools/compare_light.cjs --gallery out/comparison out/base out/candidate
+```
+
+For a control capture add `--direct` to switch off indirect illumination. Score standalone runs with `node tools/compare_light.cjs out/base out/candidate`. Each view divides the unmasked image into 144 squares of 80 × 80 pixels. Decode sRGB, average linear relative luminance in each square, floor at 0.001 and take log base two. Error is the mean absolute difference in stops. Bias is the signed mean, and spatial error subtracts that per-view bias first. All views have equal weight. This compares displayed brightness including the material response, lighting, filtering and changes in dressing. These cameras are development references, not an independent validation set.
+
+The WebGL light grid combines the luminance-weighted first moment of returning rays with the receiver normal. The sky fraction occupies the remaining channel. Daylight rays reach about 13 metres, with a shorter range at night. Late sun uses the native study's warmer light in direct shading, the light grid and reflections. The grid still averages colour over directions and can leak at thin partitions.
+
 ## Lighting and motion
 
 Start with `#interior` and press **Q** to cycle Performance, High and Cinematic. **P** displays the current setting and frame timings. A URL can select a preset, for example `?quality=high#interior`.
@@ -8,7 +22,7 @@ Start with `#interior` and press **Q** to cycle Performance, High and Cinematic.
 - High uses larger planar reflections and reprojects previous colour using the current depth and the two camera transforms. It rejects mismatched depth, strong colour changes, hands, camera cuts, lighting edits and active damage. It adds two RGBA8 textures at the working resolution. Moving objects lack per-object motion vectors.
 - Cinematic also keeps the full canvas within the device pixel budget and uses half-resolution reflection targets. It can run slowly on integrated graphics.
 
-The eight-phase light grid now records the direction and fraction of rays reaching open sky alongside coloured indirect light. Both respond to damaged timber. This is a coarse 45 cm grid with 15 cm occupancy, so narrow cuts still rely on direct sun and the separate bullet shaft. Reflected geometry receives sun shadows. Lamp atlases soften with blocker distance. The moving wick drives the visible flame, light pool and reflected light. Volumetric dust samples the sun shadow map. The two counter lamps have depth maps, while secondary lamps use the shared approximate light field.
+The eight-phase light grid now records the direction of incoming light and the fraction of rays reaching open sky alongside coloured indirect light. Both respond to damaged timber. This is a coarse 45 cm grid with 15 cm occupancy, so narrow cuts still rely on direct sun and the separate bullet shaft. Reflected geometry receives sun shadows. Lamp atlases soften with blocker distance. The moving wick drives the visible flame, light pool and reflected light. Volumetric dust samples the sun shadow map. The two counter lamps have depth maps, while secondary lamps use the shared approximate light field.
 
 Locked review views use the mean wick power, fixed dust time and eight subpixel samples. To check the walk, run `node tools/check_quality.cjs` after repacking. Run `node tools/check_skylight.cjs` to measure the resolved sky and bounce fields before and after a wall shot, then verify reset. This GPU readback runs only in the test. Measure the presets on the target device. Fixed images cannot establish frame rate or motion quality.
 

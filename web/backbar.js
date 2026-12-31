@@ -52,7 +52,9 @@ const Backbar=(()=>{
       add(2,x,y+.015,z,.059,.074,.059,[.09,.062,.031],8);
       add(1,x,y+.108,z,.034,.056,.034,[.08,.058,.028],8);
       add(1,x,y+.165,z,.036,.002,.036,bronze,2);
-      lights.push(x,y,z,.28);
+      // Small wall wicks should accent the pilasters without filling
+      // the entire working shelf like a second row of counter lamps.
+      lights.push(x,y,z,.135);
     }
     return {pieces,lights};
   }

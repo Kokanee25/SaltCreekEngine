@@ -210,7 +210,7 @@ function renderer(canvas, scene, textures) {
     if(night<.5&&dot(n,solar)>0.){
       vec3 s=sunlight(world+n*.018)*.5+.5;
       float vis=texture(shades,s-vec3(0.,0.,.0013));
-      fill+=vec3(2.66,2.22,1.81)*max(0.,dot(n,normalize(solar)))*vis;
+      fill+=sunEnergy*.82*max(0.,dot(n,normalize(solar)))*vis;
     }
     vec4 fieldLight=texture(field,world/(vec3(textureSize(field,0))*.16));
     vec3 warmth=vec3(1.,.585,.26)*mix(.26,1.,night);
@@ -622,13 +622,14 @@ function renderer(canvas, scene, textures) {
       scale*=1+1.25*t*t*(3-2*t);
     }
     const setup=game.shot?.sun??(game.structural?4:game.sideSun?3:0);
+    const energy=setup===1?[5.3,3.17,1.39]:[3.34,2.84,2.32];
     const sun=[[.57,.305,-.98],[.98,.285,-.34],[.95,.52,-.51],[1,.92,.36],[.13,.35,-1]][setup];
     const moving=!!(game.building?.active.length||game.building?.pending)||game.timber.some(f=>!f.sleep)||scene.frame.spans.some(s=>s.awake);
     const settled=!moving&&!!oldBounds;
     if(game.revision!==rev||setup!==sunIndex||moving||oldBounds){
       shadows(game,sun,setup===sunIndex,moving);sunIndex=setup;
     }
-    bounce(game,sun,setup,night,settled);
+    bounce(game,sun,setup,night,settled,energy);
     const nearBar=eye[2]>-.2&&eye[2]<15&&eye[0]>0&&eye[0]<13;
     // Reproject only opaque, static scenery. Moving debris has no velocity
     // buffer, so reject its entire history until physics comes to rest.
@@ -637,6 +638,7 @@ function renderer(canvas, scene, textures) {
     const flameTime=game.shot?0:time;
     gl.useProgram(reflectedPass);
     gl.uniform3fv(loc(reflectedPass,'solar'),sun);
+    gl.uniform3fv(loc(reflectedPass,'sunEnergy'),energy);
     gl.uniform1f(loc(reflectedPass,'pulse'),wickPower(flameTime));
     const ready=capture([night,game.revision,setup,moving].join(),nearBar,camera=>{
       const center=Backbar.center;
@@ -652,6 +654,7 @@ function renderer(canvas, scene, textures) {
       drawWorld(game,6,center,[camera[2],camera[5],camera[8]],null,camera);
     });
     gl.useProgram(main);gl.uniform3fv(loc(main,'solar'),sun);
+    gl.uniform3fv(loc(main,'sunEnergy'),energy);
     gl.uniform1i(loc(main,'roomReady'),Number(ready&&nearBar));
     gl.uniform3fv(loc(main,'roomEye'),Backbar.center);
     gl.uniform1f(loc(main,'seconds'),game.shot?0:game.age);

@@ -64,17 +64,20 @@ function bounceVolume(gl,scene,program,quad,loc,main){
     vec4 at(vec3 p){
       return textureLod(voxels,(p+vec3(1.5,0.,1.2))/(vec3(textureSize(voxels,0))*.15),0.);
     }
-    vec3 traceProbe(vec3 origin,vec3 ray,inout vec4 skyMoment){
+    vec3 traceProbe(vec3 origin,vec3 ray,inout float skyFraction){
       vec3 p=origin;
-      for(int j=0;j<54;j++){
+      int steps=night<.5?96:54;
+      for(int j=0;j<steps;j++){
         p+=ray*.137;
         if(p.x<-.18||p.z<-.18||p.x>13.02||p.y>8.45||p.z>20.98||p.y<.3){
           vec3 sky=mix(vec3(.21,.173,.118),vec3(.39,.56,.88),smoothstep(-.3,.45,ray.y));
           // Save the direction and solid angle of actual openings. The
           // ground outside contributes reflected light but sees no sky.
           float open=smoothstep(-.32,.12,ray.y)*step(.3,p.y);
-          skyMoment+=vec4(ray,1.)*open;
-          return sky*mix(.78,.041,night);
+          skyFraction+=open;
+          // An open ray sees a daylight hemisphere rather than the
+          // low energy of the old short-range miss approximation.
+          return mix(sky*vec3(1.58,1.38,1.15),sky*.041,night);
         }
         vec4 surface=at(p);
         if(surface.a<.5)continue;
@@ -89,7 +92,7 @@ function bounceVolume(gl,scene,program,quad,loc,main){
         float nl=max(0.,dot(n,normalize(solar)));
         if(night<.5&&nl>0.){
           vec3 s=sunlight(p)*.5+.5;
-          flux+=vec3(3.34,2.84,2.32)*nl*texture(shades,s);
+          flux+=sunEnergy*nl*texture(shades,s);
         }
         vec4 f=textureLod(field,p/(vec3(textureSize(field,0))*.16),0.);
         float light=f.a*f.a*4.*(.17+max(0.,dot(n,f.rgb*2.-1.)));
@@ -117,7 +120,9 @@ function bounceVolume(gl,scene,program,quad,loc,main){
       float layer=floor(pix.x/30.)+floor(pix.y/18.)*8.;
       vec3 origin=(vec3(mod(pix,vec2(30.,18.)),layer)+.5)*.45-vec3(.9,0.,.45);
       if(at(origin).a>.5){result=vec4(0.);openings=vec4(.5,.5,.5,0.);return;}
-      vec4 skyMoment=vec4(0.);
+      float skyFraction=0.;
+      vec3 first=vec3(0.);
+      const vec3 Y=vec3(.2126,.7152,.0722);
       // Eight interleaved sets of eight equal-area directions. Deterministic
       // across camera changes. Only damage or a light change restarts gathering.
       vec3 rgb=vec3(0.);
@@ -125,15 +130,26 @@ function bounceVolume(gl,scene,program,quad,loc,main){
         float i=float(k)*8.+phase;
         float y=(i+.5)/32.-1.,a=i*2.39996323;
         vec3 ray=vec3(vec2(cos(a),sin(a))*sqrt(1.-y*y),y).xzy;
-        rgb+=traceProbe(origin,ray,skyMoment);
+        vec3 incident=traceProbe(origin,ray,skyFraction);
+        rgb+=incident;
+        first+=ray*dot(incident,Y);
       }
       rgb/=8.;
-      openings=skyMoment*vec4(.125,.125,.125,.125)+vec4(.5,.5,.5,0.);
+      first/=8.;
+      skyFraction/=8.;
       if(phase>.5){
-        openings=mix(texelFetch(previousSky,ivec2(pix),0),openings,1./(phase+1.));
+        vec4 last=texelFetch(previousSky,ivec2(pix),0);
         vec3 prev=texelFetch(indirect,ivec2(pix),0).rgb;
-        rgb=mix(prev*prev*1.8,rgb,1./(phase+1.));
+        prev=prev*prev*1.8;
+        // Decode before averaging. Equal weights for a dim and a bright
+        // direction would let an unlit wall cancel a sunlit floor.
+        float w=1./(phase+1.);
+        first=mix((last.rgb*255.-128.)/127.*dot(prev,Y),first,w);
+        skyFraction=mix(last.a,skyFraction,w);
+        rgb=mix(prev,rgb,w);
       }
+      vec3 dir=first/max(.0001,dot(rgb,Y));
+      openings=vec4((128.+127.*clamp(dir,-1.,1.))/255.,skyFraction);
       result=vec4(sqrt(rgb/1.8),1.);
     }`);
   function texture(unit,target){
@@ -185,7 +201,7 @@ function bounceVolume(gl,scene,program,quad,loc,main){
   }
   gl.uniform4fv(loc(gather,'lamps[0]'),scene.lamps.subarray(0,8));
   let revision=-1,lastSun=-1,lastNight=-1,phase=0,transition=false;
-  return (game,sun,setup,night,settled)=>{
+  return (game,sun,setup,night,settled,energy)=>{
     if(revision!==game.revision||settled){
       gl.activeTexture(gl.TEXTURE0);
       gl.texSubImage3D(gl.TEXTURE_3D,0,0,0,0,grid.w,grid.h,grid.d,gl.RGBA,gl.UNSIGNED_BYTE,grid.rebuild());
@@ -202,6 +218,7 @@ function bounceVolume(gl,scene,program,quad,loc,main){
     gl.activeTexture(gl.TEXTURE13);
     gl.bindTexture(gl.TEXTURE_2D,targets[phase%2].sky);
     gl.disable(gl.DEPTH_TEST);gl.useProgram(gather);
+    gl.uniform3fv(loc(gather,'sunEnergy'),energy);
     gl.uniform3fv(loc(gather,'solar'),sun);gl.uniform1f(loc(gather,'night'),night);
     gl.uniform1f(loc(gather,'phase'),phase);
     const dst=targets[(++phase)%2];

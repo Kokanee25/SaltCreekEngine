@@ -7,7 +7,7 @@ const fs=require('node:fs'),path=require('node:path');
 const {values:opt}=parseArgs({options:{
   game:{type:'string',default:'out/live/index.html'},out:{type:'string',default:'out/pictures'},
   before:{type:'string'},reference:{type:'string'},software:{type:'boolean'},width:{type:'string'},views:{type:'string'},
-  'match-cameras':{type:'boolean'}
+  'match-cameras':{type:'boolean'},fixed:{type:'boolean'},direct:{type:'boolean'}
 }});
 const width=Number(opt.width||(opt.software?960:1920)),height=width*9/16;
 const views=(opt.views||(opt.software?'street':'street,saloon,lamplight,bar')).split(',');
@@ -39,10 +39,18 @@ async function shoot(browser,game,label){
   await page.waitForFunction(()=>document.querySelector('#fatal').textContent||document.body.classList.contains('review'),null,{timeout:90000});
   const fatal=await page.locator('#fatal').textContent();
   if(fatal)throw Error(fatal);
+  if(opt.fixed){
+    if(!fs.readFileSync(game,'utf8').includes('game.fixedExposure='))
+      throw Error('Expected a build with the J exposure switch');
+    await page.keyboard.press('KeyJ');
+  }
+  if(opt.direct)await page.keyboard.press('KeyG');
   let device;
   for(const view of views){
     await page.evaluate(view=>{location.hash=view},view);
     await page.waitForFunction(v=>document.querySelector('#walk').textContent.toLowerCase().startsWith(v),view,{timeout:12000});
+    if(opt.direct&&await page.locator('#bounce').getAttribute('aria-pressed')!=='false')
+      throw Error('Indirect light was not disabled');
     const frame=await page.evaluate(async view=>{
       const canvas=document.querySelector('#game'),gl=canvas.getContext('webgl2');
       // Give the 8-phase indirect light and all six cube faces time to converge.
@@ -81,7 +89,7 @@ async function run(){
     if(opt.before)await shoot(browser,opt.before,'before-');
     const gpu=await shoot(browser,opt.game,'');
     if(path.resolve(opt.game)!==path.join(out,'play.html'))fs.copyFileSync(opt.game,path.join(out,'play.html'));
-    const data={width,height,views,compare:!!opt.before,references};
+    const data={width,height,views,compare:!!opt.before,references,fixed:!!opt.fixed,direct:!!opt.direct};
     fs.writeFileSync(path.join(out,'index.html'),fs.readFileSync(path.join(__dirname,'review.html'),'utf8')
       .replace('/*REVIEW*/',JSON.stringify(data)));
     console.log('Saved',path.join(out,'index.html'),gpu);
