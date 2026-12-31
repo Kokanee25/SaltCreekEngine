@@ -177,6 +177,9 @@ function renderer(canvas, scene, textures) {
   out vec4 result;
   uniform float night;
   uniform highp int mode;
+  uniform highp sampler2DShadow shades;
+  uniform float pulse;
+  ${sunProjection}
   uniform vec4 lamps[2];
   uniform vec3 eye;
   uniform highp sampler3D field;
@@ -192,7 +195,7 @@ function renderer(canvas, scene, textures) {
       vec3 sky=mix(vec3(3.8,4.4,5.1),vec3(.73,1.1,1.62),night);
       result=vec4(sky*(.24+.76*bar)*(.81+.18*local.y),1.);return;
     }
-    if(surface.a==3.){result=vec4(vec3(9.,4.7,1.38)*(.36+night),1.);return;}
+    if(surface.a==3.){result=vec4(vec3(9.,4.7,1.38)*(.36+night)*pulse,1.);return;}
     vec3 c=surface.rgb;
     vec3 n=normalize(normal);
     if(surface.a==1.||surface.a==7.||surface.a==10.||surface.a==23.||surface.a==24.){
@@ -202,7 +205,13 @@ function renderer(canvas, scene, textures) {
     }
     if(surface.a==23.)c=vec3(.36,.19,.083);
     if(surface.a==14.)c*=.6+.32*smoothstep(.05,.16,abs(sin(local.y*94.)));
-    vec3 fill=mix(vec3(.24,.26,.31),vec3(.048,.036,.03),night);
+    vec3 fill=mix(vec3(.148,.172,.214),vec3(.031,.026,.024),night);
+    // Use the same damage-aware sun map as the primary view.
+    if(night<.5&&dot(n,solar)>0.){
+      vec3 s=sunlight(world+n*.018)*.5+.5;
+      float vis=texture(shades,s-vec3(0.,0.,.0013));
+      fill+=vec3(2.66,2.22,1.81)*max(0.,dot(n,normalize(solar)))*vis;
+    }
     vec4 fieldLight=texture(field,world/(vec3(textureSize(field,0))*.16));
     vec3 warmth=vec3(1.,.585,.26)*mix(.26,1.,night);
     fill+=warmth*4.*fieldLight.a*fieldLight.a*(.31+.69*max(dot(n,fieldLight.rgb*2.-1.),0.));
@@ -210,7 +219,7 @@ function renderer(canvas, scene, textures) {
     for(int i=0;i<2;i++){
       vec3 l=lamps[i].xyz-world;
       vec3 dir=normalize(l);
-      float attenuation=lamps[i].w/(.22+1.36*dot(l,l));
+      float attenuation=lamps[i].w*pulse/(.145+dot(l,l)*(1.1+.109*dot(l,l)));
       fill+=warmth*attenuation*(.07+max(dot(n,dir),0.));
       if(surface.a==2.||surface.a==16.||surface.a==7.)
         glint+=warmth*attenuation*pow(max(0.,dot(ray,dir)),52.)*.64;
@@ -221,6 +230,7 @@ function renderer(canvas, scene, textures) {
   gl.useProgram(reflectedPass);
   gl.uniform4fv(loc(reflectedPass,'lamps[0]'),scene.lamps.subarray(0,8));
   gl.uniform1i(loc(reflectedPass,'field'),14);
+  gl.uniform1i(loc(reflectedPass,'shades'),10);
   gl.uniform1i(loc(reflectedPass,'wood'),0);
   const cube=[],cylinder=[],oval=[],low=[];
   for(const j of [0,1,2])for(const s of [-1,1]){
@@ -592,7 +602,8 @@ function renderer(canvas, scene, textures) {
   const {rotate}=Live;
   const setting=Counter.renderer(gl,program,loc);
   const capture=Backbar.probe(gl);
-  let mirrorState,frontState,previous,stable=0;
+  let mirrorState,frontState,previous,stable=0,sequence=0;
+  const pattern=[[-.125,-.375],[.125,.375],[.375,-.125],[-.375,.125]];
   const offsets=[[1,-3],[-1,3],[5,1],[-5,-1],[3,7],[-3,-7],[7,-5],[-7,5]];
   return game=>{
     calls=0;
@@ -616,6 +627,14 @@ function renderer(canvas, scene, textures) {
     }
     bounce(game,sun,setup,night,settled);
     const nearBar=eye[2]>-.2&&eye[2]<15&&eye[0]>0&&eye[0]<13;
+    // Reproject only opaque, static scenery. Moving debris has no velocity
+    // buffer, so reject its entire history until physics comes to rest.
+    const temporal=game.quality>0&&!game.shot&&!moving&&!game.effects.length&&game.kick<.002;
+    const shift=temporal?pattern[sequence++%4]:[0,0];
+    const flameTime=game.shot?0:time;
+    gl.useProgram(reflectedPass);
+    gl.uniform3fv(loc(reflectedPass,'solar'),sun);
+    gl.uniform1f(loc(reflectedPass,'pulse'),wickPower(flameTime));
     const ready=capture([night,game.revision,setup,moving].join(),nearBar,camera=>{
       const center=Backbar.center;
       gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -632,15 +651,15 @@ function renderer(canvas, scene, textures) {
     gl.useProgram(main);gl.uniform3fv(loc(main,'solar'),sun);
     gl.uniform1i(loc(main,'roomReady'),Number(ready&&nearBar));
     gl.uniform3fv(loc(main,'roomEye'),Backbar.center);
-    gl.uniform1f(loc(main,'seconds'),game.age);
+    gl.uniform1f(loc(main,'seconds'),game.shot?0:game.age);
     gl.uniform4f(loc(main,'bore'),...(game.bore?.at||[0,0,0]),game.bore?1:0);
     const dust=game.dust;
     gl.uniform4f(loc(main,'impact'),...(dust?.at||[0,0,0]),dust?game.age-dust.start:10);
-    gl.uniform1f(loc(main,'pulse'),game.shot?.focus?1+.024*Math.sin(10*time):1);
+    gl.uniform1f(loc(main,'pulse'),wickPower(flameTime));
     gl.uniform1f(loc(main,'gi'),game.directOnly?0:1);
     function pass(mode,target,axis,plane,visible){
       const reflected=mode!==0;
-      const div=game.shot?3:4;
+      const div=game.quality===2?2:game.quality===1||game.shot?3:4;
       const width=reflected?Math.max(1,w/div|0):w,height=reflected?Math.max(1,h/div|0):h;
       target.begin(width,height);
       if(!visible)return;
@@ -663,11 +682,17 @@ function renderer(canvas, scene, textures) {
         gl.uniformMatrix3fv(loc(reflectedPass,'camera'),false,camera);
         gl.uniform2f(loc(reflectedPass,'lens'),scale/aspect,scale);
         drawWorld(game,mode,origin,f);
-        if(mode!==8)setting(origin,camera,scale/aspect,scale,night,game.directOnly,true,width,height,ready,time);
+        if(mode!==8)setting(origin,camera,scale/aspect,scale,night,game.directOnly,true,width,height,ready,flameTime);
         return;
       }
       // Offset only the image plane, consistently across the depth,
       // material and detailed bar passes. Motion invalidates the history.
+      if(temporal){
+        for(let i=0;i<3;i++){
+          camera[i*3]+=dir[i]*2*shift[0]/(h*scale);
+          camera[i*3+1]+=dir[i]*2*shift[1]/(h*scale);
+        }
+      }
       if(sample){
         const [sx,sy]=offsets[(stable-8)%8];
         for(let i=0;i<3;i++){
@@ -685,14 +710,14 @@ function renderer(canvas, scene, textures) {
       gl.uniformMatrix3fv(loc(shadow,'camera'),false,camera);
       gl.uniform2f(loc(shadow,'lens'),scale/aspect,scale);
       drawWorld(game,mode,origin,f);
-      setting(origin,camera,scale/aspect,scale,night,game.directOnly,false,width,height,ready,time);
+      setting(origin,camera,scale/aspect,scale,night,game.directOnly,false,width,height,ready,flameTime);
       mirror.bind(12);gl.useProgram(main);
     }
     const visible=eye[0]<13.2&&eye[0]>.21&&eye[2]>-.2&&eye[2]<15&&dir[0]<.55;
     // The rear mirror is static between review camera changes. Refresh
     // immediately on motion, relighting, resize or damage. Keep rendering
     // the nearby bar reflection every frame for the moving flame.
-    const state=game.shot&&!moving?[...eye,...dir,scale,night,w,h,game.revision,game.directOnly,game.fixedExposure,ready].join():null;
+    const state=game.shot&&!moving?[...eye,...dir,scale,night,w,h,game.revision,game.directOnly,game.fixedExposure,game.quality,ready].join():null;
     stable=state&&previous===state?stable+1:0;
     previous=state;
     const sample=Math.max(0,Math.min(8,stable-7));
@@ -704,7 +729,7 @@ function renderer(canvas, scene, textures) {
     gl.useProgram(main);gl.uniform1i(loc(main,'floorReflection'),Number(floor));
     gl.uniform1i(loc(main,'porchReflection'),Number(front));
     const still=front&&!moving&&!game.effects.length?
-      [...eye,...dir,scale,night,w,h,game.revision].join():null;
+      [...eye,...dir,scale,night,w,h,game.revision,game.quality].join():null;
     if(floor)pass(7,mirror,1,.95,true);
     else if(front){
       if(!still||frontState!==still)pass(8,mirror,2,0,true);
@@ -725,7 +750,10 @@ function renderer(canvas, scene, textures) {
       gl.uniform2f(U.lens,zoom/aspect,zoom);
       gun(game);gl.depthRange(0,1);
     }
-    pipeline.finish(w,h,scale,night,game.shot?.focus||0,sample,eye,right,up,dir,time,!!game.shot,!game.fixedExposure);
+    const historyKey=temporal?[w,h,scale,night,setup,game.revision,game.directOnly,
+      game.fixedExposure,game.quality,ready].join():null;
+    pipeline.finish(w,h,scale,night,game.shot?.focus||0,sample,eye,right,up,dir,
+      time,!!game.shot,!game.fixedExposure,historyKey,shift);
     return calls;
   };
 }

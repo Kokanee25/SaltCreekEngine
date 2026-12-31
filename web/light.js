@@ -36,6 +36,11 @@ const sunProjection=`
   }`;
 if(typeof module!=='undefined')module.exports={lampField};
 
+// The same wick intensity drives emissive geometry, reflections and pools.
+// Freeze review cameras at the mean so a paired exposure is repeatable.
+function wickPower(t){
+  return 1+.039*Math.sin(9.7*t)+.017*Math.sin(22.1*t)+.011*Math.sin(4.13*t);
+}
 const lampVisibility=`
   // The two counter lamps each own six perspective tiles in one depth atlas.
   float lampShadow(vec3 delta,int lamp){
@@ -50,8 +55,9 @@ const lampVisibility=`
     float depth=(1.-.11/(z-.004))*(5./4.89);
     vec3 q=vec3((tile+clamp(face,.002,.998))/atlas,depth-.00052);
     // Approximate the extended flame. Bound every tap to the current face.
-    float spread=1.-texture(lanterns,q-vec3(0.,0.,.022/z));
-    float extent=min(.50-max(abs(face.x-.5),abs(face.y-.5)),.005+.010*spread);
+    float spread=1.-.5*(texture(lanterns,q-vec3(0.,0.,.012/z))+
+                       texture(lanterns,q-vec3(0.,0.,.062/z)));
+    float extent=min(.50-max(abs(face.x-.5),abs(face.y-.5)),.003+.012*spread);
     vec2 radius=max(0.,extent-.0016)/atlas;
     vec3 a=vec3(radius*vec2(.91,.35),0),b=vec3(radius*vec2(-.35,.91),0);
     return .2*(texture(lanterns,q)+texture(lanterns,q+a)+texture(lanterns,q-a)+
@@ -64,12 +70,16 @@ const probeLookup=`
   uniform highp sampler2D indirect;
   vec4 probeAt(vec2 xy,float z){
     vec2 base=vec2(mod(z,8.),floor(z/8.))*vec2(30.,18.);
-    return textureLod(indirect,(base+xy)/vec2(240.,108.),0.);
+    return textureLod(indirect,(base+xy)/vec2(textureSize(indirect,0)),0.);
   }
-  vec3 bounceAt(vec3 p){
+  vec4 probeField(vec3 p,float offset){
     vec3 c=clamp((p+vec3(.9,0.,.45))/.45,vec3(.5),vec3(29.5,17.5,47.5));
     float z=c.z-.5;
-    vec4 e=mix(probeAt(c.xy,floor(z)),probeAt(c.xy,min(47.,floor(z)+1.)),fract(z));
+    c.y+=offset;
+    return mix(probeAt(c.xy,floor(z)),probeAt(c.xy,min(47.,floor(z)+1.)),fract(z));
+  }
+  vec3 bounceAt(vec3 p){
+    vec4 e=probeField(p,0.);
     // Reject probes located inside solids. Fall back to weak fill in tight corners.
     return e.rgb*e.rgb*1.8/max(.18,e.a*e.a);
   }`;
@@ -231,7 +241,11 @@ const surfaceShader=`#version 300 es
     bool leaf=m==20.||m==18.;
     bool metal=m==2.||m==15., bottle=m==16.||m==17.;
     bool pane=m==4.,glass=m==8.||pane;
-    if(m==3.){result=vec4(vec3(10.,4.2,.82)*(.45+night),1.);return;}
+    if(m==3.){
+      float facing=abs(dot(geom,v));
+      vec3 flame=mix(vec3(3.7,.91,.125),vec3(12.,6.45,2.),facing*facing);
+      result=vec4(flame*(.42+night)*pulse,1.);return;
+    }
     vec3 c=surface.rgb;
     float rough=.62;
     vec2 bump=vec2(0.);
@@ -470,15 +484,14 @@ const surfaceShader=`#version 300 es
       vec3 fill=bounceAt(at);
       vec3 minimum=mix(vec3(.032,.041,.062),vec3(.013,.017,.026),night);
       ambient=minimum+gi*fill*mix(vec3(1.48,1.69,1.98),vec3(1.28,1.49,1.79),night);
-      // Cool sky return from the front and east windows.
-      vec3 window=vec3(clamp(point.x,1.1,10.8),3.,.03)-point;
-      float sky=(.18+.82*sat(dot(n,normalize(window))))/(1.+.054*dot(window,window));
-      sky+=sat(n.x+.26)/(1.+.075*(12.8-point.x)*(12.8-point.x));
-      ambient+=gi*sky*mix(vec3(.21,.29,.44),vec3(.047,.11,.24),night);
+      // First angular moment of unobstructed sky rays.
+      vec4 opening=probeField(at,108.);
+      float sky=max(0.,.46*opening.a+dot(n,opening.rgb-vec3(128./255.)));
+      ambient+=gi*sky*mix(vec3(.52,.74,1.12),vec3(.056,.125,.27),night);
     }
     vec3 col=base*ambient;
     if(m>=26.&&m<=33.&&m!=28.&&p.y>3.9){
-      col+=c*mix(vec3(.23,.264,.275),vec3(.29,.262,.183),night)*(.76+.24*sin(p.z*2.5));
+      col+=c*mix(vec3(.23,.264,.275),vec3(.16,.139,.098),night)*(.76+.24*sin(p.z*2.5));
     }
     if(night<.5&&(leaf||dot(n,sun)>0.)){
       float vis=sunlit(point,geom);
@@ -492,7 +505,8 @@ const surfaceShader=`#version 300 es
       float strength=sat(length(moment));
       vec3 source=moment/max(.002,strength);
       vec3 approx=direct(n,v,source,base,f0,rough,.093)*strength;
-      col+=lampLight*(4.*incoming.a*incoming.a)*(approx+base*.3*(1.-strength));
+      float secondary=4.*incoming.a*incoming.a;
+      col+=lampLight*secondary*(.88*approx+base*.22*(1.-strength));
       for(int i=0;i<2;i++){
         vec3 delta=lamps[i].xyz-point;
         float d=dot(delta,delta);
@@ -500,7 +514,11 @@ const surfaceShader=`#version 300 es
         vec3 l=delta*inversesqrt(max(.0001,d));
 
         float power=lamps[i].w*(1.-smoothstep(14.,24.,d))/(.145+1.1*d+.109*d*d);
-        if(i==0)power*=pulse;
+        power*=pulse;
+        // The burner shields the pole above the chimney. The reservoir
+        // masks the downward cone before the wick becomes fully visible.
+        float mantle=1.-.63*smoothstep(.68,.97,-l.y);
+        power*=mantle*(1.02+.22*(1.-l.y*l.y));
         float shadow=lampShadow(-delta+geom*.006,i);
         // Approximate the penumbra of the broad reservoir below the wick
         // on the counter. Retain the atlas beyond the lamp's footprint.
@@ -520,7 +538,7 @@ const surfaceShader=`#version 300 es
         col+=lampLight*power*spec*mix(.035,1.,shadow);
         // Diffuse return from the pool, including surfaces facing away
         // from the wick, such as the customer side of the bar.
-        col+=gi*base*lampLight*power*vec3(.117,.098,.089);
+        col+=gi*base*lampLight*power*vec3(.092,.069,.047)*(.48+.52*shadow);
         // Resolve the bright patch of varnish under each counter lamp at
         // sub-probe scale. A small area source reflects the lamp upwards.
         if(gi>.5&&point.y>2.046&&d<1.25){
@@ -530,7 +548,7 @@ const surfaceShader=`#version 300 es
           float weight=height/(height+.052)/(.18+dot(toPatch,toPatch));
           float facing=clamp(.34+.64*dot(n,normalize(toPatch)),0.,1.);
           vec3 reflectance=base+f0*(metal?.8:.21);
-          col+=lampLight*lamps[i].w*reflectance*vec3(.26,.115,.046)*weight*facing;
+          col+=lampLight*lamps[i].w*pulse*reflectance*vec3(.29,.122,.046)*weight*facing;
         }
       }
     }
@@ -576,12 +594,15 @@ const surfaceShader=`#version 300 es
       if(mode==0&&m==15.&&!floorReflection&&!porchReflection){
         vec2 delta=1./vec2(textureSize(mirrorMap,0));
         vec2 wave=texture(soilN,p.zy*.31).xy-.5;
-        vec2 q=uv+wave*.005;
+        vec2 q=uv+wave*.0018+vec2(sin(p.z*3.4),cos(p.y*4.2))*.00068;
         float edge=min(halfDim.y-abs(local.y),halfDim.z-abs(local.z));
         float wear=1.-smoothstep(.0,.16,edge);
         float spot=smoothstep(.48,.7,texture(soil,p.zy*3.8).r+wear*.12);
-        env=.5*texture(mirrorMap,q).rgb+.21*(texture(mirrorMap,q+delta).rgb+
-          texture(mirrorMap,q-delta).rgb)+.08*texture(mirrorMap,q+delta*vec2(2.7,-.7)).rgb;
+        float patina=.07+.27*spot+.23*wear;
+        vec3 clear=texture(mirrorMap,q).rgb;
+        vec3 scuffed=.25*(texture(mirrorMap,q+delta).rgb+texture(mirrorMap,q-delta).rgb+
+          texture(mirrorMap,q+delta*vec2(-1.,1.)).rgb+texture(mirrorMap,q+delta*vec2(1.,-1.)).rgb);
+        env=mix(clear,scuffed,patina);
         col=mix(col,env*vec3(.72,.79,.75),.92-spot*(.055+.41*wear));
       }else if(mode==0&&m==7.&&geom.y>.95&&abs(p.y-2.045)<.003&&eye.y>2.046){
         vec2 smear=vec2(.0016,.037)*rough*rough*(1.7+nv);
@@ -647,20 +668,22 @@ const surfaceShader=`#version 300 es
         col*=.12+.88*smoothstep(.071,.203,length(vec2(p.x-3.198,z)));
       }
       float range=min(13.,length(eye-p));
-      col+=mix(vec3(.045,.042,.039),vec3(.032,.018,.011),night)*(1.-exp(-range*.032));
+      // Beer attenuation in the room. The same extinction term integrates
+      // in-scattered light along the unobstructed part of the view ray.
+      float transmission=exp(-range*mix(.013,.008,night));
+      col=mix(mix(vec3(.067,.072,.084),vec3(.074,.04,.022),night),col,transmission);
       if(night<.5&&range>1.&&eye.z>0.&&eye.x<12.8){
         float dust=0.;
         float offset=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837)))+dustPhase);
         for(int j=0;j<14;j++){
           vec3 sampleAt=eye-v*(range*(float(j)+offset)/14.);
           vec3 s=sunlight(sampleAt)*.5+.5;
-          dust+=texture(shades,s);
+          float towardSun=max(0.,dot(-v,sun));
+          float density=.68+.58*textureLod(soil,(sampleAt.xz+sampleAt.yy*.46)*.21+
+            vec2(.009,-.004)*seconds,2.).r;
+          dust+=texture(shades,s)*density*(.86+1.7*towardSun*towardSun*towardSun);
         }
-        if(floorReflection){
-          // Lit dust in the moving shadow volume. Drift is in world space.
-          float density=texture(soil,(p.xy+eye.zy+p.z)*.45+vec2(.06,-.03)*seconds).r;
-          col+=vec3(1.,.77,.46)*dust*range*(.0029+.004*density);
-        }else col+=vec3(3.34,2.84,2.32)*dust*range*.00029;
+        col+=vec3(1.,.79,.51)*(dust/14.)*(1.-transmission)*(floorReflection?4.1:1.45);
       }
     }
     if(!hand&&bore.w>.5&&night<.5&&eye.z>0.&&eye.z<8.){

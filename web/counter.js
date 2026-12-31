@@ -256,7 +256,7 @@ const Counter=(()=>{
     uniform vec3 eye;
     uniform mat3 camera;
     uniform vec2 lens;
-    uniform float night,gi,time;
+    uniform float night,gi,pulse;
     uniform bool reflection;
     uniform sampler2D art,background,patina;
     uniform highp samplerCube saloon;
@@ -345,14 +345,14 @@ const Counter=(()=>{
       float wear=texture(patina,st*.003).r;
       vec3 L=normalize(vec3(2.50,2.266,5.25)-p);
       float fill=mix(.3,.115,night)*(.32+.68*gi);
-      float source=mix(.58,1.25,night)*(1.+.024*sin(10.*time));
+      float source=mix(.58,1.25,night)*pulse;
       if(kind==5){
         float facing=sat(dot(N,V));
         float t=smoothstep(186.,196.,y-8.*facing);
         float core=smoothstep(.24,.95,facing)*(1.-smoothstep(208.,240.,y));
         vec3 heat=mix(vec3(4.,1.59,.22),vec3(13.,7.8,2.7),core);
         vec3 base=mix(vec3(.095,.155,.38),vec3(.032,.012,.006),facing);
-        frag=vec4(mix(base,heat,t)*(.33+.67*night)*(.43+.57*facing),1.);return;
+        frag=vec4(mix(base,heat,t)*pulse*(.33+.67*night)*(.43+.57*facing),1.);return;
       }
       if(kind==4){frag=vec4(vec3(.21,.051,.008)*(.44+.56*sat(dot(N,V))),1.);return;}
       if(kind==2){
@@ -550,7 +550,7 @@ const Counter=(()=>{
       precision highp float;
       void main(){}`);
     const uniforms=new Map([material,depth].map(shader=>[shader,Object.fromEntries(
-      ['eye','camera','lens','night','time','gi','reflection','art','background','patina','saloon','capturePoint','captured']
+      ['eye','camera','lens','night','time','pulse','gi','reflection','art','background','patina','saloon','capturePoint','captured']
         .map(k=>[k,loc(shader,k)]))]));
     const meshes=[false,true].map(coarse=>{
       const vao=gl.createVertexArray();
@@ -601,7 +601,7 @@ const Counter=(()=>{
         gl.colorMask(true,true,true,true);gl.depthFunc(gl.EQUAL);
       }
       use(material);
-      gl.uniform1i(u('captured'),Number(ready));
+      gl.uniform1i(u('captured'),Number(ready));gl.uniform1f(u('pulse'),wickPower(time));
       gl.uniform1f(u('night'),night);gl.uniform1f(u('gi'),directOnly?0:1);
       // Reflection targets do not sample themselves. At distance use the
       // same cheap glass approximation and skip the colour-buffer copy.

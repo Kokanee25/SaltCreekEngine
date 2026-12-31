@@ -11,6 +11,8 @@ async function start(data, images){
   const strain=location.hash==='#strain',whole=location.hash==='#building'||strain;
   const bench=whole&&new URLSearchParams(location.search).has('bench');
   const scene=Live.unpack(bytes.buffer,whole),game=new Live.Game(scene),house=game.building;
+  const presets=['performance','high','cinematic'];
+  game.quality=Math.max(0,presets.indexOf(new URLSearchParams(location.search).get('quality')));
   const draw=renderer(canvas,scene,textures);
   const keys=new Set();
   let mobile=matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0;
@@ -49,6 +51,7 @@ async function start(data, images){
       const row=(label,value)=>'<div>'+label+'<b>'+value+'</b></div>';
       const heap=performance.memory?.usedJSHeapSize;
       meters.innerHTML='<small>Live performance</small>'+
+        row('Quality',presets[game.quality])+
         row('Frame',(wallTime/samples).toFixed(1)+' ms')+
         row('Simulation CPU',(simulation/samples).toFixed(2)+' ms')+
         row('Draw calls',Math.round(drawCalls/samples))+row('Active bodies',active)+
@@ -300,6 +303,11 @@ async function start(data, images){
   addEventListener('keydown',e=>{
     if(e.altKey||e.ctrlKey||e.metaKey)return;
     if(!e.repeat){
+      if(e.code==='KeyQ'){
+        game.quality=(game.quality+1)%presets.length;
+        if(meters.hidden)toggleStats();
+        return;
+      }
       if(e.code==='KeyJ'){game.fixedExposure=!game.fixedExposure;return;}
       if(e.code==='KeyG'){toggleBounce();return;}
       if(e.code==='KeyP'){toggleStats();return;}
@@ -470,12 +478,12 @@ async function start(data, images){
       acc-=Live.step;
     }
     const simulationMs=performance.now()-began;
-    if(view&&scale<1){scale=1;resize();}
+    if((view||game.quality===2)&&scale<1){scale=1;resize();}
     if(!clock)clock=now;
     frames++;
     if(now-clock>=1250){
       fps=Math.round(1000*frames/(now-clock));
-      if(!bench&&fps<34&&!view&&scale>(mobile ? .57 : .81)){scale=Math.max(mobile ? .55 : .8,scale-.1);resize();}
+      if(!bench&&game.quality!==2&&fps<34&&!view&&scale>(mobile ? .57 : .81)){scale=Math.max(mobile ? .55 : .8,scale-.1);resize();}
       else if(fps>=57&&scale<.99){scale=Math.min(1,scale+.05);resize();}
       clock=now;frames=0;
     }

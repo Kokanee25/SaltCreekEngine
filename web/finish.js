@@ -2,7 +2,7 @@
 // texture for contact shading. Reflections have their own small depth buffers.
 function filmPipeline(gl,program,quad,loc,lamps){
   const hdr=gl.getExtension('EXT_color_buffer_float');
-  const target=(depth=false,mip=false)=>{
+  const target=(depth=false,mip=false,byte=false)=>{
     const f=gl.createFramebuffer(),color=gl.createTexture();
     const z=depth?gl.createTexture():gl.createRenderbuffer();
     let w=0,h=0;
@@ -20,7 +20,7 @@ function filmPipeline(gl,program,quad,loc,lamps){
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,filter);
         for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE);
       }
-      init(color,hdr?gl.RGBA16F:gl.RGBA8,gl.RGBA,hdr?gl.HALF_FLOAT:gl.UNSIGNED_BYTE,gl.LINEAR);
+      init(color,hdr&&!byte?gl.RGBA16F:gl.RGBA8,gl.RGBA,hdr&&!byte?gl.HALF_FLOAT:gl.UNSIGNED_BYTE,gl.LINEAR);
       gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,color,0);
       if(depth){
         init(z,gl.DEPTH_COMPONENT24,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,gl.NEAREST);
@@ -65,11 +65,15 @@ function filmPipeline(gl,program,quad,loc,lamps){
         float r=min(36.,.24*focal/here);
         vec2 a=texel*r;
         float span=r*here/focal;
-        occ=contact(p,vec2(a.x,0),here,span)+contact(p,vec2(0,a.y),here,span)
+        // Preserve the shortest contact under a glass or a narrow brass foot.
+        // A separate two-pixel pair catches edges below the world-space radius.
+        float tiny=2.*here/focal;
+        occ=.54*(contact(p,texel*vec2(2.,0.),here,tiny)+contact(p,texel*vec2(0.,2.),here,tiny))
+           +contact(p,vec2(a.x,0),here,span)+contact(p,vec2(0,a.y),here,span)
            +contact(p,a*.29,here,span*.41)+contact(p,vec2(a.x,-a.y)*.29,here,span*.41)
            +contact(p,a*vec2(.11,.038),here,span*.116)+contact(p,a*vec2(.038,-.11),here,span*.116);
       }
-      outColor=vec4(min(vec3(8.),c)*smoothstep(.52,1.55,luma(c)),exp(-.198*occ));
+      outColor=vec4(min(vec3(8.),c)*smoothstep(.52,1.55,luma(c)),exp(-.218*occ));
     }`);
   // Premultiply by defocus before filtering. The flame and the glass rim
   // should never be copied into the shelf behind them.
@@ -117,6 +121,7 @@ function filmPipeline(gl,program,quad,loc,lamps){
   `;
   const meter=program(quad,common+exposure+`
     uniform float night,elapsed;
+    uniform highp sampler2D meterDepth;
     void main(){
       float sum=0.,weight=0.;
       for(int y=0;y<9;y++)for(int x=0;x<16;x++){
@@ -124,6 +129,9 @@ function filmPipeline(gl,program,quad,loc,lamps){
         // Limit the influence of a passing post, a bare wick or a window.
         vec2 d=p-.5;
         float w=1./(1.+8.*dot(d,d));
+        float depth=textureLod(meterDepth,p,0.).r;
+        // Exclude the first-person overlay and reduce the weight of open sky.
+        w*=depth<.011?.015:(depth>.99996?.16:1.);
         float lum=luma(textureLod(frame,p,0.).rgb);
         sum+=w*log2(clamp(lum,.005,1.25));
         weight+=w;
@@ -142,7 +150,31 @@ function filmPipeline(gl,program,quad,loc,lamps){
   const eyes=[target(false,true),target(false,true)];
   let front=0,previousTime=null,allocated=false;
   const finish=program(quad,common+lens+exposure+`
-    uniform bool adapt;
+    uniform bool adapt,temporal,reuse;
+    uniform highp sampler2D lastFrame;
+    uniform mat3 rays,oldView;
+    uniform vec3 eyeDelta;
+    uniform vec4 offsets;
+    uniform vec2 projection;
+    // Log view depth shares the alpha byte of each previous colour.
+    float encodeDepth(float z){return clamp((log2(max(.03,z))+5.)/13.,0.,1.);}
+    vec4 accumulate(vec2 screen,vec3 current){
+      float depth=textureLod(focusDepth,screen,0.).r;
+      float z=.030006/(1.0002-depth);
+      vec4 fresh=vec4(current,encodeDepth(z));
+      if(!reuse||depth<.011||depth>.99997)return fresh;
+      vec3 point=rays*vec3((screen-.5-offsets.xy)/projection,1.)*z+eyeDelta;
+      vec3 old=oldView*point;
+      if(old.z<.03)return fresh;
+      vec2 q=.5+offsets.zw+projection*old.xy/old.z;
+      if(any(greaterThan(abs(q-.5),vec2(.499))))return fresh;
+      vec4 past=textureLod(lastFrame,q,0.);
+      float reject=smoothstep(.003,.009,abs(past.a-encodeDepth(old.z)));
+      vec3 delta=clamp(past.rgb-current,vec3(-.18),vec3(.18));
+      float trust=1.-smoothstep(.13,.34,abs(luma(past.rgb-current)));
+      fresh.rgb+=delta*(.61*trust*(1.-reject));
+      return fresh;
+    }
     uniform sampler2D glow;
     uniform sampler2D blurred;
     uniform float night;
@@ -197,22 +229,37 @@ function filmPipeline(gl,program,quad,loc,lamps){
         c=mix(c,vec3(luma(c)),.076*night);
         c+=vec3(.0011,.0014,.0019)*night;
       }
-      c=clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);
-      outColor=vec4(pow(c,vec3(.45455)),1.);
+      // Compress high luminance with a common multiplier before rolling
+      // toward white. This keeps amber edges around the bright wick.
+      c=max(c,vec3(0.));
+      float Y=luma(c);
+      vec3 curve=(c*(2.51*c+.03))/(c*(2.43*c+.59)+.14);
+      float mapped=Y*(2.51*Y+.03)/(Y*(2.43*Y+.59)+.14);
+      vec3 hue=c*(mapped/max(Y,.0001));
+      vec3 film=mix(curve,hue,.23*smoothstep(.08,.57,Y));
+      float peak=max(film.r,max(film.g,film.b));
+      float shoulder=max(0.,peak-1.)/max(.0001,peak-min(.998,mapped));
+      c=mix(film,vec3(min(1.,mapped)),clamp(shoulder,0.,1.));
+      c=clamp(c*(.915+.088*smoothstep(.019,.135,Y)),0.,1.);
+      c=pow(c,vec3(.45455));
+      outColor=temporal?accumulate(p,c):vec4(c,1.);
     }`);
   for(const p of [reduce,isolate,aperture,meter,finish]){
     gl.useProgram(p);
     gl.uniform1i(loc(p,'frame'),14);
     if(p===reduce||p===finish)gl.uniform1i(loc(p,p===reduce?'depth':'glow'),15);
     if(p===meter||p===finish)gl.uniform1i(loc(p,'adaptation'),5);
+    if(p===meter)gl.uniform1i(loc(p,'meterDepth'),15);
     if(p===isolate)gl.uniform1i(loc(p,'focusDepth'),15);
   }
   // History is only allocated for a locked camera. Always overwrite it
   // on the first sample after a camera, lighting or geometry edit.
   let history,storage,oldW,oldH;
+  const walk=[target(false,true,true),target(false,true,true)];
+  let last=null,index=0;
   const wicks=new Float32Array(8);
   return {target,source,
-    finish(w,h,scale,night,focus,sample,eye,right,up,dir,time,locked,adapt){
+    finish(w,h,scale,night,focus,sample,eye,right,up,dir,time,locked,adapt,historyKey,shift){
       gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);
       // A locked review meters once when the sample sequence begins.
       // Never carry walk history into a photograph or across a camera cut.
@@ -243,7 +290,15 @@ function filmPipeline(gl,program,quad,loc,lamps){
         gl.drawArrays(gl.TRIANGLES,0,3);
         bokeh.bind(12);source.bind(14);
       }
-      if(sample){
+      if(historyKey){
+        // Texture unit 2 carries a 2D array during material shading.
+        // Use its independent 2D binding for the reprojection history.
+        if(!last||last.key!==historyKey)walk[index].begin(w,h);
+        walk[index].bind(2);
+        index=1-index;
+        walk[index].begin(w,h);
+        source.bind(14);
+      }else if(sample){
         if(!history){history=gl.createFramebuffer();storage=gl.createRenderbuffer();}
         gl.bindFramebuffer(gl.FRAMEBUFFER,history);
         if(oldW!==w||oldH!==h){
@@ -271,12 +326,28 @@ function filmPipeline(gl,program,quad,loc,lamps){
         wicks[j+1]=.5+dot(up)/(h*pitch);
         wicks[j+3]=depth;
       }
+      gl.uniform1i(loc(finish,'lastFrame'),historyKey?2:14);
+      gl.uniform1i(loc(finish,'temporal'),Number(!!historyKey));
+      const use=!!historyKey&&last?.key===historyKey&&time-last.time<.16;
+      gl.uniform1i(loc(finish,'reuse'),Number(use));
+      if(historyKey){
+        const offset=[shift[0]/w,shift[1]/h];
+        if(use){
+          gl.uniformMatrix3fv(loc(finish,'rays'),false,[...right,...up,...dir]);
+          gl.uniformMatrix3fv(loc(finish,'oldView'),false,last.matrix);
+          gl.uniform3fv(loc(finish,'eyeDelta'),eye.map((x,i)=>x-last.eye[i]));
+          gl.uniform4fv(loc(finish,'offsets'),[...offset,...last.offset]);
+          gl.uniform2f(loc(finish,'projection'),.5*scale*h/w,.5*scale);
+        }
+        last={key:historyKey,time,offset,eye:eye.slice(),matrix:[
+          right[0],up[0],dir[0],right[1],up[1],dir[1],right[2],up[2],dir[2]]};
+      }else last=null;
       gl.uniform1i(loc(finish,'adapt'),Number(adapt));
       gl.uniform4fv(loc(finish,'wicks[0]'),wicks);
       gl.uniform1i(loc(finish,'blurred'),focus>0?12:14);
       gl.uniform1i(loc(finish,'focusDepth'),13);gl.uniform1f(loc(finish,'focus'),focus);
       gl.uniform1f(loc(finish,'night'),night);gl.drawArrays(gl.TRIANGLES,0,3);
-      if(sample){
+      if(sample||historyKey){
         gl.disable(gl.BLEND);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,null);
         gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.COLOR_BUFFER_BIT,gl.NEAREST);

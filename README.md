@@ -1,5 +1,17 @@
 # SaltCreekEngine
 
+## Lighting and motion
+
+Start with `#interior` and press **Q** to cycle Performance, High and Cinematic. **P** displays the current setting and frame timings. A URL can select a preset, for example `?quality=high#interior`.
+
+- Performance is the default. It uses adaptive resolution and single-frame filtering while walking.
+- High uses larger planar reflections and reprojects previous colour using the current depth and the two camera transforms. It rejects mismatched depth, strong colour changes, hands, camera cuts, lighting edits and active damage. It adds two RGBA8 textures at the working resolution. Moving objects lack per-object motion vectors.
+- Cinematic also keeps the full canvas within the device pixel budget and uses half-resolution reflection targets. It can run slowly on integrated graphics.
+
+The eight-phase light grid now records the direction and fraction of rays reaching open sky alongside coloured indirect light. Both respond to damaged timber. This is a coarse 45 cm grid with 15 cm occupancy, so narrow cuts still rely on direct sun and the separate bullet shaft. Reflected geometry receives sun shadows. Lamp atlases soften with blocker distance. The moving wick drives the visible flame, light pool and reflected light. Volumetric dust samples the sun shadow map. The two counter lamps have depth maps, while secondary lamps use the shared approximate light field.
+
+Locked review views use the mean wick power, fixed dust time and eight subpixel samples. To check the walk, run `node tools/check_quality.cjs` after repacking. Measure the presets on the target device. Fixed images cannot establish frame rate or motion quality.
+
 ## Exposure in the Occidental
 
 Walk in from the road with **E**. Look from the doorway towards the bar, then back towards the street. Press **J** to compare automatic and fixed exposure. **L** changes between daylight and lamps. **M** still controls mouse capture.
@@ -39,7 +51,7 @@ For a repeatable batch, use Node 20+, a locally available Playwright installatio
 - For a different shot list, try `--views street,saloon,lamplight,bar,counter,whiskey,detail,lamp,gallery`. Choose `--width 960`, `1280`, `1920` or `2560` and a separate folder with `--out`.
 - For machines without working graphics acceleration, `node tools/pictures.cjs --software --out out/cpu-photo` requests SwiftShader for one 960 × 540 street picture. Use this only with trusted local builds. CPU rendering can take minutes per shot and make the computer sluggish.
 
-These are captures from the same WebGL renderer as the playable game. Fixed review cameras accumulate subpixel samples to smooth edges after light and reflection updates settle. Movement or a lighting edit invalidates that history. The playable walk uses single-frame filtering. The independent Vulkan path tracer below provides a separate reference.
+These are captures from the same WebGL renderer as the playable game. Fixed review cameras accumulate subpixel samples to smooth edges after light and reflection updates settle. Movement or a lighting edit invalidates that history. The Performance preset uses single-frame filtering during the walk. The independent Vulkan path tracer below provides a separate reference.
 
 ## Shoot a support
 
