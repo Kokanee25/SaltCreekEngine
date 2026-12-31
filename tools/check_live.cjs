@@ -174,6 +174,36 @@ async function run(){
     await page.locator('#reset').click();
     await page.waitForFunction(()=>document.querySelector('#guide').textContent.includes('shoot the post'));
     console.log('Passed side, front and gallery post shots');
+    await page.goto(url+'?test=walk#interior');
+    await ready();
+    assert.match(await page.locator('#light').innerText(),/Lamps/i);
+    assert.equal(await page.locator('#enter').isVisible(),false);
+    assert.equal(await page.locator('#walk').isVisible(),false);
+    await page.waitForTimeout(2300);
+    const walk=await page.evaluate(async()=>{
+      const widths=new Set(),dt=[];
+      // Move toward the bar and back without entering a review camera.
+      let prev=await new Promise(requestAnimationFrame);
+      for(let i=0;i<4;i++){
+        const code=i%2?'KeyS':'KeyW',start=prev;
+        window.dispatchEvent(new KeyboardEvent('keydown',{code}));
+        do{
+          const now=await new Promise(requestAnimationFrame);
+          dt.push(now-prev);prev=now;
+          widths.add(document.querySelector('canvas').width);
+        }while(prev-start<1200);
+        window.dispatchEvent(new KeyboardEvent('keyup',{code}));
+      }
+      dt.sort((a,b)=>a-b);
+      return {widths:[...widths],frames:dt.length,
+        fps:+(1000*dt.length/dt.reduce((a,b)=>a+b)).toFixed(1),
+        p95ms:+dt[Math.floor(.95*dt.length)].toFixed(1)};
+    });
+    console.log('Lamplit bar walk',walk);
+    await page.keyboard.press('KeyL');
+    assert.match(await page.locator('#light').innerText(),/Day/i);
+    await page.locator('#reset').click();
+    assert.match(await page.locator('#light').innerText(),/Lamps/i);
     assert.equal(await page.evaluate(()=>document.querySelector('canvas').getContext('webgl2').getError()),0);
     assert.deepEqual(errors,[]);
     console.log('Passed camera, walk, fire, balcony, glass, inside view, stats and reset');

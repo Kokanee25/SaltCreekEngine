@@ -57,6 +57,12 @@ const setting=scene.objects.filter(o=>o.feature);
 assert.ok(setting.length>0&&setting.every(o=>!o.board));
 const pour=setting.find(o=>o.mat===17);
 assert.ok(pour&&Math.hypot(pour.c[0]-2.682,pour.c[2]-5.388)<.001);
+assert.ok(setting.some(o=>o.mat===16&&Math.hypot(o.c[0]-2.213,o.c[2]-5.053)<.001),
+  'Retain the second bottle for picking and shadows');
+game.startAtBar();
+ticks(20,1);
+assert.ok(game.pos[0]<4.15&&Math.abs(game.pos[1]-.95)<.02,'Walk toward the lamp at floor height');
+game.reset();
 const {lampField}=require('../web/light.js');
 const field=lampField(scene.lamps);
 assert.equal(field.data.byteLength,field.w*field.h*field.d*4);

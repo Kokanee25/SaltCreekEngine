@@ -2,7 +2,7 @@
 // millimetres in the turning profiles. No external model or label files.
 const Counter=(()=>{
   const top=2.045;
-  const lamp=[2.50,5.25],bottle=[2.54,5.533],glass=[2.682,5.388];
+  const lamp=[2.50,5.25],bottle=[2.54,5.533],amber=[2.213,5.053],glass=[2.682,5.388];
   const coins=[[2.70,5.308],[2.727,5.267],[2.666,5.278]];
   // Keep Rust's coarse solids for picking and shadow maps. Reposition
   // before the spatial grid is built so the shot and render agree.
@@ -12,8 +12,8 @@ const Counter=(()=>{
     const near=(a,b,d)=>Math.hypot(x-a,z-b)<d;
     const move=(a,b,[u,v])=>{r[0]+=u-a;r[2]+=v-b;};
     if(near(...lamp,.119))return true;
+    if(near(...amber,.05))return true;
     if(near(2.564,5.641,.049)){move(2.564,5.641,bottle);return true;}
-    if(near(2.213,5.053,.05))move(2.213,5.053,[2.213,3.653]);
     if(near(2.7,5.8,.049))move(2.7,5.8,[2.7,6.08]);
     if(near(2.669,5.373,.044)){move(2.669,5.373,glass);return true;}
     const old=[[2.717,5.122],[2.761,5.10],[2.713,5.079]];
@@ -105,7 +105,13 @@ const Counter=(()=>{
       [190,23],[196,19],[201,18],[221,17.2],[240,16.2],[257,15.5],[267,15],[269,16],[271,20],[273,20],[275,19],
       [277,20],[287,20],[290,18],[290,14],[289,13],[286,0]]);
     turn(bottle,2,[[289,14],[304,15],[305,14],[305,0]],72);
+    turn(amber,1,[[0,0],[0,37],[2,42],[6,43],[10,42],[19,42],[22,43],[24,42],
+      [137,42],[143,43],[145,42],[173,42],[185,41],[194,38],[204,30],[211,22],
+      [216,18],[222,17],[272,15],[274,20],[283,20],[284,19],[286,20],[294,20],
+      [296,15],[296,0]],80);
+    turn(amber,2,[[295,14],[306,14],[307,13],[307,0]],56);
     // Kerosene reservoir, turned foot, burner gallery, wick and adjuster.
+    turn(lamp,3,[[397,39],[398,41],[400,42],[403,42],[404,41],[404,38],[402,37],[400,38]],96);
     turn(lamp,3,[[0,0],[0,79],[1,82],[4,83],[6,82],[7,76],[8,77],[10,77],
       [11,75],[12,73],[15,72],[19,66],[24,55],[27,42],[31,36],[35,35],[36,40],
       [39,40],[40,37],[43,37],[46,45],[50,59],[56,69],[64,75],[74,77],
@@ -119,8 +125,8 @@ const Counter=(()=>{
       [11,11],[11,8],[10.5,7],[11,6],[11,0]],48,'cap');
     for(let i=0;i<4;i++)turn(lamp,3,[[161,43],[167,44],[178,49],[184,52],
       [187,55],[188,54],[185,51],[179,47],[167,42],[161,41]],10,'clip',.62+i*Math.PI/2);
-    turn(lamp,5,[[182,0],[184,5],[190,8.4],[198,9],[207,8],[216,6.2],[225,4.3],
-      [233,2.7],[239,1.4],[244,0]],48);
+    turn(lamp,5,[[182,0],[184,5],[190,9],[198,11],[211,10],[223,7],[234,5],
+      [244,3.3],[253,2],[262,0]],48);
     coins.forEach((c,i)=>{
       const r=[15,14,13][i];
       turn(c,6+i,[[0,0],[0,r-.4],[.35,r],[1.9,r],[2.25,r-.25],[2.35,r-.7],
@@ -344,7 +350,7 @@ const Counter=(()=>{
         float facing=sat(dot(N,V));
         float t=smoothstep(186.,196.,y-8.*facing);
         float core=smoothstep(.24,.95,facing)*(1.-smoothstep(208.,240.,y));
-        vec3 heat=mix(vec3(2.9,.89,.091),vec3(9.,4.8,1.26),core);
+        vec3 heat=mix(vec3(4.,1.59,.22),vec3(13.,7.8,2.7),core);
         vec3 base=mix(vec3(.095,.155,.38),vec3(.032,.012,.006),facing);
         frag=vec4(mix(base,heat,t)*(.33+.67*night)*(.43+.57*facing),1.);return;
       }
@@ -354,6 +360,8 @@ const Counter=(()=>{
         frag=vec4(vec3(.44,.23,.108)*(.4+grain.r+speck*.3)*(fill+fire*sat(dot(N,L)))*(1.-.79*pore),1.);return;
       }
       if(kind==1){
+        bool brown=p.x<2.35;
+        if(brown)az-=.12;
         float wrap=y+.077*q.z-245.;
         if(abs(wrap)<11.+1.65*(grain.r-.45)&&abs(az+.23)<1.59){
           vec2 seal=vec2(.75-(az+.23)*.154,.875-.0107*wrap);
@@ -372,7 +380,8 @@ const Counter=(()=>{
           paper*=mix(.26,1.,stain)*(.56+.83*grain.r+.21*speck)*(1.-.17*crease);
           paper*=mix(vec3(1.),vec3(.71,.57,.41),tide*.73);
           vec3 direct=source*sat(.12+.88*dot(N,L))*vec3(.56,.399,.23);
-          frag=vec4(paper*(direct+vec3(.72,.84,1.08)*fill),1.);return;
+          if(brown)paper*=vec3(.91,.76,.46);
+          frag=vec4(paper*(direct+vec3(.72,.84,1.08)*fill+gi*source*vec3(.23,.091,.027)),1.);return;
         }
       }
       float blur=.017+.07*grain.r;
@@ -416,9 +425,13 @@ const Counter=(()=>{
         green*=.31+.66*sat(dot(N,L))+.47*grain.r;
         green+=vec3(.014,.041,.002)*band(az+.92,.04,.46)*base*grain.r;
         green+=vec3(.029,.009,.002)*band(y-25.,1.,10.);
+        if(p.x<2.35){
+          green=vec3(.107,.021,.003)*(.41+.68*sat(dot(N,L))+.39*grain.r)*base;
+          green+=vec3(.11,.036,.004)*(neck+.66*band(y-22.,1.,6.))*sat(dot(N,L));
+        }
         float seam=band(az-1.04,.004,.013)*(1.-smoothstep(185.,207.,y));
         float haze=smoothstep(.52,.79,grain.r)*(.11+wear)*(.28+.72*sat(N.y));
-        frag=vec4(green+env*(f+.013*seam)+hot*.31+vec3(.016,.015,.011)*haze,1.);return;
+        frag=vec4(green+env*(f+.013*seam)+hot*.52+vec3(.016,.015,.011)*haze,1.);return;
       }
       if(kind==3||coin){
         vec3 metal=coin?(kind==8?vec3(.49,.216,.104):vec3(.57,.57,.51)):vec3(.68,.475,.246);
@@ -434,13 +447,19 @@ const Counter=(()=>{
           float capShadow=length(q.xz-vec2(49.,-27.));
           sheen*=1.-.65*band(capShadow-12.,.6,4.)*band(y-110.,2.,5.);
           // Broad warm return from the nearby varnish.
-          sheen+=vec3(.052,.033,.017)*source*(.3+.7*sat(-N.y));
+          // The brightest part of the reflection looks down onto
+          // the lit ring of wood outside the lamp's own shadow.
+          vec2 hit=q.xz+R.xz*y/max(.04,-R.y);
+          float radius=length(hit);
+          float pool=smoothstep(78.,162.,radius)*(1.-smoothstep(230.,620.,radius));
+          sheen+=gi*source*vec3(.57,.25,.069)*(.18+.16*sat(-N.y)+
+            pool*smoothstep(.04,.26,-R.y)*(.29+.57*grain.r)*(1.-.6*oxide));
           float ridge=band(y-95.,1.3,3.)+band(y-8.,2.,5.)+band(y-157.,2.,6.);
           sheen+=fire*ridge*(.025+.21*sat(R.z+.34))*(1.-.8*oxide);
         }
         if(coin){
           float tarnish=smoothstep(.34,.64,grain.r*.68+wear*.32+.1*speck);
-          sheen+=fire*(.16*die+.19*key+.33*pow(sat(dot(R,L)),5.));
+          sheen+=fire*source*(.24*die+.43*key+1.1*pow(sat(dot(R,L)),5.));
           sheen*=mix(1.16,.39,tarnish*(1.-die));
           sheen+=vec3(.14,.11,.081)*sat(dot(N,normalize(vec3(-.2,.07,-1.))));
         }
@@ -520,7 +539,8 @@ const Counter=(()=>{
         float printMask=band(u,.56,.45)*smoothstep(.33,.58,grain.r);
         col+=vec3(.005,.004,.003)*printMask*sat(sin(u*144.));
       }
-      frag=vec4(col*(1.-f)+env*f*.82+hot*.39+rim*env*.29,1.);
+      float lip=band(y-100.,.7,1.7)*(.12+.88*sat(dot(normalize(q.xz),normalize(L.xz))));
+      frag=vec4(col*(1.-f)+env*f*.82+hot*.39+rim*env*.29+lip*fire*source*.92,1.);
     }`;
 
   function renderer(gl,program,loc){
@@ -560,10 +580,10 @@ const Counter=(()=>{
     gl.uniform1i(u('art'),14);gl.uniform1i(u('background'),12);gl.uniform1i(u('patina'),3);
     gl.uniform1i(u('saloon'),5);gl.uniform3fv(u('capturePoint'),Backbar.center);
     return (eye,camera,sx,sy,night,directOnly,reflection,width,height,ready,time)=>{
-      const x=2.60-eye[0],y=2.24-eye[1],z=5.40-eye[2];
+      const x=2.45-eye[0],y=2.24-eye[1],z=5.31-eye[2];
       const at=i=>x*camera[i]+y*camera[3+i]+z*camera[6+i],d=at(2);
-      if(d<-.37||d>24||Math.abs(at(0))*sx>d+.37*Math.hypot(1,sx)||
-         Math.abs(at(1))*sy>d+.37*Math.hypot(1,sy))return;
+      if(d<-.46||d>24||Math.abs(at(0))*sx>d+.46*Math.hypot(1,sx)||
+         Math.abs(at(1))*sy>d+.46*Math.hypot(1,sy))return;
       const {vao,count,opaque}=meshes[Number(reflection||d>3.8)];
       gl.bindVertexArray(vao);
       function use(shader){
@@ -596,7 +616,7 @@ const Counter=(()=>{
       gl.depthFunc(gl.LESS);
       if(!simple){
         // Bound the copy to the projected glass plus a refraction guard.
-        const span=axis=>Math.min(1,.39*Math.hypot(1,axis)/Math.max(.001,d-.39));
+        const span=axis=>Math.min(1,.46*Math.hypot(1,axis)/Math.max(.001,d-.46));
         const bounds=(axis,offset,size)=>{
           const center=.5+.5*axis*offset/Math.max(.001,d);
           const radius=span(axis)+.11;

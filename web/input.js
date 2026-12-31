@@ -72,6 +72,13 @@ async function start(data, images){
   function instructions(){
     document.body.classList.toggle('touch',mobile);
     el('enter').hidden=!!house;
+    if(location.hash==='#interior'){
+      el('enter').hidden=true;
+      guide.textContent=mobile?'Walk with the stick. Drag to look. Tap Lamps to switch to daylight.':
+        'Walk with WASD. Drag to look. Press L to switch to daylight.';
+      guide.style.opacity=1;tip=.001;
+      return;
+    }
     guide.textContent=mobile?'Push up on the stick to enter. Drag to look, tap Fire to shoot.':
       'Hold W to enter. Aim at a wall board until the crosshair turns gold.';
     guide.style.opacity=1;tip=0;
@@ -225,6 +232,10 @@ async function start(data, images){
       guide.textContent='Follow the guided walk or take the controls yourself.';
       return;
     }
+    if(location.hash==='#interior'){
+      game.structural=false;game.sideSun=false;
+      reset();return;
+    }
     const i=views.findIndex(([name])=>name.toLowerCase()===location.hash.slice(1));
     if(i>=0)camera(i+1);
   }
@@ -253,6 +264,9 @@ async function start(data, images){
   function reset(){
     if(strain){lineUp(station);return;}
     camera(0);stop();game.reset();shotTime=-1;instructions();prevAmmo=undefined;
+    if(location.hash==='#interior'){
+      game.startAtBar();lighting(true);
+    }
     if(house)survey(1);
     if(game.structural){lighting(false);el('enter').hidden=true;}
   }

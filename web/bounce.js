@@ -52,7 +52,7 @@ function bounceVolume(gl,scene,program,quad,loc,main){
     precision highp float;
     precision highp int;
     uniform highp sampler3D voxels,field;
-    uniform highp sampler2D history;
+    ${probeLookup}
     uniform highp sampler2DShadow shades,lanterns;
     uniform vec4 lamps[2];
     uniform float night,phase;
@@ -94,6 +94,10 @@ function bounceVolume(gl,scene,program,quad,loc,main){
             lamps[i].w/(.145+1.1*d+.109*d*d);
         }
         flux+=vec3(1.,.515,.209)*mix(.18,.73,night)*light;
+        // Feed the previous phase's diffuse field back through the
+        // reflecting surface. Skip the old atlas on every reset. Limit
+        // the return to avoid runaway gain at bright, thin partitions.
+        if(phase>.5)flux+=.67*min(bounceAt(p+n*.19),vec3(.64));
         return min(surface.rgb*flux,vec3(2.4));
       }
       return mix(vec3(.112,.101,.091),vec3(.027,.016,.009),night);
@@ -114,7 +118,7 @@ function bounceVolume(gl,scene,program,quad,loc,main){
       }
       rgb/=8.;
       if(phase>.5){
-        vec3 prev=texelFetch(history,ivec2(pix),0).rgb;
+        vec3 prev=texelFetch(indirect,ivec2(pix),0).rgb;
         rgb=mix(prev*prev*1.8,rgb,1./(phase+1.));
       }
       result=vec4(sqrt(rgb/1.8),1.);
@@ -150,7 +154,7 @@ function bounceVolume(gl,scene,program,quad,loc,main){
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   gl.useProgram(main);gl.uniform1i(loc(main,'indirect'),15);
   gl.useProgram(gather);
-  for(const [name,unit] of Object.entries({voxels:0,field:14,shades:10,lanterns:11,history:15})){
+  for(const [name,unit] of Object.entries({voxels:0,field:14,shades:10,lanterns:11,indirect:15})){
     gl.uniform1i(loc(gather,name),unit);
   }
   gl.uniform4fv(loc(gather,'lamps[0]'),scene.lamps.subarray(0,8));

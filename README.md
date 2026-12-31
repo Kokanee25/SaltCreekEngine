@@ -1,5 +1,13 @@
 # SaltCreekEngine
 
+## Walk the lamplit interior
+
+Open the playable export with `#interior` to start in the aisle. Walk toward the bottles, move sideways and look down at the counter. **L** switches to daylight, **G** toggles indirect light and **T** resets the walk. On touch screens use the stick, drag to look and tap **Lamps**. The normal entrance and structural trials keep their own starting points.
+
+The moving camera gets the same lamp shadows, warm varnish reflections, depth-tested scattering and diffuse light as the fixed views. During the eight lighting updates, surfaces return a bounded fraction of the previous probe estimate. This approximates additional bounces. The grid can leak light through thin objects, and the two lamp halos use screen depth. The detailed counter uses a local reflection capture. Close-up depth of field and stationary edge smoothing are reserved for the review cameras.
+
+For a three-way comparison, provide the original JPEGs from [the Vulkan study](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-11-1) in a local folder. After building, run `node tools/pictures.cjs --views lamplight,counter,saloon,gallery --reference path/to/native --before path/to/previous.html --out out/interior`. The left side of the slider switches between the original path-traced picture and the previous build. The right side shows the current WebGL capture. The cameras match, though some props and finishes differ between builds. The original JPEGs stay at their source resolution. Keep review output local or on an owner-only site.
+
 ## Render pictures locally
 
 Open the playable export, choose **Views** and press **Save photo** to download a JPEG of the game camera without the controls. The photo uses the current canvas resolution. Let the camera settle for a second after moving. **L** switches between daylight and lamps.

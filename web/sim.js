@@ -233,6 +233,12 @@ const Live = (() => {
         this.tour={index:0};
       }
     }
+    // Start in the aisle facing the first lamp with normal walk controls.
+    startAtBar(){
+      this.floor=.95;this.pos=[4.6,this.floor,4.2];
+      this.eyeY=this.floor+1.62;this.entered=true;
+      this.aimAt([2.5,2.22,5.25]);
+    }
     // Three repeatable firing positions. Use the same ray and triggers
     // as free play. Moving the aim never changes which joint is loaded.
     postTest(i){

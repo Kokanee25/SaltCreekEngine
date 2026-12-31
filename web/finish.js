@@ -1,6 +1,6 @@
 // Linear scene colour until the final composite. Use a single shared depth
 // texture for contact shading. Reflections have their own small depth buffers.
-function filmPipeline(gl,program,quad,loc){
+function filmPipeline(gl,program,quad,loc,lamps){
   const hdr=gl.getExtension('EXT_color_buffer_float');
   const target=(depth=false,mip=false)=>{
     const f=gl.createFramebuffer(),color=gl.createTexture();
@@ -111,6 +111,24 @@ function filmPipeline(gl,program,quad,loc){
     uniform sampler2D glow;
     uniform sampler2D blurred;
     uniform float night;
+    uniform vec4 wicks[2];
+    // Project the same two metre-scale scattering lobes as the offline
+    // reference. Clip the light against the resolved scene including
+    // hands and foreground posts. The chimney lies just ahead of the wick.
+    vec3 scatter(vec2 p){
+      vec3 fog=vec3(0.);
+      for(int i=0;i<2;i++){
+        vec4 wick=wicks[i];
+        if(wick.z<=0.)continue;
+        vec2 offset=(p-wick.xy)*wick.z*vec2(textureSize(frame,0));
+        float r2=dot(offset,offset);
+        if(r2>.32)continue;
+        float depth=.030006/(1.0002-texture(focusDepth,p).r);
+        float visible=smoothstep(-.135,-.05,depth-wick.w);
+        fog+=vec3(1.,.403,.095)*visible*(exp(-r2*19.)+1.62*exp(-r2*285.));
+      }
+      return fog*mix(.012,.083,night);
+    }
     void main(){
       vec2 p=uv*.5+.5,t=1./vec2(textureSize(frame,0));
       vec3 c=readAt(p);
@@ -128,7 +146,7 @@ function filmPipeline(gl,program,quad,loc){
       }
       vec4 small=textureLod(glow,p,0.);
       vec3 bloom=textureLod(glow,p,1.7).rgb*.23+textureLod(glow,p,3.35).rgb*.27+textureLod(glow,p,5.).rgb*.36;
-      c=c*mix(small.a,1.,amount)+bloom*mix(.092,.47,night);
+      c=c*mix(small.a,1.,amount)+bloom*mix(.092,.32,night)+scatter(p);
       c*=mix(.86,1.14,night);
       // Gentle lens falloff, cooler shadow response and a soft roll
       // towards neutral at the top of the exposure range.
@@ -156,8 +174,9 @@ function filmPipeline(gl,program,quad,loc){
   // History is only allocated for a locked camera. Always overwrite it
   // on the first sample after a camera, lighting or geometry edit.
   let history,storage,oldW,oldH;
+  const wicks=new Float32Array(8);
   return {target,source,
-    finish(w,h,scale,night,focus,sample){
+    finish(w,h,scale,night,focus,sample,eye,right,up,dir){
       gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);
       light.begin(w/2,h/2);source.bind(14);gl.useProgram(reduce);
       gl.uniform1f(loc(reduce,'focal'),h*scale*.5);
@@ -188,6 +207,17 @@ function filmPipeline(gl,program,quad,loc){
       }else gl.bindFramebuffer(gl.FRAMEBUFFER,null);
       gl.viewport(0,0,w,h);
       light.pyramid();gl.useProgram(finish);source.depth(13);
+      for(let j=0;j<8;j+=4){
+        const x=lamps[j]-eye[0],y=lamps[j+1]-eye[1]-(j===0?.03:0),z=lamps[j+2]-eye[2];
+        const dot=v=>x*v[0]+y*v[1]+z*v[2];
+        const depth=dot(dir),pitch=2*depth/(h*scale);
+        wicks[j+2]=depth>.12?pitch:0;
+        if(depth<=.12)continue;
+        wicks[j]=.5+dot(right)/(w*pitch);
+        wicks[j+1]=.5+dot(up)/(h*pitch);
+        wicks[j+3]=depth;
+      }
+      gl.uniform4fv(loc(finish,'wicks[0]'),wicks);
       gl.uniform1i(loc(finish,'blurred'),focus>0?12:14);
       gl.uniform1i(loc(finish,'focusDepth'),13);gl.uniform1f(loc(finish,'focus'),focus);
       gl.uniform1f(loc(finish,'night'),night);gl.drawArrays(gl.TRIANGLES,0,3);

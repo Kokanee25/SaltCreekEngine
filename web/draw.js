@@ -87,7 +87,7 @@ function renderer(canvas, scene, textures) {
   const main=program(vertex,surfaceShader),sky=program(skyVS,skyFS);
   const loc=(p,k)=>gl.getUniformLocation(p,k);
   const U=Object.fromEntries(['eye','camera','lens','mode','lamps[0]','flash','night','viewport'].map(k=>[k,loc(main,k)]));
-  const pipeline=filmPipeline(gl,program,skyVS,loc);
+  const pipeline=filmPipeline(gl,program,skyVS,loc,scene.lamps);
   const mirror=pipeline.target(),bar=pipeline.target();
   const anisotropy=gl.getExtension('EXT_texture_filter_anisotropic');
   const names=['wood','woodN','woodR','soil','soilN','soilR','deck','deckN','deckR','pano'];
@@ -188,7 +188,7 @@ function renderer(canvas, scene, textures) {
     }
     if(surface.a==23.)c=vec3(.36,.19,.083);
     if(surface.a==14.)c*=.6+.32*smoothstep(.05,.16,abs(sin(local.y*94.)));
-    vec3 fill=mix(vec3(.47,.48,.53),vec3(.059,.042,.035),night);
+    vec3 fill=mix(vec3(.24,.26,.31),vec3(.048,.036,.03),night);
     vec4 fieldLight=texture(field,world/(vec3(textureSize(field,0))*.16));
     vec3 warmth=vec3(1.,.585,.26)*mix(.26,1.,night);
     fill+=warmth*4.*fieldLight.a*fieldLight.a*(.31+.69*max(dot(n,fieldLight.rgb*2.-1.),0.));
@@ -201,8 +201,7 @@ function renderer(canvas, scene, textures) {
       if(surface.a==2.||surface.a==16.||surface.a==7.)
         glint+=warmth*attenuation*pow(max(0.,dot(ray,dir)),52.)*.64;
     }
-    // Match the darker stain and exposure of the full counter material.
-    if(surface.a==7.)c*=vec3(.106,.199,.32);
+    if(surface.a==7.)c*=vec3(.81,.88,.82);
     result=vec4(c*fill+glint,1.);
   }`);
   gl.useProgram(reflectedPass);
@@ -633,6 +632,7 @@ function renderer(canvas, scene, textures) {
     stable=state&&previous===state?stable+1:0;
     previous=state;
     const sample=Math.max(0,Math.min(8,stable-7));
+    gl.uniform1f(loc(main,'dustPhase'),sample?((stable*5)%8)/8:0);
     // Reuse the offscreen rear mirror's texture unit for a planar floor
     // reflection when facing the east wall. Keep the bar views unchanged.
     const floor=!game.shot&&dir[0]>.55&&eye[0]>4.5&&eye[0]<13&&eye[2]>0&&eye[2]<14;
@@ -661,7 +661,7 @@ function renderer(canvas, scene, textures) {
       gl.uniform2f(U.lens,zoom/aspect,zoom);
       gun(game);gl.depthRange(0,1);
     }
-    pipeline.finish(w,h,scale,night,game.shot?.focus||0,sample);
+    pipeline.finish(w,h,scale,night,game.shot?.focus||0,sample,eye,right,up,dir);
     return calls;
   };
 }

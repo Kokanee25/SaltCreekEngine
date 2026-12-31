@@ -6,7 +6,7 @@ const {pathToFileURL}=require('node:url');
 const fs=require('node:fs'),path=require('node:path');
 const {values:opt}=parseArgs({options:{
   game:{type:'string',default:'out/live/index.html'},out:{type:'string',default:'out/pictures'},
-  before:{type:'string'},software:{type:'boolean'},width:{type:'string'},views:{type:'string'}
+  before:{type:'string'},reference:{type:'string'},software:{type:'boolean'},width:{type:'string'},views:{type:'string'}
 }});
 const width=Number(opt.width||(opt.software?960:1920)),height=width*9/16;
 const views=(opt.views||(opt.software?'street':'street,saloon,lamplight,bar')).split(',');
@@ -52,13 +52,20 @@ async function shoot(browser,game,label){
 }
 async function run(){
   fs.mkdirSync(out,{recursive:true});
+  if(opt.reference){
+    for(const view of views){
+      if(!['saloon','lamplight','counter','street','gallery'].includes(view))
+        throw Error('No native camera match for '+view);
+      fs.copyFileSync(path.join(opt.reference,view+'.jpg'),path.join(out,'reference-'+view+'.jpg'));
+    }
+  }
   const browser=await chromium.launch({channel:'chrome',headless:true,
     args:opt.software?['--use-angle=swiftshader','--enable-unsafe-swiftshader']:[]});
   try{
     if(opt.before)await shoot(browser,opt.before,'before-');
     const gpu=await shoot(browser,opt.game,'');
     if(path.resolve(opt.game)!==path.join(out,'play.html'))fs.copyFileSync(opt.game,path.join(out,'play.html'));
-    const data={width,height,views,compare:!!opt.before};
+    const data={width,height,views,compare:!!opt.before,reference:!!opt.reference};
     fs.writeFileSync(path.join(out,'index.html'),fs.readFileSync(path.join(__dirname,'review.html'),'utf8')
       .replace('/*REVIEW*/',JSON.stringify(data)));
     console.log('Saved',path.join(out,'index.html'),gpu);
