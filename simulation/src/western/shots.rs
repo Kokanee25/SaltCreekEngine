@@ -176,10 +176,13 @@ impl Instance<'_> {
                 }
                 first = first.max(b);
             }
-            if first >= length - 1e-6 || t + first > limit {
+            // Once the outer face is reached, resolve the entire pass in
+            // this tick, including an existing entrance channel. Otherwise
+            // the next query could start inside and skip the remaining wood.
+            if first >= length - 1e-6 {
                 continue;
             }
-            limit = t + first;
+            limit = t;
             best = Some(Path {
                 member: i,
                 start: t,

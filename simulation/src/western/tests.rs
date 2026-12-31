@@ -430,3 +430,17 @@ fn sleeping_keeps_hit_history_and_ticks() {
     assert_eq!(cold.wake().failures(), control.failures());
     assert_eq!(cold.wake().pieces().len(), control.pieces().len());
 }
+
+#[test]
+fn cavity_at_tick_boundary_cannot_skip_the_remaining_material() {
+    let mut b = fixture(false);
+    let i = b.index("beam").unwrap();
+    b.members[i].resistance = 600.;
+    let mut h = b.spawn();
+    h.step(Some(Ray(Vec3::new(0., 1., -1.), Vec3::Z)));
+    let distance = 260. / 60. + 0.01 - 0.001;
+    h.step(Some(Ray(Vec3::new(0., 1., -distance), Vec3::Z)));
+    assert_eq!(h.impacts().len(), 2);
+    assert!(h.impacts()[1].exit.z > h.impacts()[0].exit.z);
+    assert_eq!(h.impacts()[1].after, 0.);
+}
