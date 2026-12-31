@@ -300,6 +300,7 @@ async function start(data, images){
   addEventListener('keydown',e=>{
     if(e.altKey||e.ctrlKey||e.metaKey)return;
     if(!e.repeat){
+      if(e.code==='KeyJ'){game.fixedExposure=!game.fixedExposure;return;}
       if(e.code==='KeyG'){toggleBounce();return;}
       if(e.code==='KeyP'){toggleStats();return;}
       if(e.code==='KeyL'){lighting(!game.night);return;}

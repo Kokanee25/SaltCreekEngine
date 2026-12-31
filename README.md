@@ -1,5 +1,11 @@
 # SaltCreekEngine
 
+## Exposure in the Occidental
+
+Walk in from the road with **E**. Look from the doorway towards the bar, then back towards the street. Press **J** to compare automatic and fixed exposure. **L** changes between daylight and lamps. **M** still controls mouse capture.
+
+The GPU samples a centre-weighted grid of 144 points in the linear scene before glare and tone mapping. The meter averages log luminance and limits the adjustment to −0.42 through +0.82 stops. It adapts faster towards bright scenes than dark ones. Fixed review views meter immediately and hold exposure during the eight samples. For lighting comparisons use **J** to keep the same exposure between variants. The meter adjusts the whole frame and cannot recover clipped highlights from an 8-bit scene buffer.
+
 ## The Occidental from floor to ceiling
 
 Start the playable build with `#millwork` to see the new woodwork. Use `#interior` to walk up to the counter. Press **L** to switch lighting. **Views** cycles through the original nine cameras, then **Millwork**, **Footrail**, **Service**, **Canopy** and **Daylight**.

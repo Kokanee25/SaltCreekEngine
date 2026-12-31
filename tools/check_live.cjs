@@ -30,6 +30,13 @@ async function run(){
       return total;
     });
     const lit=await brightness();
+    await page.keyboard.press('KeyJ');
+    const fixed=await brightness();
+    await page.keyboard.press('KeyJ');
+    const metered=await brightness();
+    assert.ok(Math.abs(fixed-lit)>lit*.005,'Lamplit exposure should respond to metering');
+    assert.ok(Math.abs(metered-lit)<lit*.002,'Exposure must reset on a locked view');
+    console.log('Metered, fixed, restored',lit,fixed,metered);
     const saved=page.waitForEvent('download');
     await page.locator('#photo').click();
     const frame=await saved;

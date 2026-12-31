@@ -692,7 +692,7 @@ function renderer(canvas, scene, textures) {
     // The rear mirror is static between review camera changes. Refresh
     // immediately on motion, relighting, resize or damage. Keep rendering
     // the nearby bar reflection every frame for the moving flame.
-    const state=game.shot&&!moving?[...eye,...dir,scale,night,w,h,game.revision,game.directOnly,ready].join():null;
+    const state=game.shot&&!moving?[...eye,...dir,scale,night,w,h,game.revision,game.directOnly,game.fixedExposure,ready].join():null;
     stable=state&&previous===state?stable+1:0;
     previous=state;
     const sample=Math.max(0,Math.min(8,stable-7));
@@ -725,7 +725,7 @@ function renderer(canvas, scene, textures) {
       gl.uniform2f(U.lens,zoom/aspect,zoom);
       gun(game);gl.depthRange(0,1);
     }
-    pipeline.finish(w,h,scale,night,game.shot?.focus||0,sample,eye,right,up,dir);
+    pipeline.finish(w,h,scale,night,game.shot?.focus||0,sample,eye,right,up,dir,time,!!game.shot,!game.fixedExposure);
     return calls;
   };
 }

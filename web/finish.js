@@ -107,7 +107,42 @@ function filmPipeline(gl,program,quad,loc,lamps){
       }
       outColor=vec4(sum.rgb/max(.001,sum.a),1.);
     }`);
-  const finish=program(quad,common+lens+`
+  // Meter linear light before glare and tone mapping. Store one value in
+  // stops on the GPU. Split it across RG so small time steps survive RGBA8.
+  const exposure=`
+    uniform highp sampler2D adaptation;
+    float stops(){
+      return 2.*dot(texelFetch(adaptation,ivec2(0),0).rg,vec2(1.,1./255.))-1.;
+    }
+  `;
+  const meter=program(quad,common+exposure+`
+    uniform float night,elapsed;
+    void main(){
+      float sum=0.,weight=0.;
+      for(int y=0;y<9;y++)for(int x=0;x<16;x++){
+        vec2 p=(vec2(x,y)+.5)/vec2(16.,9.);
+        // Limit the influence of a passing post, a bare wick or a window.
+        vec2 d=p-.5;
+        float w=1./(1.+8.*dot(d,d));
+        float lum=luma(textureLod(frame,p,0.).rgb);
+        sum+=w*log2(clamp(lum,.005,1.25));
+        weight+=w;
+      }
+      float key=mix(.105,.042,night);
+      float goal=clamp(.36*(log2(key)-sum/weight),-.42,.82);
+      float ev=goal;
+      if(elapsed>=0.){
+        float old=stops();
+        float speed=goal<old?4.2:1.55;
+        ev=mix(old,goal,1.-exp(-speed*elapsed));
+      }
+      float v=(ev+1.)*127.5;
+      outColor=vec4(floor(v)/255.,fract(v),0.,1.);
+    }`);
+  const eyes=[target(false,true),target(false,true)];
+  let front=0,previousTime=null,allocated=false;
+  const finish=program(quad,common+lens+exposure+`
+    uniform bool adapt;
     uniform sampler2D glow;
     uniform sampler2D blurred;
     uniform float night;
@@ -147,7 +182,7 @@ function filmPipeline(gl,program,quad,loc,lamps){
       vec4 small=textureLod(glow,p,0.);
       vec3 bloom=textureLod(glow,p,1.7).rgb*.23+textureLod(glow,p,3.35).rgb*.27+textureLod(glow,p,5.).rgb*.36;
       c=c*mix(small.a,1.,amount)+bloom*mix(.092,.32,night)+scatter(p);
-      c*=mix(.86,1.14,night);
+      c*=mix(.86,1.14,night)*(adapt?exp2(stops()):1.);
       // Gentle lens falloff, cooler shadow response and a soft roll
       // towards neutral at the top of the exposure range.
       vec2 lensPoint=(p-.5)*vec2(1.15,1.);
@@ -165,10 +200,11 @@ function filmPipeline(gl,program,quad,loc,lamps){
       c=clamp((c*(2.51*c+.03))/(c*(2.43*c+.59)+.14),0.,1.);
       outColor=vec4(pow(c,vec3(.45455)),1.);
     }`);
-  for(const p of [reduce,isolate,aperture,finish]){
+  for(const p of [reduce,isolate,aperture,meter,finish]){
     gl.useProgram(p);
     gl.uniform1i(loc(p,'frame'),14);
     if(p===reduce||p===finish)gl.uniform1i(loc(p,p===reduce?'depth':'glow'),15);
+    if(p===meter||p===finish)gl.uniform1i(loc(p,'adaptation'),5);
     if(p===isolate)gl.uniform1i(loc(p,'focusDepth'),15);
   }
   // History is only allocated for a locked camera. Always overwrite it
@@ -176,8 +212,26 @@ function filmPipeline(gl,program,quad,loc,lamps){
   let history,storage,oldW,oldH;
   const wicks=new Float32Array(8);
   return {target,source,
-    finish(w,h,scale,night,focus,sample,eye,right,up,dir){
+    finish(w,h,scale,night,focus,sample,eye,right,up,dir,time,locked,adapt){
       gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);
+      // A locked review meters once when the sample sequence begins.
+      // Never carry walk history into a photograph or across a camera cut.
+      if(!allocated){
+        for(const eyeBuffer of eyes)eyeBuffer.begin(1,1);
+        allocated=true;
+      }
+      if(adapt&&sample<=1){
+        eyes[1-front].begin(1,1);
+        // Unit 5 also holds the room cube on a separate texture target.
+        eyes[front].bind(5);source.bind(14);gl.useProgram(meter);
+        const dt=locked||previousTime===null?-1:Math.min(.1,time-previousTime);
+        gl.uniform1f(loc(meter,'elapsed'),dt);
+        gl.uniform1f(loc(meter,'night'),night);
+        gl.drawArrays(gl.TRIANGLES,0,3);
+        front=1-front;
+      }
+      eyes[front].bind(5);
+      previousTime=locked||!adapt?null:time;
       light.begin(w/2,h/2);source.bind(14);gl.useProgram(reduce);
       gl.uniform1f(loc(reduce,'focal'),h*scale*.5);
       gl.drawArrays(gl.TRIANGLES,0,3);
@@ -217,6 +271,7 @@ function filmPipeline(gl,program,quad,loc,lamps){
         wicks[j+1]=.5+dot(up)/(h*pitch);
         wicks[j+3]=depth;
       }
+      gl.uniform1i(loc(finish,'adapt'),Number(adapt));
       gl.uniform4fv(loc(finish,'wicks[0]'),wicks);
       gl.uniform1i(loc(finish,'blurred'),focus>0?12:14);
       gl.uniform1i(loc(finish,'focusDepth'),13);gl.uniform1f(loc(finish,'focus'),focus);
