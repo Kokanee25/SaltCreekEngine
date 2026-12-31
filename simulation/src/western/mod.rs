@@ -38,6 +38,8 @@ struct Member {
     upright: bool,
     grounded: bool,
     resistance: f64,
+    timber: bool,
+    stiffness: f32,
     weight: f64,
     capacity: Option<f64>,
     supports: Vec<Bearing>,

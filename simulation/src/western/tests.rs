@@ -228,3 +228,60 @@ fn a_queue_longer_than_sixty_four_rounds_drains() {
     assert_eq!(h.residual(), (0, 0));
     assert!(h.failures().last().unwrap().0 > 64);
 }
+
+#[test]
+fn material_table_drives_shots_and_strength() {
+    let cases = [
+        ("weathered_pine", 42.),
+        ("painted_ochre", 42.),
+        ("painted_rust", 42.),
+        ("painted_white", 42.),
+        ("painted_red", 42.),
+        ("painted_green", 42.),
+        ("sign", 42.),
+        ("floor", 48.),
+        ("framing", 55.),
+        ("dark_trim", 70.),
+        ("glass", 8.),
+        ("iron", 4000.),
+        ("oak", 120.),
+        ("walnut", 120.),
+        ("green_pine", 120.),
+        ("rough", 120.),
+        ("saloon_red", 120.),
+        ("stone", 120.),
+    ];
+    for (n, (wood, rate)) in cases.into_iter().enumerate() {
+        let (mut rows, mut mat, graph) = fixture_data("beam");
+        rows[2]["wood"] = json!(wood);
+        let strength = 20_000_000. + n as f64 * 1000.;
+        mat["wood_parameters"][wood] = json!({"bending":strength,"stiffness":8e9});
+        for table in [false, true] {
+            let expected = if table {
+                mat["resistance_by_wood"] = json!({"framing":55.,(wood):rate*1.1});
+                rate * 1.1
+            } else {
+                rate
+            };
+            let b = import(rows.clone(), mat.clone(), graph.clone());
+            let i = b.index("beam").unwrap();
+            let m = &b.members[i];
+            assert_eq!(m.timber, !matches!(wood, "glass" | "iron" | "stone"));
+            assert_eq!(m.stiffness, 8e9);
+            assert!((m.capacity.unwrap() - strength * 0.02 * 0.1 * 0.1 / 6.).abs() < 0.001);
+            let mut h = b.spawn();
+            h.step(Some(Ray(Vec3::new(0., 1., -1.), Vec3::Z)));
+            let hit = &h.impacts()[0];
+            assert_eq!(hit.member, i);
+            assert!((hit.after - (hit.before - 2. * expected).max(0.)).abs() < 0.001);
+        }
+    }
+}
+
+#[test]
+#[should_panic(expected = "missing material resistance")]
+fn partial_table_is_not_legacy() {
+    let (rows, mut mat, graph) = fixture_data("beam");
+    mat["resistance_by_wood"] = json!({});
+    import(rows, mat, graph);
+}
