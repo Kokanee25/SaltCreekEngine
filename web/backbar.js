@@ -9,7 +9,8 @@ const Backbar=(()=>{
       const c=[x,y,z],size=[r,h,d],k=Math.SQRT1_2;
       const q=axis===1?[-k,0,0,k]:axis===2?[0,0,k,k]:[0,0,0,1];
       const record=new Float32Array([...c,type,...size,42001+pieces.length,...q,...tint,mat]);
-      pieces.push({c,h:size,type,mat,record,dressing:true});
+      const bounds=axis===1?[r,d,h]:axis===2?[h,r,d]:size;
+      pieces.push({c,h:size,size:bounds,type,mat,record,dressing:true});
     }
     function bottle(x,z,H,i){
       const y=1.941,r=.037+.004*(i%4),tint=glass[i%4],h=H*.61;

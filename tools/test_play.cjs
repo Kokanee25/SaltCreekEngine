@@ -13,8 +13,29 @@ assert.equal(scene.lamps.length,24*4);
 assert.ok(scene.lamps[3]>1 && scene.lamps[7]>1,'Counter lamps come first');
 const Backbar=require('../web/backbar.js');
 const dressing=Backbar.build();
+const Millwork=require('../web/millwork.js');
+const trim=Millwork.build();
+assert.deepEqual(trim,Millwork.build(),'Same stage on every load');
+assert.ok(trim.length<1500,'Bound the extra per-view instance work');
+assert.equal(trim.filter(o=>o.mat===28).length,30,'Complete pressed ceiling');
+assert.equal(trim.filter(o=>o.mat===26).length,1,'Fascia');
+for(const o of trim){
+  assert.ok(o.record.length===16&&o.record.every(Number.isFinite)&&o.h.every(x=>x>0));
+  assert.ok(o.type>=0&&o.type<=2&&o.dressing);
+  assert.ok(Math.abs(Math.hypot(...o.record.slice(8,12))-1)<.0001);
+}
+const vessels=scene.objects.filter(o=>o.type===2&&o.mat===2&&Math.abs(o.c[0]-3.198)<.001);
+assert.equal(vessels.length,4,'One instance of the hollow shell per spittoon');
+for(const o of vessels)assert.ok(o.c[0]-o.h[0]>2.957+.039,'Clear the rail');
+const shell=Millwork.brassShell();
+assert.ok(shell.every(Number.isFinite)&&shell.length%18===0);
+for(let j=0;j<shell.length;j+=6){
+  assert.ok(shell[j+1]>=0&&shell[j+1]<=.222);
+  assert.ok(Math.abs(Math.hypot(shell[j+3],shell[j+4],shell[j+5])-1)<.0001);
+}
 assert.equal(dressing.lights.length,5*4);
-for(const o of dressing.pieces){
+for(const o of dressing.pieces.concat(trim)){
+  assert.ok(o.size.length===3&&o.size.every(x=>x>0),'Planar culling needs world bounds');
   assert.ok(o.record.length===16&&o.record.every(Number.isFinite)&&o.h.every(x=>x>0));
 }
 const flames=dressing.pieces.filter(o=>o.mat===3);
@@ -71,7 +92,7 @@ assert.ok(energy(...scene.lamps.slice(32,35))>150,'Hanging light illuminates the
 assert.equal(energy(13,1,14),0,'Far corner stays unlit');
 const html=fs.readFileSync('out/live/index.html','utf8');
 assert.ok(!html.includes('@MAPS@')&&!html.includes('@DATA@'));
-for(const script of ['counter','backbar','structure','flex','building','sim','bounce','light','finish','draw','input']){
+for(const script of ['counter','backbar','millwork','structure','flex','building','sim','bounce','light','finish','draw','input']){
   const source=fs.readFileSync('web/'+script+'.js','utf8').replaceAll('\r\n','\n').trim();
   assert.ok(html.replaceAll('\r\n','\n').includes(source),'Check embedded '+script);
 }

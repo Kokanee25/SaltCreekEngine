@@ -4,7 +4,7 @@ function renderer(canvas, scene, textures) {
   if(!gl)throw Error('WebGL 2 is unavailable. Open in a hardware-accelerated browser.');
   let calls=0;
   // Count actual submissions, including shadow, probe and fullscreen passes.
-  for(const key of ['drawArrays','drawArraysInstanced','drawElements']){
+  for(const key of ['drawArrays','drawElementsInstanced','drawElements']){
     const submit=gl[key].bind(gl);
     gl[key]=(...args)=>{calls++;submit(...args);};
   }
@@ -90,8 +90,22 @@ function renderer(canvas, scene, textures) {
   const pipeline=filmPipeline(gl,program,skyVS,loc,scene.lamps);
   const mirror=pipeline.target(),bar=pipeline.target();
   const anisotropy=gl.getExtension('EXT_texture_filter_anisotropic');
-  const names=['wood','woodN','woodR','soil','soilN','soilR','deck','deckN','deckR','pano'];
+  const names=['wood','woodN','woodR','soil','soilN','roomMap','deck','deckN','deckR','pano'];
   textures.forEach((im,i)=>{
+    if(i===2){
+      const target=gl.TEXTURE_2D_ARRAY;
+      gl.activeTexture(gl.TEXTURE2);gl.bindTexture(target,gl.createTexture());
+      gl.texStorage3D(target,11,gl.RGBA8,1024,1024,4);
+      [im,...Millwork.sheets(),textures[5]].forEach((page,index)=>{
+        gl.texSubImage3D(target,0,0,0,index,1024,1024,1,gl.RGBA,gl.UNSIGNED_BYTE,page);
+      });
+      gl.generateMipmap(target);
+      gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+      gl.useProgram(main);gl.uniform1i(loc(main,'woodR'),i);
+      return;
+    }
+    // Share the close-up cube map with the main material pass.
+    if(i===5){gl.useProgram(main);gl.uniform1i(loc(main,'roomMap'),5);return;}
     gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,im);
     gl.generateMipmap(gl.TEXTURE_2D);
@@ -244,7 +258,20 @@ function renderer(canvas, scene, textures) {
   }
   function batch(verts,limit){
     const vao=gl.createVertexArray();gl.bindVertexArray(vao);
-    buffer(new Float32Array(verts));attr(0,3,24,0);attr(1,3,24,12);
+    // Share positions only where normals also match. In particular a
+    // turned shoulder can reuse its ring, but an end cap needs a seam.
+    const packed=new Float32Array(verts),seen=new Map(),unique=[],indices=[];
+    for(let i=0;i<packed.length;i+=6){
+      const v=packed.subarray(i,i+6),key=v.join();
+      if(!seen.has(key)){
+        seen.set(key,unique.length/6);unique.push(...v);
+      }
+      indices.push(seen.get(key));
+    }
+    if(seen.size>65535)throw Error('Instance mesh exceeds 16-bit index range');
+    buffer(new Float32Array(unique));attr(0,3,24,0);attr(1,3,24,12);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(indices),gl.STATIC_DRAW);
     const data=new Float32Array(limit*16),instances=buffer(data.byteLength);
     for(let i=0;i<4;i++)attr(i+2,4,64,i*16,1);
     let count=0,last=0;
@@ -252,14 +279,14 @@ function renderer(canvas, scene, textures) {
       last=count;if(!count)return;
       gl.bindVertexArray(vao);gl.bindBuffer(gl.ARRAY_BUFFER,instances);
       gl.bufferSubData(gl.ARRAY_BUFFER,0,data,0,count*16);
-      gl.drawArraysInstanced(gl.TRIANGLES,0,verts.length/6,count);count=0;
+      gl.drawElementsInstanced(gl.TRIANGLES,indices.length,gl.UNSIGNED_SHORT,0,count);count=0;
     },repeat(){
       if(!last)return;
       gl.bindVertexArray(vao);
-      gl.drawArraysInstanced(gl.TRIANGLES,0,verts.length/6,last);
+      gl.drawElementsInstanced(gl.TRIANGLES,indices.length,gl.UNSIGNED_SHORT,0,last);
     }};
   }
-  const objects=scene.objects.concat(dressing.pieces),mesh=scene.mesh;
+  const objects=scene.objects.concat(dressing.pieces,Millwork.build()),mesh=scene.mesh;
   // Repeat one whole cottonwood across the road, beyond the playable
   // curb. Its leaves also participate in the sun map and pane reflections.
   const trunk=scene.objects.find(o=>o.mat===21&&o.h[0]>.16&&o.c[1]<1.6&&Math.abs(o.c[0]-22)<.4);
@@ -280,10 +307,21 @@ function renderer(canvas, scene, textures) {
   for(const sign of [-1,1])for(const [x,y] of [[-1,-1],[1,-.4],[-.25,1]])
     shard.push(x,y,sign,.12,-.05,sign);
   groups.push(batch(shard,600));
+  groups.push(batch(Millwork.brassShell(),4));
   const tris=[],clearTris=[],solids=[],glass=[];
   const packed=new Int16Array(mesh.buffer,mesh.byteOffset,mesh.length*2);
   for(const o of objects){
     if(o.replaced)continue;
+    // Keep the simple Rust volumes in the simulation and use one
+    // instanced hollow profile per floor vessel for all visual passes.
+    if(o.mat===2&&Math.abs(o.c[0]-3.198)<.001&&o.c[1]<1.2&&o.c[2]>=4&&o.c[2]<=10.06){
+      if(o.type===2){
+        const record=o.record.slice();
+        record[1]=.951;record[3]=5;record.fill(1,4,7);
+        solids.push({...o,type:5,rad:.18,record});
+      }
+      continue;
+    }
     const clear=o.mat===4||o.mat===8;
     if(o.feature&&(o.type===3||clear))continue;
     if(o.type!==3){o.rad=Math.hypot(...o.h);(clear?glass:solids).push(o);continue;}
@@ -327,6 +365,14 @@ function renderer(canvas, scene, textures) {
   const model=(type,c,h,q,paint)=>groups[type].put([...c,type,...h,0,...conj(q),...paint]);
   const fixed=scene.building?solids.filter(o=>!o.assembly):null;
   const movable=scene.building?solids.filter(o=>o.assembly):null;
+  // Reject fixed pieces entirely behind a reflecting plane before the
+  // per-frame frustum pass. Keep all moving members in both lists.
+  const reflectedSolids=[3,4].map((mode)=>solids.filter(o=>{
+    if(o.assembly||o.structural||o.board)return true;
+    if(o.feature||o.mat===18||o.mat===20||o.mat===22)return false;
+    const i=mode===3?0:1;
+    return o.c[i]+o.size[i]>=(i===0?.212:2.046);
+  }));
   function drawWorld(game,mode,origin,forward,region,basis,siteOnly=false){
     const lamp=mode===5,depthOnly=mode===1;
     const reflected=mode===3||mode===4||mode===6||mode===7||mode===8;
@@ -335,16 +381,18 @@ function renderer(canvas, scene, textures) {
     const hw=basis?1:aspect/scale,hh=basis?1:1/scale;
     const frustumX=Math.sqrt(1+hw*hw),frustumY=Math.sqrt(1+hh*hh);
     const tan=lamp||basis?1.415:Math.sqrt(aspect*aspect+1)/scale;
-    const instances=depthOnly&&fixedDepth?(siteOnly?fixed:movable):solids;
+    const focal=canvas.height*.5*scale;
+    const instances=depthOnly&&fixedDepth?(siteOnly?fixed:movable):reflectedSolids[mode-3]||solids;
     for(const o of instances){
       if(o.removed||(o.feature&&!depthOnly&&(!lamp||o.mat===5||o.mat===17)))continue;
       if(mode===8&&o.c[2]-o.rad>-.085)continue;
-      if(o.dressing&&(depthOnly||lamp))continue;
+      if(o.dressing&&!o.cast&&(depthOnly||lamp))continue;
       if(depthOnly&&region){
         const [x,y,z]=o.c,h=o.size;
         if(Math.abs(x-y*region.sx-region.x)>region.rx+h[0]+Math.abs(region.sx)*h[1]||
            Math.abs(z-y*region.sz-region.z)>region.rz+h[2]+Math.abs(region.sz)*h[1])continue;
       }
+      let thin=false;
       if(!depthOnly){
         const x=o.c[0]-origin[0],y=o.c[1]-origin[1],z=o.c[2]-origin[2];
         const t=x*forward[0]+y*forward[1]+z*forward[2],r=o.rad;
@@ -352,13 +400,19 @@ function renderer(canvas, scene, textures) {
         if(!lamp&&(Math.abs(x*horizontal[0]+z*horizontal[2])>t*hw+frustumX*r||
           Math.abs(x*vertical[0]+y*vertical[1]+z*vertical[2])>t*hh+frustumY*r))continue;
         const sq=x*x+y*y+z*z;
+        // At four pixels of projected radius an octagon deviates from
+        // the circle by less than a third of a pixel. Keep close shots round.
+        if(o.type===1&&!reflected&&!lamp){
+          const radius=o.h[0]*focal;
+          thin=radius*radius<16*Math.max(0.,t-r)**2;
+        }
         if(reflected&&((sq>r*r*5000&&o.mat!==3)||o.mat===18||o.mat===20||o.mat===22))continue;
         if(lamp&&(sq>(5+r)**2||o.mat===3||sq<.0225))continue;
         if(mode===3&&o.c[0]+r<.212||mode===4&&o.c[1]+r<2.046||mode===7&&o.c[1]+r<.953)continue;
         if(sq>t*t+(Math.max(0,t)*tan+r*(tan+1))**2||(o.mat!==3&&sq>r*r*(mode===0?90000:18000)))continue;
         if(sq>780&&r<.15)continue;
       }
-      const far=o.type===1&&(reflected||(!depthOnly&&Math.abs(o.c[0]-origin[0])+Math.abs(o.c[2]-origin[2])>6&&o.h[0]<.09));
+      const far=o.type===1&&(reflected||thin);
       if(o.cut){for(const part of o.cut)groups[0].put(part.record);}
       else groups[far?3:o.type].put(o.record);
     }
@@ -378,7 +432,14 @@ function renderer(canvas, scene, textures) {
       gl.colorMask(true,true,true,true);gl.depthFunc(gl.EQUAL);gl.useProgram(main);
       groups.forEach(g=>g.repeat());opaqueMesh();gl.depthFunc(gl.LESS);
       gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
-      for(const o of glass)if(!o.removed)groups[o.type].put(o.record);
+      for(const o of glass){
+        if(o.removed)continue;
+        const x=o.c[0]-origin[0],y=o.c[1]-origin[1],z=o.c[2]-origin[2];
+        const t=x*forward[0]+y*forward[1]+z*forward[2],r=o.rad;
+        if(t< -r||Math.abs(x*horizontal[0]+z*horizontal[2])>t*hw+frustumX*r||
+          Math.abs(x*vertical[0]+y*vertical[1]+z*vertical[2])>t*hh+frustumY*r)continue;
+        groups[o.type].put(o.record);
+      }
       groups.forEach(g=>g.draw());glassMesh();
       gl.depthMask(true);gl.disable(gl.BLEND);
       // The close-up lens should keep the transparent chimney and rims
@@ -554,7 +615,7 @@ function renderer(canvas, scene, textures) {
       shadows(game,sun,setup===sunIndex,moving);sunIndex=setup;
     }
     bounce(game,sun,setup,night,settled);
-    const nearBar=Math.hypot(...Live.sub(eye,Backbar.center))<6;
+    const nearBar=eye[2]>-.2&&eye[2]<15&&eye[0]>0&&eye[0]<13;
     const ready=capture([night,game.revision,setup,moving].join(),nearBar,camera=>{
       const center=Backbar.center;
       gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -569,6 +630,8 @@ function renderer(canvas, scene, textures) {
       drawWorld(game,6,center,[camera[2],camera[5],camera[8]],null,camera);
     });
     gl.useProgram(main);gl.uniform3fv(loc(main,'solar'),sun);
+    gl.uniform1i(loc(main,'roomReady'),Number(ready&&nearBar));
+    gl.uniform3fv(loc(main,'roomEye'),Backbar.center);
     gl.uniform1f(loc(main,'seconds'),game.age);
     gl.uniform4f(loc(main,'bore'),...(game.bore?.at||[0,0,0]),game.bore?1:0);
     const dust=game.dust;
@@ -577,7 +640,8 @@ function renderer(canvas, scene, textures) {
     gl.uniform1f(loc(main,'gi'),game.directOnly?0:1);
     function pass(mode,target,axis,plane,visible){
       const reflected=mode!==0;
-      const width=reflected?Math.max(1,w/3|0):w,height=reflected?Math.max(1,h/3|0):h;
+      const div=game.shot?3:4;
+      const width=reflected?Math.max(1,w/div|0):w,height=reflected?Math.max(1,h/div|0):h;
       target.begin(width,height);
       if(!visible)return;
       const origin=eye.slice(),f=dir.slice();

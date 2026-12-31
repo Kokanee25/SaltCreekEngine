@@ -6,26 +6,43 @@ const {pathToFileURL}=require('node:url');
 const fs=require('node:fs'),path=require('node:path');
 const {values:opt}=parseArgs({options:{
   game:{type:'string',default:'out/live/index.html'},out:{type:'string',default:'out/pictures'},
-  before:{type:'string'},reference:{type:'string'},software:{type:'boolean'},width:{type:'string'},views:{type:'string'}
+  before:{type:'string'},reference:{type:'string'},software:{type:'boolean'},width:{type:'string'},views:{type:'string'},
+  'match-cameras':{type:'boolean'}
 }});
 const width=Number(opt.width||(opt.software?960:1920)),height=width*9/16;
 const views=(opt.views||(opt.software?'street':'street,saloon,lamplight,bar')).split(',');
-const cameras=['saloon','lamplight','counter','street','gallery','bar','whiskey','detail','lamp'];
+const cameras=['saloon','lamplight','counter','street','gallery','bar','whiskey','detail','lamp',
+  'millwork','footrail','service','canopy','daylight'];
 if(![960,1280,1920,2560].includes(width)||views.some(v=>!cameras.includes(v)))throw Error('Unknown size or camera');
 const out=path.resolve(opt.out);
+// An older export may predate the five new presets. Only replace the
+// numeric camera list and focus rule in an in-memory copy, never the
+// renderer, assets or game code. Fail closed on a different input format.
+function matchedPage(game){
+  const old=fs.readFileSync(game,'utf8'),current=fs.readFileSync(opt.game,'utf8');
+  const list=/  const views=\[[\s\S]*?\n  \];/;
+  const table=current.match(list)?.[0];
+  const focus='focus:i===3||i>=6?Math.hypot(...delta):0';
+  if(!table||!old.match(list)||!old.includes(focus))throw Error('Expected the nine-camera interior export');
+  return old.replace(list,table).replace(focus,'focus:i===3||(i>=6&&i<=9)?Math.hypot(...delta):0');
+}
 async function shoot(browser,game,label){
   const page=await browser.newPage({viewport:{width,height},offline:true});
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',e=>{if(e.type()==='error')errors.push(e.text())});
   const url=pathToFileURL(path.resolve(game)).href;
-  await page.goto(url+'#'+views[0]);
+  if(label&&opt['match-cameras']){
+    await page.setContent(matchedPage(game));
+    await page.evaluate(view=>{location.hash=view},views[0]);
+  }else await page.goto(url+'#'+views[0]);
   await page.waitForFunction(()=>document.querySelector('#fatal').textContent||document.body.classList.contains('review'),null,{timeout:90000});
   const fatal=await page.locator('#fatal').textContent();
   if(fatal)throw Error(fatal);
   let device;
   for(const view of views){
-    await page.keyboard.press('Digit'+(cameras.indexOf(view)+1));
+    await page.evaluate(view=>{location.hash=view},view);
+    await page.waitForFunction(v=>document.querySelector('#walk').textContent.toLowerCase().startsWith(v),view,{timeout:12000});
     const frame=await page.evaluate(async view=>{
       const canvas=document.querySelector('#game'),gl=canvas.getContext('webgl2');
       // Give the 8-phase indirect light and all six cube faces time to converge.
@@ -52,10 +69,9 @@ async function shoot(browser,game,label){
 }
 async function run(){
   fs.mkdirSync(out,{recursive:true});
+  const references=opt.reference?views.filter(v=>['saloon','lamplight','counter','street','gallery'].includes(v)):[];
   if(opt.reference){
-    for(const view of views){
-      if(!['saloon','lamplight','counter','street','gallery'].includes(view))
-        throw Error('No native camera match for '+view);
+    for(const view of references){
       fs.copyFileSync(path.join(opt.reference,view+'.jpg'),path.join(out,'reference-'+view+'.jpg'));
     }
   }
@@ -65,7 +81,7 @@ async function run(){
     if(opt.before)await shoot(browser,opt.before,'before-');
     const gpu=await shoot(browser,opt.game,'');
     if(path.resolve(opt.game)!==path.join(out,'play.html'))fs.copyFileSync(opt.game,path.join(out,'play.html'));
-    const data={width,height,views,compare:!!opt.before,reference:!!opt.reference};
+    const data={width,height,views,compare:!!opt.before,references};
     fs.writeFileSync(path.join(out,'index.html'),fs.readFileSync(path.join(__dirname,'review.html'),'utf8')
       .replace('/*REVIEW*/',JSON.stringify(data)));
     console.log('Saved',path.join(out,'index.html'),gpu);

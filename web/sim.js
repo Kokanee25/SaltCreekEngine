@@ -27,6 +27,25 @@ const Live = (() => {
       let record=data.subarray(start,start+16);
       // Stage nearby props without rewriting the original scene buffer.
       if(record[0]>=2&&record[0]<=2.9&&record[1]>2.045&&record[1]<2.48&&record[3]!==3)record=record.slice();
+      // Clear the new brass brackets. Move each spittoon as a unit
+      // before assigning it to the picking grid.
+      if(record[15]===2&&Math.abs(record[0]-3.02)<.001&&record[1]<1.2&&record[2]>=4&&record[2]<=10.06){
+        record=record.slice();record[0]=3.198;
+      }
+      // Position each bottle as one group including the cork and paper.
+      // Preserve the shelf datum and keep the radius inside the slot.
+      if(record[0]>.28&&record[0]<.32&&record[1]>=2.415&&record[1]<3.31&&
+          record[2]>2&&record[2]<11.8&&record[4]<.05&&record[6]<.05&&record[3]!==3){
+        const shelf=record[1]<2.91?2.415:2.915;
+        const slot=Math.round(record[2]*100)+(shelf>2.5?113:0);
+        const noise=n=>Math.sin(slot*n)*.5+.5;
+        const height=.78+.35*noise(21.1),width=.84+.26*noise(1.7);
+        record=record.slice();
+        record[0]+=.103*noise(.709);
+        record[2]+=.047*(noise(5.34)-.5);
+        record[1]=shelf+(record[1]-shelf)*height;
+        record[4]*=width;record[5]*=height;record[6]*=width;
+      }
       const feature=counter.stage(record);
       let at=(i,n=3)=>Array.from(record.subarray(i,i+n));
       const c=at(0), h=at(4), q=at(8,4), type=record[3], mat=record[15];

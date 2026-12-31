@@ -126,7 +126,12 @@ async function start(data, images){
     ['Bar',[3.41,2.306,5.382],[2.536,2.212,5.384],35,true],
     ['Whiskey',[3.01,2.163,5.388],[2.682,2.101,5.388],25.5,true],
     ['Detail',[2.94,2.221,5.163],[2.702,2.046,5.29],23,true],
-    ['Lamp',[2.866,2.306,5.074],[2.509,2.195,5.25],37,true]
+    ['Lamp',[2.866,2.306,5.074],[2.509,2.195,5.25],37,true],
+    ['Millwork',[5.69,2.8,4.43],[.52,2.23,6.94],55,true],
+    ['Footrail',[3.87,1.37,5.04],[2.79,1.46,6.24],54,true],
+    ['Service',[3.21,2.72,6.27],[2.49,2.105,5.57],43,true],
+    ['Canopy',[3.52,2.32,6.99],[.5,3.91,6.9],53,true],
+    ['Daylight',[5.69,2.8,4.43],[.52,2.23,6.94],55,false]
   ];
   let view=0,playNight=false;
   function toggleBounce(){
@@ -183,7 +188,7 @@ async function start(data, images){
     if(view){
       const [name,eye,focus,fov,night]=views[i-1];
       const delta=Live.sub(focus,eye);
-      game.shot={eye,dir:Live.unit(delta),fov,focus:i===3||i>=6?Math.hypot(...delta):0,sun:i===4?2:i===5?1:0};
+      game.shot={eye,dir:Live.unit(delta),fov,focus:i===3||(i>=6&&i<=9)?Math.hypot(...delta):0,sun:i===4?2:i===5?1:0};
       el('walk').textContent=name+'  ·  Return to game';
       lighting(night);
     }else lighting(playNight);
@@ -195,7 +200,7 @@ async function start(data, images){
   el('inside').onclick=()=>{
     if(!game.bore)return;
     if(document.pointerLockElement)document.exitPointerLock();
-    playNight=!!game.night;stop();view=10;
+    playNight=!!game.night;stop();view=views.length+1;
     const eye=Live.add(game.bore.at,[.29,-.22,1.38]);
     game.shot={eye,dir:Live.unit([-.42,-.014,-1.34]),fov:32,sun:4};
     document.body.classList.add('review');
@@ -334,13 +339,13 @@ async function start(data, images){
     if(joystick===e.pointerId){joystick=null;dx=dz=0;el('nub').style.transform='';}
   };
   canvas.onwheel=e=>{
-    if(view<6)return;
+    if(view<6||view>9)return;
     e.preventDefault();
     game.shot.fov=clamp(game.shot.fov*Math.exp(.001*e.deltaY),10,72);
   };
   canvas.onpointerdown=e=>{
     if(house&&angle)return;
-    if(e.button!==0||(view&&(view<6||view===10)))return;
+    if(e.button!==0||(view&&(view<6||view>9)))return;
     if(!view)audio();
     canvas.focus();
     if(document.pointerLockElement){shoot();return;}

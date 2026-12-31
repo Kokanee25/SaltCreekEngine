@@ -1,5 +1,19 @@
 # SaltCreekEngine
 
+## The Occidental from floor to ceiling
+
+Start the playable build with `#millwork` to see the new woodwork. Use `#interior` to walk up to the counter. Press **L** to switch lighting. **Views** cycles through the original nine cameras, then **Millwork**, **Footrail**, **Service**, **Canopy** and **Daylight**.
+
+The six-metre counter and four mirrored cases retain the original layout and collision volumes. The new panels, trim, drawer fronts, overhead coffers, hand-lettered glass, floor grilles and countertop items are instanced details. They do not each simulate or break apart. The four spittoons share one turned mesh. Their collision shapes and the shelf bottles move with their visual placement. Selected new props cast shadows. The small room capture supplies approximate reflections on brass, bottles and floorboards. It can miss nearby objects.
+
+Use `python tools/play.py --repack` with an existing scene, then `node tools/test_play.cjs` and `node tools/check_live.cjs`. With a local copy of the nine-camera interior build and the earlier Vulkan JPEGs, the following command produces a private comparison folder.
+
+```text
+node tools/pictures.cjs --views millwork,service,footrail,canopy,lamplight,counter,daylight,saloon --before path/to/interior.html --match-cameras --reference path/to/native --out out/millwork
+```
+
+`--match-cameras` adds the new positions and focus settings to the older build in memory. The gallery offers path-traced comparisons only where the original study used the same camera. The new millwork is absent from those originals. Fixed views get eight samples once settled. Moving cameras use a single frame, adaptive resolution and smaller planar reflection targets.
+
 ## Walk the lamplit interior
 
 Open the playable export with `#interior` to start in the aisle. Walk toward the bottles, move sideways and look down at the counter. **L** switches to daylight, **G** toggles indirect light and **T** resets the walk. On touch screens use the stick, drag to look and tap **Lamps**. The normal entrance and structural trials keep their own starting points.

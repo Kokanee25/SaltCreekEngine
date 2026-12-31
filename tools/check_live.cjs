@@ -204,6 +204,15 @@ async function run(){
     assert.match(await page.locator('#light').innerText(),/Day/i);
     await page.locator('#reset').click();
     assert.match(await page.locator('#light').innerText(),/Lamps/i);
+    await page.keyboard.press('Digit9');
+    for(const name of ['Millwork','Footrail','Service','Canopy','Daylight']){
+      await page.keyboard.press('KeyV');
+      assert.ok((await page.locator('#walk').textContent()).startsWith(name));
+      assert.ok(await brightness()>0,'Visible '+name);
+    }
+    await page.locator('#walk').click();
+    assert.match(await page.locator('#light').innerText(),/Lamps/i);
+    console.log('Passed millwork review cameras and return to the aisle');
     assert.equal(await page.evaluate(()=>document.querySelector('canvas').getContext('webgl2').getError()),0);
     assert.deepEqual(errors,[]);
     console.log('Passed camera, walk, fire, balcony, glass, inside view, stats and reset');

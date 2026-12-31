@@ -83,7 +83,11 @@ const surfaceShader=`#version 300 es
   flat in float key;
   flat in vec4 orientation;
   uniform vec3 eye;
-  uniform sampler2D wood,soil,deck,woodN,soilN,deckN,woodR,soilR,deckR,pano;
+  uniform sampler2D wood,soil,deck,woodN,soilN,deckN,deckR,pano;
+  uniform highp samplerCube roomMap;
+  uniform bool roomReady;
+  uniform vec3 roomEye;
+  uniform highp sampler2DArray woodR;
   uniform sampler2D mirrorMap,counterMap;
   uniform sampler2DShadow shades,lanterns;
   uniform vec4 lamps[2];
@@ -126,6 +130,13 @@ const surfaceShader=`#version 300 es
     vec3 sky=textureLod(pano,uv,2.5).rgb;
     return sky*sky*mix(vec3(1.05,1.07,1.13),vec3(.035,.065,.14),night);
   }
+  // Intersect the reflected ray with the room before sampling the cube.
+  vec3 parlor(vec3 p,vec3 ray,float rough){
+    vec3 ext=mix(p-vec3(.17,.95,.08),vec3(12.74,4.58,13.5)-p,step(vec3(0.),ray));
+    vec3 t=ext/max(abs(ray),vec3(.0001));
+    vec3 hit=p+ray*max(0.,min(t.x,min(t.y,t.z)));
+    return min(textureLod(roomMap,hit-roomEye,clamp(rough*7.-.55,0.,5.)).rgb,vec3(4.));
+  }
   float sat(float x){return clamp(x,0.,1.);}
   float pow5(float x){float y=x*x;return x*y*y;}
   float scratch(vec2 p,vec2 axis){
@@ -149,7 +160,20 @@ const surfaceShader=`#version 300 es
     vec3 fresnel=mix(f0,vec3(1.),pow5(1.-sat(dot(v,h))));
     return nl*(base+fresnel*min(22.,.25*a2/max(.000001,b*b*g)));
   }
+  vec3 printed(vec2 uv,vec4 tile,float page){
+    vec2 st=(tile.xy+3.+clamp(uv,0.,1.)*(tile.zw-6.))/1024.;
+    vec3 ink=texture(woodR,vec3(st,page)).rgb;
+    return ink*ink;
+  }
   vec3 label(vec3 p,vec3 c){
+    if(world.x<.8){
+      float id=floor(key*6.);
+      float az=atan(p.z,p.x)+.68*(key-.5);
+      vec2 uv=vec2(.5-az*.352,.5-.5*p.y/halfDim.y);
+      if(abs(az)>1.42)return vec3(.027,.016,.007);
+      vec4 tile=vec4(512.+256.*mod(id,2.),512.+168.*floor(id/2.),256.,168.);
+      return printed(uv,tile,1.)*(.37+.48*texture(soil,uv).r);
+    }
     vec2 t=vec2(fract((-atan(p.z,p.x)-.8)/3.141593+.5)-.5,p.y/.076);
     vec2 a=abs(t);
     vec3 ink=vec3(.032,.007,.002);
@@ -235,7 +259,7 @@ const surfaceShader=`#version 300 es
         (oak?st:st.yx)*vec2(1.21,.79)+vec2(key,key*.67);
       vec3 grain=floorboard?texture(deck,uv).rgb:texture(wood,uv).rgb;
       vec2 detail=floorboard?texture(deckN,uv).rg:texture(woodN,uv).rg;
-      float gloss=floorboard?texture(deckR,uv).r:texture(woodR,uv).r;
+      float gloss=floorboard?texture(deckR,uv).r:texture(woodR,vec3(uv,0.)).r;
       float dirt=texture(soil,st*1.35+key).r;
       float modulation=clamp(pow(grain.r,2.2)/(floorboard?.139:.054),.19,2.12);
       c*=mix(1.,modulation,floorboard?.4:oak?.67:.51)*(.79+.36*key);
@@ -298,6 +322,19 @@ const surfaceShader=`#version 300 es
         c*=1.-seamDirt*(.17+.35*dirt);
         c=mix(vec3(.033,.024,.017),c,smoothstep(.003,.006,nails));
         rough=clamp(.19+.71*gloss+.17*seamDirt-.14*tread+.1*mud,.19,.92);
+        if(p.y<1.&&p.x<5.&&p.x>2.62&&p.z>3.6&&p.z<10.72){
+          // Raised dirt collects under the kick plate. The polished
+          // boot path follows each standing position rather than the grain.
+          float gate=smoothstep(3.6,4.3,p.z)*(1.-smoothstep(10.,10.72,p.z));
+          float scuff=texture(soil,p.xz*2.13).g;
+          float lane=abs(p.x-3.41+.26*(tracks-.46));
+          float rub=gate*(1.-smoothstep(.05,.63,lane+.34*(scuff-.43)));
+          float grit=gate*(1.-smoothstep(.0,.53,p.x-2.79+.11*scuff));
+          float drag=scratch(p.xz,vec2(.66,-.75))+scratch(p.xz,vec2(.94,.34));
+          c=mix(c,vec3(.26,.193,.125)*(.35+scuff),rub*(.31+.56*drag));
+          c*=1.-.61*grit;
+          rough=clamp(rough-.24*rub+.15*grit,.22,.92);
+        }
       }else if(m==9.||board){
         c=weather(c,p,st,edge,dirt,band,!interior,rough);
         c*=.77+.45*dirt;
@@ -328,6 +365,39 @@ const surfaceShader=`#version 300 es
         c=mix(c,vec3(.58,.28,.09)*(.38+1.5*fibre),damage);
         bump*=1.-damage;
       }
+    }else if(m>=26.&&m<=33.){
+      vec3 t=local/halfDim;
+      vec2 uv=.5+.5*vec2(-t.z,-t.y);
+      vec4 tile=vec4(0,0,1024,160);
+      float page=1.;
+      if(m==27.||m==33.){
+        tile=vec4(m==27.?0.:256.,256,256,256);uv.y=.5+.5*t.x;
+      }else if(m==32.)tile=vec4(512,256,512,256);
+      else if(m==28.){
+        tile=vec4(0,512,512,512);uv.y=.5+.5*t.x;
+      }else if(m>=29.&&m<=31.){
+        uv.y=.5+.5*t.x;page=2.;
+        tile=m==29.?vec4(0,0,512,640):m==31.?vec4(512,256,256,384):
+          vec4(512.+672.*(m-30.),0,168,256);
+      }
+      float age=texture(soil,p.xz*2.7+p.yy).r;
+      vec3 ink=printed(uv,tile,page);
+      if(m==28.){
+        float relief=ink.g;
+        c=mix(vec3(.066,.092,.089),vec3(.48,.414,.266),relief);
+        vec2 duv=vec2(.006,0.);
+        vec2 emboss=vec2(printed(uv+duv,tile,1.).g-printed(uv-duv,tile,1.).g,
+          printed(uv+duv.yx,tile,1.).g-printed(uv-duv.yx,tile,1.).g);
+        n=normalize(n+vec3(-emboss.y,0.,emboss.x)*1.9);
+        rough=.41;
+      }else if(page==2.){
+        c=ink*(.34+.45*age);
+        if(m==29.)c*=1.-.26*exp(-abs(uv.y-.5)*81.);
+        rough=.78;
+      }else{
+        c=ink*(.64+.77*age);
+        rough=.22+.18*age;
+      }
     }else if(m==6.){
       vec2 uv=p.xz*.235;
       vec3 earth=texture(soil,uv).rgb;
@@ -344,7 +414,7 @@ const surfaceShader=`#version 300 es
       c*=.29+.71*smoothstep(0.,1.04,length(outside)+.23*gravel);
       bump=(texture(soilN,uv).rg-.5)*vec2(1.95,-1.95);
       bump+=(texture(soilN,p.zx*1.18).gr-.5)*vec2(.65,-.65);
-      rough=mix(.38,texture(soilR,uv).r,dry);
+      rough=mix(.38,texture(woodR,vec3(uv,3.)).r,dry);
     }else if(m==21.){
       float arc=atan(local.z,local.x)*max(halfDim.x,.06);
       vec2 bark=vec2(local.y*.81,arc*4.6);
@@ -366,6 +436,16 @@ const surfaceShader=`#version 300 es
         c=mix(c,vec3(.33,.31,.25),rim*pit*.82);
       }
       rough=m==15.?.12:(c.x>.32?.125:.25)+.16*pit;
+      if(m==2.&&p.y<1.33&&p.x>2.7&&p.x<3.5){
+        float polish=smoothstep(.0,.8,geom.y)*smoothstep(.21,.51,pit);
+        rough=mix(.37,.16,polish);
+        c=mix(c,vec3(.076,.104,.067),oxide*.63)*(1.-.32*sat(-geom.y));
+        if(halfDim.x>.99){
+          float inward=dot(geom.xz,local.xz);
+          if(inward<0.||local.y<.041)c*=.13+.44*smoothstep(.15,.202,local.y);
+          c*=.67+.34*smoothstep(.12,.48,pit);
+        }
+      }
     }else if(bottle||m==5.||glass){rough=.14;}
     else if(m==14.)c=label(local,c);
     else if(m==12.)c*=.62+.68*texture(soil,p.xz).r;
@@ -389,9 +469,17 @@ const surfaceShader=`#version 300 es
       vec3 at=point+geom*.245;
       vec3 fill=bounceAt(at);
       vec3 minimum=mix(vec3(.032,.041,.062),vec3(.013,.017,.026),night);
-      ambient=minimum+gi*fill*mix(vec3(1.48,1.69,1.98),vec3(1.45,1.52,1.69),night);
+      ambient=minimum+gi*fill*mix(vec3(1.48,1.69,1.98),vec3(1.28,1.49,1.79),night);
+      // Cool sky return from the front and east windows.
+      vec3 window=vec3(clamp(point.x,1.1,10.8),3.,.03)-point;
+      float sky=(.18+.82*sat(dot(n,normalize(window))))/(1.+.054*dot(window,window));
+      sky+=sat(n.x+.26)/(1.+.075*(12.8-point.x)*(12.8-point.x));
+      ambient+=gi*sky*mix(vec3(.21,.29,.44),vec3(.047,.11,.24),night);
     }
     vec3 col=base*ambient;
+    if(m>=26.&&m<=33.&&m!=28.&&p.y>3.9){
+      col+=c*mix(vec3(.23,.264,.275),vec3(.29,.262,.183),night)*(.76+.24*sin(p.z*2.5));
+    }
     if(night<.5&&(leaf||dot(n,sun)>0.)){
       float vis=sunlit(point,geom);
       vec3 lit=leaf?base*(.32+.73*sat(dot(n,sun))):direct(n,v,sun,base,f0,rough,.038);
@@ -455,6 +543,9 @@ const surfaceShader=`#version 300 es
         .11*(texture(mirrorMap,ref+spread*2.2).rgb+texture(mirrorMap,ref-spread*2.2).rgb);
       col+=reflected*vec3(.99,.83,.63)*(.18+.39*grazing)*(1.-rough*.86);
     }
+    if(roomReady&&inRoom&&m==10.&&p.y<1.&&p.x<5.&&p.z>3.&&p.z<11.){
+      col+=parlor(p,r,rough)*(.02+.09*grazing)*(1.-rough);
+    }
     if(metal||bottle||glass||m==7.){
       vec3 env=environment(r);
       if(bottle&&inRoom&&p.x<1.){
@@ -470,19 +561,29 @@ const surfaceShader=`#version 300 es
         env=mix(vec3(.038,.018,.01),vec3(.23,.094,.026),sat(r.y))+
             vec3(.59,.39,.2)*stripe*smoothstep(.02,.19,r.y);
       }
+      if(roomReady&&inRoom&&!hand&&!pane&&m!=15.&&p.x<4.2&&p.z<12.){
+        vec3 room=parlor(p,r,rough);
+        // A capture above the bar can see a lit counter beneath it.
+        // Below that plane return the much darker floor instead.
+        float below=1.-smoothstep(1.52,2.05,p.y);
+        room=mix(room,vec3(.032,.017,.009),below*(1.-smoothstep(-.08,.27,r.y)));
+        vec3 limit=mix(vec3(.29,.24,.18),vec3(2.1),smoothstep(.05,.66,r.y));
+        room=mix(room,min(room,limit),below);
+        env=(bottle?.57:.11)*env+room*mix(.57,.75,night)*(1.-.42*below);
+      }
       if(hand&&inRoom)env*=mix(vec3(1.3,1.26,1.31),vec3(.73,.54,.38),night);
       vec2 uv=gl_FragCoord.xy/viewport;
       if(mode==0&&m==15.&&!floorReflection&&!porchReflection){
         vec2 delta=1./vec2(textureSize(mirrorMap,0));
         vec2 wave=texture(soilN,p.zy*.31).xy-.5;
-        vec2 q=uv+wave*.018;
+        vec2 q=uv+wave*.005;
         float edge=min(halfDim.y-abs(local.y),halfDim.z-abs(local.z));
         float wear=1.-smoothstep(.0,.16,edge);
         float spot=smoothstep(.48,.7,texture(soil,p.zy*3.8).r+wear*.12);
         env=.5*texture(mirrorMap,q).rgb+.21*(texture(mirrorMap,q+delta).rgb+
           texture(mirrorMap,q-delta).rgb)+.08*texture(mirrorMap,q+delta*vec2(2.7,-.7)).rgb;
-        col=mix(col,env*vec3(.69,.71,.65),.87-spot*(.08+.49*wear));
-      }else if(mode==0&&m==7.&&geom.y>.95&&eye.y>2.046){
+        col=mix(col,env*vec3(.72,.79,.75),.92-spot*(.055+.41*wear));
+      }else if(mode==0&&m==7.&&geom.y>.95&&abs(p.y-2.045)<.003&&eye.y>2.046){
         vec2 smear=vec2(.0016,.037)*rough*rough*(1.7+nv);
         vec2 ref=uv+bump*vec2(.061,.119);
         env=.30*texture(counterMap,ref).rgb+.23*(texture(counterMap,ref+smear).rgb+
@@ -537,6 +638,14 @@ const surfaceShader=`#version 300 es
       result=vec4(col+vec3(.034,.028,.018)*a,a);return;
     }
     if(!hand&&inside){
+      if(p.x>2.72&&p.x<2.92&&p.y<1.985&&p.z>4.15&&p.z<10.15){
+        // The projecting nosing shades the moulding and fluted capitals.
+        col*=.54+.46*smoothstep(.0,.205,1.985-p.y);
+      }
+      if(m==10.&&p.y<1.&&p.x>2.72&&p.x<3.66){
+        float z=min(min(abs(p.z-4.),abs(p.z-6.4)),min(abs(p.z-7.6),abs(p.z-10.05)));
+        col*=.12+.88*smoothstep(.071,.203,length(vec2(p.x-3.198,z)));
+      }
       float range=min(13.,length(eye-p));
       col+=mix(vec3(.045,.042,.039),vec3(.032,.018,.011),night)*(1.-exp(-range*.032));
       if(night<.5&&range>1.&&eye.z>0.&&eye.x<12.8){

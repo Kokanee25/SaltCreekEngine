@@ -36,8 +36,12 @@ aside{gap:13px}
 #open{text-decoration:underline;text-underline-offset:5px}
 #options{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 #options a{text-decoration:underline;text-underline-offset:4px}
-select{color:var(--ink);background:#27241f;border:1px solid #716047;border-radius:4px;min-height:44px;padding:0 8px;font-size:1rem}
-nav{overflow-x:auto;padding:17px 2px 12px;gap:clamp(8px,1.3vw,20px)}
+select{color:var(--ink);background:#27241f;border:1px solid #716047;border-radius:4px;min-height:44px;padding:0 32px 0 10px;font-size:1rem;appearance:none}
+#options label{position:relative}
+#options label:after{position:absolute;content:"";width:7px;height:7px;border:solid var(--gold);border-width:0 2px 2px 0;transform:rotate(45deg);right:13px;top:16px;pointer-events:none}
+#hint{font-size:.9rem;color:#dbc9aa}
+#options{padding-bottom:8px}
+nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:17px 2px 12px;gap:clamp(8px,1.3vw,20px)}
 nav button{display:grid;flex:1 0 18%;min-width:115px;gap:7px;justify-items:start;color:#cfc9be;text-align:left;font-weight:500}
 nav button img{width:100%;aspect-ratio:16/8;object-fit:cover;filter:brightness(.63);border-bottom:3px solid transparent}
 nav button:is(:hover,[aria-pressed=true]) img{filter:none;border-color:var(--gold)}
@@ -61,8 +65,9 @@ footer{flex-wrap:wrap;gap:4px}
 <main>
 <header><div><small>Salt Creek &nbsp;·&nbsp; 1882</small><h1>The Occidental</h1></div><a id="play">Open in engine</a></header>
 <div id="options" hidden>
-<select id="source" aria-label="Left side of comparison"><option value="reference">Path traced</option><option value="before">Previous build</option></select>
-<a href="play.html#interior">Walk to the bar →</a>
+<label><select id="source" aria-label="Left side of comparison"><option value="reference">Path traced</option><option value="before">Previous build</option></select></label>
+<span id="hint">Previous build available</span>
+<a href="play.html#interior">Walk to the bar</a>
 </div>
 <figure id="photo">
 <img id="current" alt="">
@@ -83,10 +88,9 @@ const data=/*REVIEW*/;
 const el=id=>document.getElementById(id);
 const photo=el('photo'),slider=el('slider'),compare=el('compare');
 const source=el('source');
-compare.hidden=!data.compare&&!data.reference;
-el('options').hidden=!data.reference;
+let preferred=data.views.includes('millwork')&&data.compare?'before':'reference';
+el('options').hidden=false;
 if(!data.compare)source.lastElementChild.remove();
-if(!data.reference&&data.compare)source.value='before';
 function updateSource(v){
   if(compare.hidden)return;
   el('prior').src=source.value+'-'+v+'.jpg';
@@ -97,6 +101,7 @@ function updateSource(v){
   slider.setAttribute('aria-label',label+' portion of comparison');
 }
 source.onchange=()=>{
+  preferred=source.value;
   updateSource(nav.querySelector('[aria-pressed=true]').dataset.view);
   if(slider.hidden)compare.click();
 };
@@ -116,6 +121,14 @@ function select(v){
   for(const button of nav.children)button.setAttribute('aria-pressed',String(button.dataset.view===v));
   el('scene').textContent=title(v);
   el('current').alt='The Occidental · '+title(v);el('current').src=v+'.jpg';
+  const traced=data.references.includes(v);
+  source.parentElement.hidden=!traced||!data.compare;
+  el('hint').hidden=traced&&data.compare;
+  el('hint').textContent=traced?'Path-traced comparison':data.compare?'Previous build available':'Real-time view';
+  source.value=traced?preferred:'before';
+  const unavailable=!traced&&!data.compare;
+  if(unavailable&&!slider.hidden)compare.click();
+  compare.hidden=unavailable;
   updateSource(v);
   el('play').href='play.html#'+v;el('open').href=v+'.jpg';
 }
@@ -127,6 +140,6 @@ for(const v of data.views){
 }
 addEventListener('hashchange',()=>select(location.hash.slice(1)));
 select(location.hash.slice(1));
-if(data.reference)compare.click();
+if(!data.compare&&data.references.includes(data.views[0])&&!compare.hidden)compare.click();
 </script>
 </html>

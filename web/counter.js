@@ -584,7 +584,10 @@ const Counter=(()=>{
       const at=i=>x*camera[i]+y*camera[3+i]+z*camera[6+i],d=at(2);
       if(d<-.46||d>24||Math.abs(at(0))*sx>d+.46*Math.hypot(1,sx)||
          Math.abs(at(1))*sy>d+.46*Math.hypot(1,sy))return;
-      const {vao,count,opaque}=meshes[Number(reflection||d>3.8)];
+      // At this scale even the widest turned foot fits in about 70
+      // pixels. Retain the refractive glass pass independently of LOD.
+      const pixelRadius=.083*height*.5*sy/Math.max(.001,d-.29);
+      const {vao,count,opaque}=meshes[Number(reflection||pixelRadius<35)];
       gl.bindVertexArray(vao);
       function use(shader){
         const locations=uniforms.get(shader);
