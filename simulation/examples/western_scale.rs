@@ -1,4 +1,7 @@
 //! Run with an extracted Western 9079 fixture directory and a town size.
+#[cfg(native_contacts)]
+#[path = "common/contacts.rs"]
+mod contacts;
 use glam::{Mat3, Vec3};
 use saltcreek_sim::{
     western::{Building, Instance},
@@ -15,6 +18,11 @@ fn number(v: &Value) -> f64 {
 }
 
 fn main() {
+    #[cfg(native_contacts)]
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--control")) {
+        contacts::control();
+        return;
+    }
     let dir = PathBuf::from(
         std::env::args_os()
             .nth(1)
@@ -83,23 +91,67 @@ fn main() {
         });
     }
     check_shots(b, &shot_house, &shots);
+    #[cfg(native_contacts)]
+    let engine = {
+        let context = std::env::args_os().nth(4).expect("static context JSON");
+        contacts::Engine::new(&serde_json::from_slice(&std::fs::read(context).unwrap()).unwrap())
+    };
+    #[cfg(native_contacts)]
+    let mut world = engine.create(b);
+    #[cfg(native_contacts)]
+    let mut trace = contacts::Trace::new();
     let mut corner_house = intact.clone();
     corner_house.release(&anchors);
-    for _ in 0..661 {
-        corner_house.step(None)
+    for _t in 0..661 {
+        corner_house.step(None);
+        #[cfg(native_contacts)]
+        {
+            world.advance(&corner_house, _t);
+            trace.sample(&world, _t);
+        }
     }
     check_corner(b, &corner_house, &corner);
     let launches: Value =
         serde_json::from_slice(&std::fs::read(extra.join("launches.json")).unwrap()).unwrap();
     check_launch(b, &corner_house, &launches);
     println!("Verified all loads, impacts, failure ticks, link losses and fragment sizes");
+    #[cfg(native_contacts)]
+    {
+        trace.check(b, &corner_house, &corner);
+        drop(world);
+        if std::env::var_os("CHECK_ONLY").is_some() {
+            return;
+        }
+    }
     drop((intact, shot_house, corner_house));
     // Independent allocations, including geometry and connectivity.
     let buildings = vec![building; size];
-    stress(&buildings, 1, &rays, &anchors, &shots, &corner, &launches);
+    stress(
+        &buildings,
+        1,
+        &rays,
+        &anchors,
+        &shots,
+        &corner,
+        &launches,
+        #[cfg(native_contacts)]
+        &engine,
+        #[cfg(native_contacts)]
+        &trace,
+    );
     if size > 1 {
         stress(
-            &buildings, size, &rays, &anchors, &shots, &corner, &launches,
+            &buildings,
+            size,
+            &rays,
+            &anchors,
+            &shots,
+            &corner,
+            &launches,
+            #[cfg(native_contacts)]
+            &engine,
+            #[cfg(native_contacts)]
+            &trace,
         );
     }
 }
@@ -243,6 +295,8 @@ fn stress(
     shots: &Value,
     corner: &Value,
     launches: &Value,
+    #[cfg(native_contacts)] engine: &contacts::Engine,
+    #[cfg(native_contacts)] trace: &contacts::Trace,
 ) {
     let size = buildings.len();
 
@@ -251,11 +305,13 @@ fn stress(
         .map(Building::allocated_bytes)
         .sum::<usize>();
     let mut peak_model = 0;
-    let mut results: [Vec<u128>; 6] = Default::default();
+    let mut results: [Vec<u128>; 7] = Default::default();
     let mut board = None;
     for _ in 0..TRIALS {
         for scenario in 0..4 {
             let mut town = buildings.iter().map(Building::spawn).collect::<Vec<_>>();
+            #[cfg(native_contacts)]
+            let mut worlds: Vec<_> = buildings.iter().map(|b| engine.create(b)).collect();
             let ticks = [600, 246, 1, 661][scenario];
             for t in 0..ticks {
                 let fire = if scenario == 1 && t % 36 == 0 {
@@ -275,9 +331,17 @@ fn stress(
                         }
                     }
                     h.step(if j < n { fire } else { None });
+                    #[cfg(native_contacts)]
+                    worlds[j].advance(h, t);
                 }
                 black_box(&town);
                 let elapsed = before.elapsed().as_nanos();
+                #[cfg(native_contacts)]
+                if scenario == 3 {
+                    for w in &worlds[..n] {
+                        trace.verify(w, t);
+                    }
+                }
                 match scenario {
                     0 => results[0].push(elapsed),
                     1 if active_shot => results[1].push(elapsed),
@@ -291,6 +355,9 @@ fn stress(
                             results[4].push(elapsed);
                         }
                         results[5].push(elapsed);
+                        if t <= 286 {
+                            results[6].push(elapsed);
+                        }
                     }
                 }
             }
@@ -331,6 +398,7 @@ fn stress(
         "corner_0_82",
         "corner_command",
         "corner_0_660",
+        "corner_0_286",
     ]
     .iter()
     .zip(&mut results)

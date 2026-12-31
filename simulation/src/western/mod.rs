@@ -87,6 +87,15 @@ impl Building {
     pub fn index(&self, name: &str) -> Option<Id> {
         self.members.iter().position(|m| &*m.name == name)
     }
+    /// Intact collision box in world coordinates, with full side lengths.
+    pub fn world_box(&self, i: usize) -> (Vec3, Mat3, Vec3) {
+        let m = &self.members[i];
+        (
+            self.translation + self.rotation * m.center,
+            self.rotation * m.basis,
+            2. * m.collider,
+        )
+    }
     pub fn grounded(&self, i: Id) -> bool {
         self.members[i].grounded
     }

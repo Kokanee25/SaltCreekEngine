@@ -18,8 +18,8 @@ Salt Creek stays in Godot. Use one active branch, verify each change and merge o
 1. Keep browser timing reproducible at 720p and 1080p. Include the view through the door, east wall, six shots and a separate corner release. Reject wrong outcomes. Keep the game checks on pull requests and main.
 2. When Shadow is available, repeat with default pacing and the frame-limit flags disabled. Verify the graphics adapter and publish the reviewed results separately. Keep software-renderer runs for correctness only. This action can wait while simulation work proceeds.
 3. The [private 9079 export](OCCIDENTAL-EXPORT.md) and [first real-member stress test](WESTERN-SCALE.md) are complete. Reordering passes. Identity across authored edits remains untested.
-4. Finish task 8. The 60 Hz Rust build matches the recorded shots, failure ticks and fragment launches. Add voxel damage, rigid motion, contact and sleep. Compare against Godot trajectories. Keep the browser's separate 14-tick settling difference visible.
-5. Repeat 1, 5, 20 and 50 copies including post-release motion. Keep the separate forced break. Add a verified full wall fall. Measure one active building and all active. Target 1 ms for intact and impact ticks, 4 ms for collapse. Simultaneous releases already exceed budget at five buildings. A wrong outcome invalidates a timing.
+4. Finish task 8. The 60 Hz Rust build matches the recorded shots, failure ticks and fragment launches. [Contact and sleep comparison](CONTACTS.md) reproduced 107/159 sleep histories. Resolve divergent contacts and add voxel damage. Keep the browser's separate 14-tick settling difference visible.
+5. The 1, 5, 20 and 50 copy runs now include post-release motion. Repeat after physics corrections. Keep the separate forced break. Add a verified full wall fall. Measure one active building and all active. Target 1 ms for intact and impact ticks, 4 ms for collapse. A single release already exceeds budget. A wrong outcome invalidates a timing.
 
 ## Native window and path tracing
 

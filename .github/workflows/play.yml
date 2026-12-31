@@ -9,6 +9,22 @@ permissions:
   contents: read
 
 jobs:
+  contacts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: godotengine/godot
+          ref: ed1daf0bf001b61586d9930840f2f1394092c079
+          path: target/godot
+          sparse-checkout: thirdparty/jolt_physics
+          persist-credentials: false
+      - name: Compile native Jolt bridge and test a falling block
+        run: python3 tools/build_contacts.py target/godot/thirdparty/jolt_physics
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
