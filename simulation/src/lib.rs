@@ -1,9 +1,11 @@
 //! Headless scaling test of the existing browser prototype's exported graph.
-//! The only colliders here are standing boards. This deliberately omits
+//! See `western` for the independent member-level import and replay. Both omit
 //! rotating debris, furnishing and contact between bodies.
 //! The host supplies bytes, world-space rays and fixed ticks. File access,
 //! clocks, graphics and hardware input stay with the host.
 #![forbid(unsafe_code)]
+
+pub mod western;
 
 use glam::Vec3;
 use serde_json::Value;
