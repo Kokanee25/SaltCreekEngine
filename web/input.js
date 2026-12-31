@@ -10,6 +10,7 @@ async function start(data, images){
   for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
   const strain=location.hash==='#strain',whole=location.hash==='#building'||strain;
   const bench=whole&&new URLSearchParams(location.search).has('bench');
+  const milestone=bench&&!strain&&new URLSearchParams(location.search).get('bench')==='milestone';
   const scene=Live.unpack(bytes.buffer,whole),game=new Live.Game(scene),house=game.building;
   const presets=['performance','high','cinematic'];
   game.quality=Math.max(0,presets.indexOf(new URLSearchParams(location.search).get('quality')));
@@ -69,6 +70,7 @@ async function start(data, images){
   }
   const clamp=Live.clamp;
   function resize(){
+    if(milestone){canvas.width=1280;canvas.height=720;return;}
     const factor=scale*Math.min(devicePixelRatio, Math.sqrt((mobile?1050000:3686400)/(innerWidth*innerHeight)));
     canvas.width=Math.round(innerWidth*factor);canvas.height=Math.round(innerHeight*factor);
   }
@@ -169,7 +171,7 @@ async function start(data, images){
       [[22,28,-6],[6.4,3,9],51],
       [[-12,9,39],[6.4,4,17],37]
     ][i-1];
-    const widthScale=Math.min(1,innerWidth/innerHeight/1.35);
+    const widthScale=milestone?1:Math.min(1,innerWidth/innerHeight/1.35);
     game.shot={eye,dir:Live.unit(Live.sub(center,eye)),fov:360/Math.PI*Math.atan(Math.tan(fov*Math.PI/360)/widthScale),sun:2};
   }
   function release(corner){
@@ -495,10 +497,11 @@ async function start(data, images){
       ms,simulationMs,calls,active:house.active.length,peak:house.peak,
       down:house.fallen.length,pending:house.pending,age:game.age
     }}));
-    requestAnimationFrame(frame);
+    if(!milestone||!window.occidentalResult)requestAnimationFrame(frame);
   }
   canvas.addEventListener('webglcontextlost',e=>{
     e.preventDefault();el('fatal').style.display='block';el('fatal').textContent='Graphics were interrupted. Reload to resume.';
   });
+  if(milestone)runMilestone({canvas,game,house,reset,survey,shoot,release});
   requestAnimationFrame(frame);
 }

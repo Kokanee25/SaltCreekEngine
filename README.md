@@ -1,5 +1,13 @@
 # SaltCreekEngine
 
+## What runs the game
+
+**The playable prototype runs in JavaScript and WebGL 2.** Rust imports the building and exports its scene. The native CPU and Vulkan renderers make reference images. Neither runs the game loop. The desktop package runs a storage trial.
+
+The intended desktop engine is a fixed-step Rust simulation with a real-time wgpu raster renderer. Both still need to be built. The [runtime boundary and benchmark](docs/RUNTIME.md) explain what can transfer, what has to be replaced, and how to test the current prototype.
+
+For the repeatable browser test, open the playable export with `?bench=milestone#building` appended to its URL. Keep the tab in front for three trials. The page shows the results and offers a local JSON download.
+
 ## Compare room lighting at fixed exposure
 
 In local Chrome, capture the same four cameras from two exports with the J exposure switch. Use the original 1280 × 720 JPEGs from [the native study](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-11-1) as references. Pick a fresh output directory for the combined gallery.
