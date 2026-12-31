@@ -1,0 +1,104 @@
+name: Offline Occidental Vulkan stills
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/render/**"
+      - "assets/surfaces/*.jpg"
+      - "tools/native.py"
+      - "src/main.rs"
+  workflow_dispatch:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'issues' && github.event.issue.user.login == github.repository_owner &&
+       github.event.issue.title == 'Render the Occidental')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and render on software Vulkan
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y mesa-vulkan-drivers python3-pil
+          export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp*.json' -print -quit)"
+          test -f "$VK_DRIVER_FILES"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP"
+          cargo test --release --locked
+          /usr/bin/python3 tools/native.py --verify
+          cat out/native/notes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: stills
+          path: out/native/
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: render
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.review.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: stills
+          path: stills
+      - id: review
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd stills
+          tag="native-$GITHUB_RUN_NUMBER-$GITHUB_RUN_ATTEMPT"
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag"
+          previous="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/native-10-1"
+          printf '\n## Wagon road · new camera\n\n[![Road](%s/road.jpg)](%s/road.jpg)\n\n' "$base" "$base" >> notes.md
+          for scene in street counter saloon last-light lamplight gallery; do
+            printf '\n## %s\n\n**New**\n\n[![%s](%s/%s.jpg)](%s/%s.jpg)\n\n' "${scene^}" "$scene" "$base" "$scene" "$base" "$scene" >> notes.md
+            printf '**Previous · flat road and original finishes**\n\n[![Previous %s](%s/%s.jpg)](%s/%s.jpg)\n\n' "$scene" "$previous" "$scene" "$previous" "$scene" >> notes.md
+          done
+          echo "Source $GITHUB_SHA" >> notes.md
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --latest=false --title "The New Occidental · Vulkan $tag" \
+            --notes-file notes.md saloon.jpg last-light.jpg lamplight.jpg street.jpg gallery.jpg counter.jpg road.jpg native.json
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  phone:
+    needs: [render, publish]
+    if: >-
+      always() && github.event_name == 'issues' && github.event.issue.user.login == github.repository_owner &&
+      github.event.issue.title == 'Render the Occidental'
+    permissions:
+      issues: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.issue.number }}
+          TAG: ${{ needs.publish.outputs.tag }}
+        run: |
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          echo "[Run and logs]($repo/actions/runs/$GITHUB_RUN_ID) · $GITHUB_SHA" > reply.md
+          if [[ -n "$TAG" ]]; then
+            echo "[Open the gallery]($repo/releases/tag/$TAG)" >> reply.md
+            for scene in road street counter saloon last-light lamplight gallery; do
+              echo "- [$scene]($repo/releases/download/$TAG/$scene.jpg)" >> reply.md
+            done
+          else
+            echo "The renderer could not complete. Check the run log above." >> reply.md
+          fi
+          gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file reply.md

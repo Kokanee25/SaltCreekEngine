@@ -1,6 +1,7 @@
 /.local/
 /target/
 /out/
+/output/pdf/
 .godot/
 *.mp4
 *.mov

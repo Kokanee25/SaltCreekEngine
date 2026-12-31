@@ -4,13 +4,13 @@
 
 Western already tests [the hole and its witnesses](https://github.com/Kokanee25/Western/blob/48771c87521ea36c6cbe2d0c61bff7d2ce4d58ab/tests/test_shot_hole.gd) and [how the story changes](https://github.com/Kokanee25/Western/blob/48771c87521ea36c6cbe2d0c61bff7d2ce4d58ab/tests/test_shot_hole_news.gd). Use that behaviour as a reference when changing the building representation.
 
-[Status checks](#status-checks) · [System inventory](#system-inventory) · [Connections to protect](#connections-to-protect) · [Next experiment](#next-experiment)
+[Status checks](#status-checks) · [System inventory](#system-inventory) · [Connections to protect](#connections-to-protect) · [Current Occidental plan](NEXT.md) · [Possible Western comparison](#possible-western-comparison)
 
 ## Scope and evidence
 
 This inventory covers the game described in [Western's design](https://github.com/Kokanee25/Western/blob/48771c87521ea36c6cbe2d0c61bff7d2ce4d58ab/DESIGN.md) and implementation at [48771c8](https://github.com/Kokanee25/Western/tree/48771c87521ea36c6cbe2d0c61bff7d2ce4d58ab). It is a code and test review. The linked tests show what Western checks. They were not rerun for this review. [Western's demo list](https://github.com/Kokanee25/Western/issues/953) still controls the playable slice.
 
-**This repository** currently runs [Trial 01](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/build-1-1), a standalone Rust benchmark. It stores synthetic pieces, applies damage and checks isolation. Its 24 bytes per piece exclude the support graph, mesh, material, collision, rendering and engine overhead. No game feature below should be counted as ported on that evidence.
+**This repository** has a browser prototype, an [independent Rust replay](SCALE.md) and offline still studies. The original [Trial 01](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/build-1-1) stores synthetic pieces. Its 24 bytes per piece exclude the support graph, mesh, material, collision, rendering and engine overhead. No game feature below should be counted as ported on that evidence.
 
 **Ownership** follows the original inventory. **G** means a Godot facility, **S** means Salt Creek code or data, and **G+S** means integration. Ownership and readiness are separate. A tested lab, an optional feature, a design goal and a default gameplay path need separate evidence.
 
@@ -78,7 +78,9 @@ These are proposed acceptance tests for any replacement. Some pieces already hav
 | Edit an authored building | Reorder two boards, remove one and add one. Old damage follows the correct surviving board. An unknown ID produces a diagnostic and never silently damages a neighbour. |
 | Start a bad build | A failed import, partial save or incompatible version leaves the previous usable save intact. A clean install can reproduce a reported failure using the build ID, seed and input trace. |
 
-## Next experiment
+## Possible Western comparison
+
+This is a separate proposal for Western if Sean chooses to revisit member storage inside Godot. SaltCreekEngine's current experiment uses the Occidental only.
 
 **Start with a real wall from the [hotel specification](https://github.com/Kokanee25/Western/blob/48771c87521ea36c6cbe2d0c61bff7d2ce4d58ab/config/buildings/hotel.json).** Keep Godot responsible for drawing, physics queries and input. Let the Rust experiment own only the wall records and damage decisions. Run it beside the existing implementation before switching any gameplay over.
 

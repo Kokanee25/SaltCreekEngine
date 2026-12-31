@@ -2,6 +2,10 @@
 //! No renderer or physics dependencies. These rows are only the structural inventory.
 use std::mem::size_of;
 
+// Preserve the original API for desktop tools. Portable hosts can depend
+// directly on saltcreek-sim without building this package.
+pub use saltcreek_sim as replay;
+
 pub const MEMBERS: usize = 15_697;
 
 #[repr(C)]
@@ -30,7 +34,9 @@ impl Building {
                 flags: 0,
             });
         }
-        Self { rows: rows.into_boxed_slice() }
+        Self {
+            rows: rows.into_boxed_slice(),
+        }
     }
 
     pub fn damage(&mut self, id: usize, points: u16) -> Option<u16> {

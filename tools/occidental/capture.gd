@@ -1,0 +1,285 @@
+extends SceneTree
+## In-process fixture for the public Western export, based on Western's lighting bake-off.
+## Run through tools/occidental/run.py with a clean user profile.
+
+const CASES := [
+	["noon", 12.0], ["gold", 17.75], ["cloud", 12.0], ["lamps", 21.5], ["breach", 17.0]
+]
+const BAR := [Vector3(9.9, 2.52, 3.0), Vector3(2.55, 2.4, 9.6), 63.0]
+const SIDE := [Vector3(7.85, 2.55, 8.65), Vector3(11.40, 2.05, 5.70), 73.0]
+const COUNTER := [Vector3(4.6, 2.55, 4.2), Vector3(1.0, 1.9, 9.0), 66.0]
+var added: Array[SpotLight3D] = []
+var out: String
+var quick := false
+var software := false
+var vp: SubViewport
+var b: Node3D
+var clock: Node
+var env: Environment
+var cam: Camera3D
+var rl: Node
+var valley: Node3D
+var shots: Array = []
+var broken := 0
+var undo: Array = []
+var report := {}
+var room_api
+var shafts_api
+
+func _initialize() -> void:
+	out = OS.get_environment("OCC_OUTPUT")
+	quick = OS.get_environment("OCC_QUICK") == "1"
+	software = OS.get_environment("OCC_SOFTWARE") == "1"
+	if out.is_empty() or not ClassDB.class_exists("FireCore") or DisplayServer.get_name() == "headless":
+		push_error("Output directory, native plugin and Forward+ display required")
+		quit(2)
+		return
+	_run.call_deferred()
+
+func _run() -> void:
+	print("OCC loading")
+	room_api = load("res://src/render/room_light.gd")
+	shafts_api = load("res://src/render/sun_shafts.gd")
+	seed(1882)
+	var settings = root.get_node("Settings")
+	settings.autosave = false
+	settings.set_world(&"valley")
+	load("res://src/world/valley_region.gd").set_from("saloon,30")
+	var main: Node = load("res://scenes/main.tscn").instantiate()
+	root.add_child(main)
+	await process_frame
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	vp = main.get_node("GameViewport")
+	vp.size = Vector2i(768,432) if quick else Vector2i(1280,720)
+	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	valley = main.find_child("Valley", true, false)
+	var player = valley.get_node_or_null("Player")
+	if player:
+		player.input_enabled = false
+		for weapon in player.get("weapons"):
+			weapon.visible = false
+		player.global_position = Vector3(0,-50,0)
+	b = valley.get("buildings").get("saloon")
+	clock = valley.find_child("DayCycle", true, false)
+	clock.set_physics_process(false)
+	clock.day = 1
+	clock.set_time(12.0)
+	cam = Camera3D.new()
+	cam.far = 900
+	valley.add_child(cam)
+	cam.current = true
+	_frame(BAR)
+	for n in main.find_children("*","CanvasLayer",true,false):
+		n.visible = false
+	for n in valley.find_children("*","Label3D",true,false):
+		n.visible = false
+	await _ticks(100)
+	rl = get_first_node_in_group("room_light")
+	env = valley.find_child("WorldEnvironment", true, false).environment
+	RenderingServer.viewport_set_measure_render_time(vp.get_viewport_rid(),true)
+	for person in get_nodes_in_group("people"):
+		person.process_mode = Node.PROCESS_MODE_DISABLED
+	report = {"device": RenderingServer.get_video_adapter_name(), "engine": Engine.get_version_info().string,
+		"size":[vp.size.x,vp.size.y], "members": b.get_members().size(), "software":software, "shots":shots}
+	print("OCC ready ",report)
+	for scene in CASES:
+		var key: String = scene[0]
+		var h: float = scene[1]
+		_frame({"gold":SIDE, "lamps":COUNTER, "breach":SIDE}.get(key, BAR))
+		vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		clock.set_time(h)
+		rl.redo()
+		var ss = shafts_api.find(self)
+		if ss:
+			ss.redo()
+		await _ticks(120)
+		await room_api.settle(self)
+		if key == "breach":
+			if not _break_wall():
+				quit(3)
+				return
+			await _ticks(180)
+			if ss:
+				ss.redo()
+			await _ticks(75)
+			await room_api.settle(self)
+		# The first view needs the complete warm-up to initialize reflections.
+		# Later views keep the unpaused steps but can skip costly CPU draws.
+		var skip_draws := software and key != "noon"
+		if skip_draws:
+			await _ticks(22)
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		await _draw(2 if skip_draws else (10 if quick else 24))
+		paused = true
+		var settle_frames := 5 if software else (6 if quick else 12)
+		if key == "cloud":
+			_cloud()
+		if key in ["gold","breach"]:
+			# A collapse can put bystanders directly in front of the lens.
+			# Hide only their visuals after physics settles, across the whole triplet.
+			var actors := get_nodes_in_group("people")
+			var folk: Node = valley.get("folk")
+			if folk != null:
+				actors.append(folk)
+			for person in actors:
+				if person is Node3D:
+					_edit(person,"visible",false)
+				else:
+					for mesh in person.find_children("*","VisualInstance3D",true,false):
+						_edit(mesh,"visible",false)
+			print("OCC side view actor roots ",actors.size())
+		await _draw(settle_frames)
+		await _capture(key,"A",h)
+		var marker := undo.size()
+		_treatment(key)
+		await _draw(settle_frames)
+		await _capture(key,"B",h)
+		for lamp in added:
+			lamp.free()
+		added.clear()
+		_restore(marker)
+		if not quick:
+			await _draw(settle_frames)
+			await _capture(key,"reset",h)
+		_restore(0)
+		paused = false
+		FileAccess.open(out.path_join("metrics.json"), FileAccess.WRITE).store_string(JSON.stringify(report, "  "))
+	print("OCC COMPLETE")
+	load("res://src/main/game_quit.gd").quit(self)
+
+func _ticks(n: int) -> void:
+	for i in n:
+		await physics_frame
+
+func _draw(n: int) -> void:
+	for i in n:
+		await process_frame
+
+func _frame(view: Array) -> void:
+	cam.global_position = b.to_global(view[0])
+	cam.look_at(b.to_global(view[1]),Vector3.UP)
+	cam.fov = view[2]
+
+func _break_wall() -> bool:
+	var selected := []
+	var pushes: Array[Vector3] = []
+	for m in b.get_members():
+		if m.broken or m.kind in [&"sill",&"plate"]:
+			continue
+		var found: Dictionary = room_api.wall_patch(b, m.transform * AABB(-m.size*0.5,m.size))
+		if found.get("wall",&"") == &"right" and (found.rect as Rect2).intersects(Rect2(5.2,0.9,1.9,2.4)):
+			selected.append(m)
+			pushes.append(b.global_basis * Vector3(3.0,0.4,0))
+	if selected.is_empty():
+		push_error("No Occidental wall found")
+		return false
+	var typed := Array([],TYPE_OBJECT,StringName(selected[0].get_class()),selected[0].get_script())
+	typed.assign(selected)
+	broken = selected.size()
+	b.break_members(typed,pushes)
+	print("OCC breach ",broken)
+	return true
+
+func _edit(obj: Object, prop: String, value: Variant) -> void:
+	undo.append([obj,prop,obj.get(prop)])
+	obj.set(prop,value)
+
+func _restore(mark: int) -> void:
+	while undo.size() > mark:
+		var row: Array = undo.pop_back()
+		row[0].set(row[1],row[2])
+
+# A lighting proxy for cloud cover. Both A and B receive the same sky treatment.
+func _cloud() -> void:
+	_edit(clock.sun, "light_energy", 0.0)
+	for n in valley.find_children("*","Light3D",true,false):
+		if n.name.begins_with("SunPatch"):
+			_edit(n, "light_energy", 0.0)
+		elif n.name.begins_with("Opening"):
+			_edit(n,"light_color",Color(0.76,0.86,1.0))
+	for n in valley.find_children("SunShafts","MeshInstance3D",true,false):
+		_edit(n,"visible",false)
+
+func _treatment(key: String) -> void:
+	var night := key == "lamps"
+	_edit(env,"ssao_enabled",true)
+	_edit(env,"ssao_radius",0.48)
+	_edit(env,"ssao_intensity",3.3)
+	_edit(env,"ssao_light_affect",0.82)
+	_edit(env,"ssao_ao_channel_affect",0.65)
+	_edit(env,"ssil_enabled",true)
+	_edit(env,"ssil_radius",2.7)
+	_edit(env,"ssil_intensity",1.4)
+	for z in rl._rooms[b].zones:
+		if is_instance_valid(z.probe):
+			_edit(z.probe,"ambient_color_energy",z.probe.ambient_color_energy * (0.72 if night else 0.61))
+	for n in valley.find_children("*","Light3D",true,false):
+		if not n.is_visible_in_tree() or n.global_position.distance_to(cam.global_position) > 19.0:
+			continue
+		var label := String(n.name)
+		if label.begins_with("Opening"):
+			_edit(n,"light_energy",n.light_energy*1.26)
+		elif label.begins_with("SunPatch"):
+			_edit(n,"light_energy",n.light_energy*1.35)
+		elif label.begins_with("DayBounce"):
+			_edit(n,"light_energy",n.light_energy*0.76)
+		elif label.begins_with("Bounce"):
+			_edit(n,"light_energy",n.light_energy*0.75)
+		elif night and n is OmniLight3D and b.is_ancestor_of(n):
+			_edit(n,"light_energy",n.light_energy*1.14)
+	if night:
+		# Two local reflections beneath the bar lamps, keeping the far corners dark.
+		for z in [5.25,9.65]:
+			_pool(Vector3(2.5,2.7,z), Vector3(1.2,2.0,z+0.4), Color(1.0,0.66,0.31),1.8,4.2,56)
+	else:
+		var late := key == "gold" or key == "breach"
+		var cool := key == "cloud"
+		var tint := Color(1.0,0.70,0.40) if late else Color(0.75,0.86,1.0)
+		# The three actual west windows in saloon_b.json. Emit from the room side
+		# of the glass. The edges and occlusion come from real shadow maps.
+		for z in [4.3,7.9,11.0]:
+			_pool(Vector3(12.51,3.39,z),Vector3(7.3,1.25,z+0.8),tint,16.0 if late else (5.4 if cool else 8.0),10.5,39 if late else 58)
+		if not late:
+			_pool(Vector3(5.95,3.45,0.28), Vector3(4.5,1.0,5.5),tint,6.0 if cool else 11.0,9.0,54)
+		if key == "breach":
+			_pool(Vector3(12.54,3.0,6.1), Vector3(6.2,1.15,6.9),tint,23.0,11.0,32)
+
+func _pool(origin: Vector3, target: Vector3, tint: Color, power: float, reach: float, angle: float) -> void:
+	var spot := SpotLight3D.new()
+	spot.light_color = tint
+	spot.light_energy = power
+	spot.spot_range = reach
+	spot.spot_attenuation = 1.55
+	spot.spot_angle = angle
+	spot.spot_angle_attenuation = 1.75
+	spot.shadow_enabled = true
+	spot.shadow_blur = 2.0
+	spot.light_size = 0.34
+	spot.light_volumetric_fog_energy = 0.35
+	valley.add_child(spot)
+	spot.global_position = b.to_global(origin)
+	spot.look_at(b.to_global(target))
+	added.append(spot)
+
+func _capture(key: String, mode: String, h: float) -> void:
+	var samples := []
+	var gpu := []
+	var rid := vp.get_viewport_rid()
+	var before := Time.get_ticks_usec()
+	for i in (2 if quick or software else 10):
+		await process_frame
+		var now := Time.get_ticks_usec()
+		samples.append((now-before)/1000.0)
+		before = now
+		gpu.append(RenderingServer.viewport_get_measured_render_time_gpu(rid))
+	var row := {"case":key,"mode":mode,"hour":h,"broken":broken,"view":str(cam.global_transform),"pools":added.size(),
+		"fov":cam.fov,"edits":undo.size(),"frame_ms":samples,"gpu_ms":gpu,
+		"draws":RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+		"video_bytes":RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED),
+		"static_bytes":OS.get_static_memory_usage()}
+	var img := vp.get_texture().get_image()
+	var name := key + "-" + mode
+	if img.save_png(out.path_join(name+".png")) != OK:
+		quit(4)
+	shots.append(row)
+	print("OCC shot ",name," ",row.draws," draws ",samples)

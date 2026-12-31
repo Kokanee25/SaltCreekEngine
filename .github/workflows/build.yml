@@ -70,7 +70,7 @@ jobs:
           echo >> Linux.md
           echo "Tested commit $GITHUB_SHA" >> Linux.md
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Salt Creek Engine · $tag" --notes-file Linux.md --latest \
+            --title "Salt Creek storage trial · $tag" --notes-file Linux.md --latest \
             SaltCreekEngine-Windows.zip SaltCreekEngine-Linux.zip SHA256SUMS.txt
 
   reply:
