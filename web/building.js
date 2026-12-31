@@ -297,13 +297,23 @@ function buildingFrame(scene,index){
       o.c[1]=b.mid+b.dy+c*v-s*u;
       o.size[k]=c*h[k]+Math.abs(s)*h[1];
       o.size[1]=c*h[1]+Math.abs(s)*h[k];
-      low=Math.min(low,o.c[1]-o.size[1]);
       const d=o.q;
       if(k===0){
         d[0]=q[0]*r+q[1]*t;d[1]=q[1]*r-q[0]*t;d[2]=q[2]*r+q[3]*t;d[3]=q[3]*r-q[2]*t;
       }else{
         d[0]=q[0]*r+q[3]*t;d[1]=q[1]*r+q[2]*t;d[2]=q[2]*r-q[1]*t;d[3]=q[3]*r-q[0]*t;
       }
+      // Rotating a world AABB twice makes a diagonal stringer's empty
+      // corners prop up a stair flight. Project the original local box
+      // using the composed inverse rotation instead.
+      if(Math.abs(q[3])<.999999){
+        const x=d[0],y=d[1],z=d[2],w=d[3],u=o.h[0],v=o.h[1],a=o.h[2];
+        o.size[1]=2*Math.abs(x*y+z*w)*u+Math.abs(1-2*(x*x+z*z))*v+2*Math.abs(y*z-x*w)*a;
+        o.size[k]=k===0?
+          Math.abs(1-2*(y*y+z*z))*u+2*Math.abs(x*y-z*w)*v+2*Math.abs(x*z+y*w)*a:
+          2*Math.abs(x*z-y*w)*u+2*Math.abs(y*z+x*w)*v+Math.abs(1-2*(x*x+y*y))*a;
+      }
+      low=Math.min(low,o.c[1]-o.size[1]);
     }
     if(!Number.isFinite(low))return null;
     if(!b.landed&&low<b.ground+.48){

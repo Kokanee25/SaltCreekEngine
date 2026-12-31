@@ -278,6 +278,10 @@ console.log('Passed entrance, breach, independent supports, collapse, debris col
   b.release(false);run(200);
   assert.equal(standing().length,0);
   assert.ok(b.stairs.every(a=>a.angle>.6));
+  for(const a of b.stairs){
+    const top=Math.max(...a.parts.map(o=>o.c[1]+o.size[1]));
+    assert.ok(top-a.ground<1.7,'Fallen stringers must lie flat without hovering');
+  }
   function all(){
     player.reset();
     assert.deepEqual(signature(),rest);
