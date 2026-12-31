@@ -604,3 +604,67 @@ impl Trace {
         );
     }
 }
+
+// Project the released deck onto a single Jolt compound at its current
+// displacement, orientation and velocities. +x across, +z toward street.
+pub fn balcony_landing() {
+    use saltcreek_sim::western::balcony::{post_targets, release_control};
+    let (tick, deck) = release_control(&post_targets());
+    let motion = deck.release_motion().unwrap();
+    let [drop, sx, sz] = motion.displacement.map(|v| v as f32);
+    let [down, wx, wz] = motion.rate.map(|v| v as f32);
+    let engine = Engine::new(&serde_json::json!({"boxes":[],"ground":[]}));
+    let world = engine.empty(0);
+    let block = |p: [f32; 3], s: [f32; 3]| fixed(p.into(), Quat::IDENTITY, s.into());
+    world.add(3, &block([0., -0.5, 0.], [20., 1., 20.]));
+    let mut parts = Vec::new();
+    for i in 0..5 {
+        parts.push(block([i as f32 * 0.6 - 1.2, -0.08, 0.], [0.05, 0.16, 2.]));
+    }
+    for i in 0..8 {
+        parts.push(block(
+            [0., 0.016, i as f32 * 0.25 - 0.875],
+            [2.4, 0.032, 0.25],
+        ));
+    }
+    for z in [-1., 1.] {
+        parts.push(block([0., -0.22, z], [2.4, 0.12, 0.05]));
+    }
+    for x in [-1.2, 0., 1.2] {
+        parts.push(block([x, 0.482, 0.975], [0.05, 0.90, 0.05]));
+    }
+    parts.push(block([0., 0.9695, 0.975], [2.4, 0.075, 0.05]));
+    let mut body = fixed(
+        Vec3::new(0., 2.78 - drop, 0.),
+        Quat::from_scaled_axis(Vec3::new(sz, 0., -sx)),
+        Vec3::new(2.45, 1.3, 2.05),
+    );
+    body.mass = (deck.weight() / 9.81) as f32;
+    body.pose.v = [0., -down, 0.];
+    body.pose.w = [wz, 0., -wx];
+    // SAFETY: all parts live until Jolt copies their box geometry.
+    assert_eq!(
+        unsafe { contacts_group(world.ptr, &body, parts.as_ptr(), parts.len() as u32) },
+        1
+    );
+    let mut pose = body.pose;
+    let mut sleep = None;
+    for t in 1..=600 {
+        // SAFETY: a single compound occupies the single output slot.
+        assert_eq!(unsafe { contacts_step(world.ptr, &mut pose, 1) }, 1);
+        assert!(pose.p[1] > 0.);
+        if t == 15 {
+            assert!(pose.p[1] < body.pose.p[1] - 0.2);
+        }
+        if pose.asleep != 0 {
+            sleep = Some(t);
+            break;
+        }
+    }
+    println!(
+        "balcony release={tick} parts={} sleep={sleep:?} final_y={}",
+        parts.len(),
+        pose.p[1]
+    );
+    assert!(sleep.is_some() && (0.22..0.34).contains(&pose.p[1]));
+}

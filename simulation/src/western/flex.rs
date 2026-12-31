@@ -43,7 +43,17 @@ impl Nail {
     pub fn out(&self) -> bool {
         self.slip >= self.travel
     }
-    fn advance(&mut self, rotation: f64) {
+    pub(super) fn spring(&self) -> (f64, f64) {
+        if self.out() {
+            (0., 0.)
+        } else {
+            (
+                self.stiffness * self.arm * self.arm,
+                self.stiffness * self.arm * self.slip,
+            )
+        }
+    }
+    pub(super) fn advance(&mut self, rotation: f64) {
         if self.out() {
             return;
         }
@@ -99,6 +109,15 @@ impl Building {
             m.weight / 9.81,
         ))
     }
+}
+
+pub(super) fn beam_stiffness(h: f64) -> [[f64; 4]; 4] {
+    [
+        [12., 6. * h, -12., 6. * h],
+        [6. * h, 4. * h * h, -6. * h, 2. * h * h],
+        [-12., -6. * h, 12., -6. * h],
+        [6. * h, 2. * h * h, -6. * h, 4. * h * h],
+    ]
 }
 
 impl Joist {
@@ -192,12 +211,7 @@ impl Joist {
         let h = self.span / N as f64;
         let k = self.rigidity / h.powi(3);
         let q = self.kg * 9.81 / self.span;
-        let ke = [
-            [12., 6. * h, -12., 6. * h],
-            [6. * h, 4. * h * h, -6. * h, 2. * h * h],
-            [-12., -6. * h, 12., -6. * h],
-            [6. * h, 2. * h * h, -6. * h, 4. * h * h],
-        ];
+        let ke = beam_stiffness(h);
         let mut a = [[0.; D]; D];
         let mut rhs = [0.; D];
         let (node, n) = self.shape(x);
@@ -218,9 +232,10 @@ impl Joist {
                 rhs[r] += (inertia + damping) * self.u[r] + inertia * DT * self.v[r];
             }
         }
-        for nail in self.nails.iter().filter(|n| !n.out()) {
-            a[1][1] += nail.stiffness * nail.arm * nail.arm;
-            rhs[1] += nail.stiffness * nail.arm * nail.slip;
+        for nail in &self.nails {
+            let (k, r) = nail.spring();
+            a[1][1] += k;
+            rhs[1] += r;
         }
         for i in [0, 1, 2 * N] {
             if i == 1 && !self.nails.is_empty() {

@@ -6,6 +6,10 @@
 
 Salt Creek stays in Godot. This experiment asks whether the same damage and destruction can run with less memory and CPU time while delivering the intended lighting. Keep one working branch. Finish or close the current pull request before starting another. Hold new rendering work and dressing until the full simulation comparison and scale test are published.
 
+## Balcony result
+
+[Timber tests merged in #34](https://github.com/Kokanee25/SaltCreekEngine/pull/34). The [balcony report](BALCONY.md) and [data](BALCONY.csv) cover a synthetic rig. With one post split, a moving 800 N load left the front corner 9.91 mm down while loaded. A weakened wall joint lost one nail. The separate all-posts-out control handed the deck to Jolt once. The Western comparison remains paused.
+
 ## Timber and damage work
 
 [Member identity](https://github.com/Kokanee25/SaltCreekEngine/pull/33) merged. While the comparison is paused, keep the rigid replay as the control. A check below means the stated headless test passed. Game integration and Western parity need their own evidence. T5 and T6 are isolated experiments. The hold on using them in the comparison still applies.
@@ -27,7 +31,7 @@ cargo test --release --locked -p saltcreek-sim --lib -- --nocapture
 cargo test --release --locked -p saltcreek-sim --example western_scale -- --ignored --nocapture
 ```
 
-**Limits and next test.** [Shot geometry](../simulation/src/western/shots.rs) uses finite cylinders. It still handles one member traversal in a tick and approximates strength loss. [Splitting](../simulation/src/western/debris.rs) needs an explicit hit and fracture work. Compound breakup responds to reported landing contacts and releases all group members together. [Sleeping](../simulation/src/western/sleep.rs) is an optional host path. Its retained bytes exclude allocator overhead, process memory, Jolt and graphics. Measure first-wake time before using it in gameplay. The next isolated balcony test should connect adjacent joists with a deck, then check how a foot load redistributes after one joint lets go. Keep the comparison hold above.
+**Limits and next test.** [Shot geometry](../simulation/src/western/shots.rs) uses finite cylinders. It still handles one member traversal in a tick and approximates strength loss. [Splitting](../simulation/src/western/debris.rs) needs an explicit hit and fracture work. Compound breakup responds to reported landing contacts and releases all group members together. [Sleeping](../simulation/src/western/sleep.rs) is an optional host path. Its retained bytes exclude allocator overhead, process memory, Jolt and graphics. Measure first-wake time before using it in gameplay. The next isolated test is to align deck collision queries with the moving surface and verify a foot probe and a grazing ray at board edges. Keep the comparison hold above.
 
 ## Current evidence
 
@@ -64,7 +68,7 @@ cargo test --release --locked -p saltcreek-sim --example western_scale -- --igno
 
 ## Balcony sag and progressive failure
 
-**Isolated headless experiment.** The single-joist solver and three-fastener control run independently of Western. The rigid comparison stays unchanged by these options. A full balcony in the playable saloon remains open.
+**Isolated headless experiment.** The coupled five-joist control runs independently of Western. The rigid comparison stays unchanged by these options. A full balcony in the playable saloon remains open.
 
 Western checks bending stress and joint capacity. Released rigid beams can swing down. Ageing can give timber a pre-existing curve. None of those behaviours demonstrates a supported beam flexing under a changing load. See the Western [load check](https://github.com/Kokanee25/Western/blob/bb4d5888cbe5056ba3b00d2fc754841b8cd9d34a/src/structures/structural_analysis.gd#L979-L994), [balcony joints](https://github.com/Kokanee25/Western/blob/bb4d5888cbe5056ba3b00d2fc754841b8cd9d34a/src/structures/building_stairs.gd#L202-L211) and [ageing](https://github.com/Kokanee25/Western/blob/bb4d5888cbe5056ba3b00d2fc754841b8cd9d34a/src/structures/building_age.gd#L14-L20).
 
@@ -72,7 +76,8 @@ Western checks bending stress and joint capacity. Released rigid beams can swing
 
 - [x] Single joist with a removable post. Checked tip and centre loads, unloading to self-weight, span, section depth and material stiffness against elastic solutions.
 - [x] Measured permanent slip, force balance and sequential nail pull-out. Transferred a detached test joist to Jolt once using its fitted centre, rotation and velocities.
-- [ ] Couple multiple joists and boards. Check partial attachment, twisting and grain separation while adjacent members still carry load.
+- [x] Coupled five joists and eight boards. A shot split the corner post along the grain. Checked uplift, asymmetric sag, transfer to neighbouring supports, fastener failure and a separate 19-box landing in both native solver modes.
+- [ ] Let individual deck boards separate along the grain while adjacent boards remain attached. The current deck stays connected.
 - [ ] Keep the visible deck, foot placement, collision and shot rays aligned as it moves. Check an undamaged neighbouring bay and compare the same replay with deformation disabled.
 - [ ] Try waking only affected spans. Measure memory, awake members and step cost against the rigid baseline before considering wider use.
 

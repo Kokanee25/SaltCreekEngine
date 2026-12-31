@@ -3,6 +3,7 @@
 use crate::Ray;
 use glam::{Mat3, Vec3};
 use std::mem::size_of;
+pub mod balcony;
 mod debris;
 pub mod flex;
 pub use debris::Piece;
