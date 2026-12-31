@@ -8,7 +8,7 @@ Hold forward from the road for about six seconds. Walk up the steps and through 
 
 ## Compare the light
 
-Use **L** or the sun/moon button to change lighting. Press **G** or select **Bounce** in a review view to compare with and without the new indirect light. Try **1** in daylight and look beneath the gallery. Try **2** at night and inspect the woodwork below the bar lamps. Direct lights, the minimum ambient term, atmospheric scatter and reflections remain active either way. **V** or **Views** steps through eight live cameras. Select **Return to game** or press Escape to resume. Reviews pause the simulation without discarding damage or moving your character. The display returns to the previous gameplay lighting on exit.
+Use **L** or the sun/moon button to change lighting. Press **G** or select **Bounce** in a review view to compare with and without the new indirect light. Try **1** in daylight and look beneath the gallery. Try **2** at night and inspect the woodwork below the bar lamps. Direct lights, the minimum ambient term, atmospheric scatter and reflections remain active either way. **V** or **Views** steps through nine live cameras. Select **Return to game** or press Escape to resume. Reviews pause the simulation without discarding damage or moving your character. The display returns to the previous gameplay lighting on exit.
 
 | Key | Camera and optional URL fragment | What to inspect |
 | --- | --- | --- |
@@ -20,8 +20,11 @@ Use **L** or the sun/moon button to change lighting. Press **G** or select **Bou
 | 6 | Bar `#bar` | The one-square-metre counter study under the first lamp |
 | 7 | Whiskey `#whiskey` | Refraction, the fill line and the thick foot of the glass |
 | 8 | Detail `#detail` | Coin relief, contact shadows and worn varnish |
+| 9 | Lamp `#lamp` | Filler cap, spring clips and the thumbwheel beneath the flame |
 
-In views **6–8**, drag to orbit the subject. Use the mouse wheel to zoom or press the same number to reset. The flame continues to move during review. The same objects appear when you walk to the bar.
+In views **6–9**, drag to orbit the subject. Use the mouse wheel to zoom or press the same number to reset. The flame continues to move during review. The same objects appear when you walk to the bar.
+
+The turned meshes have small variations around the circumference. The glass lip, scalloped heel and coin nicks change silhouettes. The height of the liquid stays level. The renderer approximates refraction through two surfaces at the upper wall and estimates the distance through the pour separately. It can lose detail at grazing angles. Wear, droplets and label stains stay fixed. The artwork and coin dies are fictional.
 
 Views **1–5** use the [Vulkan reference](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-14-1) camera positions and vertical fields of view. Use a 16×9 window to match framing. Review cameras render at the full configured pixel budget. Gameplay adapts to frame time, so compare both frame rate and actual drawing-buffer size.
 

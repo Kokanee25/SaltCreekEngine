@@ -234,13 +234,26 @@ const surfaceShader=`#version 300 es
           float d=min(abs(length(t-vec2(2.731,5.482))-.034),abs(length(t-vec2(2.665,5.221))-.037));
           float ring=(1.-smoothstep(.0004,.0022,d+.002*(grit-.41)))*smoothstep(.28,.64,grit);
           float cut=scratch(t,vec2(.87,.5))+scratch(t,vec2(-.24,.97))+scratch(t,vec2(.42,-.91));
+          // The finish wears through on the customer side. The damp edge
+          // of the last glass interrupts the grain and sharpens reflections.
+          float varnish=texture(soil,t*vec2(2.2,1.3)).r;
+          float rub=smoothstep(.37,.69,varnish+.22*(grit-.42))*smoothstep(2.46,2.87,t.x);
+          vec2 spill=t-vec2(2.704,5.396);
+          float trail=length(spill*vec2(.88,1.14))-.033+.009*(grit-.46);
+          trail=min(trail,length(spill-vec2(.046,-.021))-.005);
+          trail=min(trail,length(spill-vec2(.055,-.016))-.002);
+          float damp=(1.-smoothstep(-.002,.0015,trail))*smoothstep(.34,.58,varnish+.16*grit);
+          float bead=(1.-smoothstep(.0001,.0014,abs(trail)))*damp;
           float joint=abs(fract((p.x-2.015)/.2175+.5)-.5)*.2175;
           float seam=1.-smoothstep(.0001,.0011,joint+fibres*.0005);
           c*=vec3(.88,1.36,2.1)*(.44+fibres*1.76)*(.81+.48*grit);
           c=mix(c,vec3(.45,.25,.128),sat(.28*ring+.61*cut));
+          c*=mix(vec3(1.),vec3(1.16,1.4,1.56),rub)*(1.-.21*damp);
           c*=1.-.81*seam;
           rough=clamp(.13+.24*gloss+.20*grit+.18*ring+.35*cut-.11*fibres,.14,.82);
+          rough=mix(rough+.24*rub,.087,damp);
           bump=bump*1.55+vec2(.067*ring+.096*cut+.15*seam,.026*(grit-.4));
+          bump=mix(bump,bump*.16,damp)+bead*spill*6.;
         }
       }else if(floorboard){
         float nails=length(vec2(abs(st.x)-width+.035,abs(st.y)-max(h.x,h.z)+.025));

@@ -11,14 +11,28 @@ const ticks = (n, forward=0) => { for(let i=0;i<n;i++)game.tick(0,forward); };
 assert.equal(scene.boards,1569);
 assert.equal(scene.lamps.length,24*4);
 assert.ok(scene.lamps[3]>1 && scene.lamps[7]>1,'Counter lamps come first');
-const {vertices,indices,opaque}=require('../web/counter.js').geometry();
-assert.ok(vertices.every(Number.isFinite)&&vertices.length%10===0);
-assert.ok(indices.every(i=>i<vertices.length/10)&&indices.length%3===0);
-assert.ok(opaque>0&&opaque<indices.length&&opaque%3===0);
-for(let i=0;i<indices.length;i++){
-  const j=indices[i]*10;
-  assert.equal(vertices[j+9]>=9,i>=opaque,'Glass follows the opaque pass');
-  assert.ok(Math.abs(Math.hypot(vertices[j+3],vertices[j+4],vertices[j+5])-1)<.001);
+const {geometry}=require('../web/counter.js');
+for(const coarse of [false,true]){
+  const {vertices,indices,opaque}=geometry(coarse);
+  assert.ok(vertices.every(Number.isFinite)&&vertices.length%10===0);
+  assert.ok(indices.every(i=>i<vertices.length/10)&&indices.length%3===0);
+  assert.ok(opaque>0&&opaque<indices.length&&opaque%3===0);
+  for(let i=0;i<indices.length;i++){
+    const j=indices[i]*10;
+    assert.equal(vertices[j+9]>=9,i>=opaque,'Glass follows the opaque pass');
+  }
+  const wall=[],liquid=[],rim=[];
+  for(let j=0;j<vertices.length;j+=10){
+    const kind=vertices[j+9],height=vertices[j+7];
+    assert.ok(height>=0,'No mesh may penetrate the bar');
+    assert.ok(Math.abs(Math.hypot(vertices[j+3],vertices[j+4],vertices[j+5])-1)<.001);
+    if(kind===10&&height>98)rim.push(height);
+    if((kind===10||kind===11)&&height===49)
+      (kind===10?wall:liquid).push(...vertices.subarray(j,j+3));
+  }
+  assert.ok(wall.length>0);
+  assert.deepEqual(wall,liquid,'The meniscus must meet the inner wall around the entire glass');
+  assert.ok(Math.max(...rim)>101&&Math.max(...rim)<102,'Restrained variation in the lip');
 }
 const setting=scene.objects.filter(o=>o.feature);
 assert.ok(setting.length>0&&setting.every(o=>!o.board));

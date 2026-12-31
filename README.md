@@ -8,7 +8,7 @@ Open `occidental.html` in a desktop browser with WebGL 2. Hold **W** for six sec
 
 Press **2** for the lamplit bar or **3** for a close look at the glass chimney, brass and counter. **L** switches between sun and lamplight during play or review. **G** or the **Bounce** button in a review view toggles indirect light. Check the wood under the counter and the wall beside the windows. The indirect light updates as boards come down. **Escape** returns to the spot where you were playing. Touch users can cycle the same cameras with **Views**.
 
-**One square metre of the Occidental.** Press **6** at the bar, **7** for the whiskey or **8** for the coins. Drag to orbit and scroll to zoom. These views use the same real-time scene as the walk-through.
+**One square metre of the Occidental.** Press **6** at the bar, **7** for the whiskey, **8** for the coins or **9** for the lamp. Drag to orbit and scroll to zoom. These views use the same real-time scene as the walk-through.
 
 This first-person prototype uses the Rust saloon builder and a real-time browser renderer. The images below are offline lighting studies.
 

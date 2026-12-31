@@ -52,7 +52,8 @@ async function start(data, images){
     ['Gallery',[7.62,6.42,11.7],[8.4,1.78,5.2],62,false],
     ['Bar',[3.41,2.306,5.382],[2.536,2.212,5.384],35,true],
     ['Whiskey',[3.01,2.163,5.388],[2.682,2.101,5.388],25.5,true],
-    ['Detail',[2.94,2.221,5.163],[2.702,2.046,5.29],23,true]
+    ['Detail',[2.94,2.221,5.163],[2.702,2.046,5.29],23,true],
+    ['Lamp',[2.866,2.306,5.074],[2.509,2.195,5.25],37,true]
   ];
   let view=0,playNight=false;
   function toggleBounce(){
@@ -129,7 +130,7 @@ async function start(data, images){
       if(e.code==='KeyG'){toggleBounce();return;}
       if(e.code==='KeyL'){lighting(!game.night);return;}
       if(e.code==='KeyV'){nextView();return;}
-      if(/^Digit[1-8]$/.test(e.code)){camera(+e.code.at(-1));return;}
+      if(/^Digit[1-9]$/.test(e.code)){camera(+e.code.at(-1));return;}
       if(view&&['Escape','Digit0'].includes(e.code)){camera(0);return;}
     }
     if(view)return;

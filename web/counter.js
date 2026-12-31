@@ -24,20 +24,74 @@ const Counter=(()=>{
   }
   function geometry(coarse=false){
     const verts=[],idx=[];
-    // Revolve a connected profile. Use repeated points for sharp seams.
-    function turn([x,z],kind,profile,steps=96,horizontal=false){
+    const math=typeof module!=='undefined'?require('./sim.js'):Live;
+    const {sin,cos,exp}=Math;
+    const ramp=(a,b,x)=>Math.max(0,Math.min(1,(x-a)/(b-a)));
+    // Millimetres of variation from the turning profile. Keep the feet flat
+    // and the contacting edges of the glass and its contents coincident.
+    function form(kind,t,h,r){
+      let radius=r,height=h;
+      if(kind===1||kind===2){
+        radius+=r*(.009*cos(2*t+.3)+.004*sin(5*t+h*.023));
+        height+=r*(.012*sin(t+.6)+.006*sin(t*3))*ramp(0,11,h);
+        if(kind===2)height-=r*.046*cos(t);
+      }else if(kind===9){
+        radius+=r*(.009*sin(2*t+h*.015)+.005*sin(3*t-.016*h));
+        height+=r*.012*sin(t*3)*ramp(380,398,h);
+      }else if(kind===10||kind===11){
+        // Gently scalloped heel, plain at the drinking edge. The small
+        // dip at the lip affects both the inside and outside of the rim.
+        if(kind===10){
+          const flutes=ramp(5,13,h)*(1-ramp(30,47,h));
+          radius-=.91*flutes*(.5+.5*cos(12*t+.72))**2;
+          const lip=ramp(88,99,h);
+          height+=lip*(.36*sin(2*t+.24)+.14*sin(5*t)-1.1*exp(-410*(1-cos(t-.82))));
+        }
+        radius+=r*.005*sin(t*3+.008*h);
+      }else if(kind>=6&&kind<=8){
+        const nick=exp(-210*(1-cos(t-.63*kind)))+.72*exp(-370*(1-cos(t+kind)));
+        radius-=ramp(10,13,r)*(.31*nick+.039*sin(7*t+kind));
+        height-=ramp(10,13,r)*ramp(1.8,2.2,h)*(.21*nick+.043*sin(10*t));
+      }
+      return [cos(t)*radius,height,sin(t)*radius];
+    }
+    // Directional derivatives include the small folds in the glass. The
+    // profile tangent supplies a stable normal even on the axis.
+    function formed(kind,t,h,r,dh,dr){
+      const point=form(kind,t,h,r);
+      if(!r)return [point,[0,-Math.sign(dr),0]];
+      const a=form(kind,t+.001,h,r),b=form(kind,t-.001,h,r);
+      const c=form(kind,t,h+.001*dh,r+.001*dr),d=form(kind,t,h-.001*dh,r-.001*dr);
+      const normal=math.cross(math.sub(c,d),math.sub(a,b));
+      return [point,math.unit(normal)];
+    }
+    // Revolve a connected profile. The short partial arcs are the brass
+    // spring fingers that hold the chimney in the burner.
+    function turn([x,z],kind,profile,steps=96,part='body',phase=0){
       if(coarse)steps=Math.max(12,Math.round(steps/4));
+      const clip=part==='clip';
       let last=0;
       for(let j=0;j<profile.length;j++){
         const [h,r]=profile[j],a=profile[Math.max(0,j-1)],b=profile[Math.min(j+1,profile.length-1)];
         const dr=b[1]-a[1],dh=b[0]-a[0],s=Math.hypot(dr,dh);
         const first=verts.length/10;
         for(let i=0;i<steps;i++){
-          const angle=i*Math.PI*2/steps,u=Math.cos(angle),v=Math.sin(angle);
-          const local=horizontal?[u*r,139+v*r,h]:[u*r,h,v*r];
-          const normal=horizontal?[dh*u/s,dh*v/s,-dr/s]:[dh*u/s,-dr/s,dh*v/s];
+          const angle=clip?phase+.18*(i/(steps-1)-.5):i*Math.PI*2/steps;
+          let local,normal;
+          if(part==='body'&&kind!==3&&kind!==4&&kind!==5){
+            [local,normal]=formed(kind,angle,h,r,dh/s,dr/s);
+          }else{
+            const u=cos(angle),v=sin(angle);
+            local=[u*r,h,v*r];normal=[dh*u/s,-dr/s,dh*v/s];
+            if(part==='wheel'){
+              local=[u*r,139+v*r,h];normal=[dh*u/s,dh*v/s,-dr/s];
+            }else if(part==='cap'){
+              const roll=([a,b,c])=>[a*.94+b*.3412,b*.94-a*.3412,c];
+              local=math.add(roll(local),[49,111,-27]);normal=math.unit(roll(normal));
+            }
+          }
           verts.push(x+.001*local[0],top+.001*local[1],z+.001*local[2],...normal,...local,kind);
-          if(j&&(h!==a[0]||r!==a[1])){
+          if(j&&(!clip||i<steps-1)&&(h!==a[0]||r!==a[1])){
             const k=(i+1)%steps;
             if(a[1])idx.push(last+i,first+i,last+k);
             if(r)idx.push(last+k,first+i,first+k);
@@ -47,9 +101,9 @@ const Counter=(()=>{
       }
     }
     turn(bottle,1,[[0,0],[0,39],[1,43],[4,45],[12,46],[15,45],[20,45],[21,46],
-      [147,46],[148,45],[150,45],[152,46],[158,46],[167,44],[174,40],[182,33],
-      [190,23],[196,19],[201,18],[267,15],[269,16],[271,20],[273,20],[275,19],
-      [277,20],[287,20],[290,18],[290,0]]);
+      [44,46],[80,46],[115,46],[147,46],[148,45],[150,45],[152,46],[158,46],[167,44],[174,40],[182,33],
+      [190,23],[196,19],[201,18],[221,17.2],[240,16.2],[257,15.5],[267,15],[269,16],[271,20],[273,20],[275,19],
+      [277,20],[287,20],[290,18],[290,14],[289,13],[286,0]]);
     turn(bottle,2,[[289,14],[304,15],[305,14],[305,0]],72);
     // Kerosene reservoir, turned foot, burner gallery, wick and adjuster.
     turn(lamp,3,[[0,0],[0,79],[1,82],[4,83],[6,82],[7,76],[8,77],[10,77],
@@ -60,21 +114,27 @@ const Counter=(()=>{
       [133,36],[151,36],[152,39],[154,39],[156,48],[158,54],[160,55],[162,54],
       [162,31],[166,27],[170,23],[174,14],[175,12],[176,0]],128);
     turn(lamp,4,[[174,8],[186,8],[187,0]],40);
-    turn(lamp,3,[[31,3],[76,3],[78,5],[80,5],[81,12],[85,12],[86,10],[86,0]],56,true);
-    turn(lamp,5,[[182,0],[184,5],[190,9],[198,10],[207,9],[225,5],[247,0]],48);
+    turn(lamp,3,[[31,3],[76,3],[78,5],[80,5],[81,12],[85,12],[86,10],[86,0]],56,'wheel');
+    turn(lamp,3,[[-9,11],[0,11],[1,12],[2,12],[3,9],[5,9],[5.5,12],[10,12],
+      [11,11],[11,8],[10.5,7],[11,6],[11,0]],48,'cap');
+    for(let i=0;i<4;i++)turn(lamp,3,[[161,43],[167,44],[178,49],[184,52],
+      [187,55],[188,54],[185,51],[179,47],[167,42],[161,41]],10,'clip',.62+i*Math.PI/2);
+    turn(lamp,5,[[182,0],[184,5],[190,8.4],[198,9],[207,8],[216,6.2],[225,4.3],
+      [233,2.7],[239,1.4],[244,0]],48);
     coins.forEach((c,i)=>{
       const r=[15,14,13][i];
       turn(c,6+i,[[0,0],[0,r-.4],[.35,r],[1.9,r],[2.25,r-.25],[2.35,r-.7],
-        [2.28,r-1.1],[2.02,r-1.35],[2.02,r-2],[2.02,0]],72);
+        [2.28,r-1.1],[2.02,r-1.35],[2.02,r-2],[2.02,0]],112);
     });
     const opaque=idx.length;
     turn(lamp,9,[[160,40],[168,42],[180,48],[197,56],[213,60],[225,61],[239,60],
       [255,55],[278,44],[296,37],[311,34],[326,33],[350,33],[371,34],
       [388,36],[399,39],[401,40],[402,39],[402,38],[400,37],[386,34]],112);
     turn(glass,10,[[0,0],[0,31],[.5,33],[2,34],[5,34],[7,33.6],[11,34],
+      [15,34.4],[30,35.4],[38,36],[47,36.6],[72,38.4],[90,39.7],
       [95,40],[99,40.2],[100.5,39.9],[101,39.2],[101,38.6],[100,38],
-      [98,37.9],[94,37.7],[49,34.5]],128);
-    turn(glass,11,[[49,34.6],[48,34],[47,32],[47,0]],112);
+      [98,37.9],[94,37.7],[71,36.1],[49,34.5]],168);
+    turn(glass,11,[[49,34.5],[48,34],[47,32],[47,0]],168);
     return {vertices:new Float32Array(verts),indices:new Uint32Array(idx),opaque};
   }
   function engraving(){
@@ -112,8 +172,10 @@ const Counter=(()=>{
     text('W H I S K E Y',646,32,paper);
     text('—   1882   —',826,83,red);
     text('B O T T L E D    A T    T H E    D I S T I L L E R Y',903,24);
-    // Greyscale die height, sampled with a finite difference on the coins.
-    c.translate(0,1024);c.fillStyle='#222';c.fillRect(0,0,1024,1024);
+    // Lower half of the atlas holds three relief dies and a neck seal.
+    // Draw the common border once and transfer it to the other two dies.
+    c.translate(0,1024);c.scale(.5,.5);
+    c.fillStyle='#222';c.fillRect(0,0,2048,2048);
     oval(512,512,437,437,'#999',12);
     for(let i=0;i<96;i++){
       const a=i*Math.PI/48;
@@ -124,6 +186,8 @@ const Counter=(()=>{
       c.fillStyle='#eee';c.font='65px serif';c.fillText('★',0,-353);c.restore();
     }
     text('1882',860,91,'#eee');
+    c.drawImage(sheet,0,1024,512,512,1024,0,1024,1024);
+    c.drawImage(sheet,0,1024,512,512,0,1024,1024,1024);
     // Silhouette of a longhorn surrounded by a rope border.
     const skull=new Path2D('M512 365 L395 355 Q225 381 173 237 Q175 415 381 426 L369 491 L421 551 L466 717 L512 741 L558 717 L603 551 L655 491 L643 426 Q849 415 851 237 Q799 381 629 355 Z');
     c.fillStyle='#bbb';c.fill(skull);c.strokeStyle='#eee';c.lineWidth=14;c.stroke(skull);
@@ -131,6 +195,29 @@ const Counter=(()=>{
       oval(512+sign*85,484,24,30,'#ddd',12,'#333');
       oval(512+sign*16,661,8,38,'#ddd',8,'#333');
     }
+    c.translate(1024,0);
+    text('5',457,441,'#ccc');
+    text('C E N T S',674,79,'#aaa');
+    for(const sign of [-1,1]){
+      for(let i=0;i<11;i++){
+        c.save();
+        const a=i*.17-.88;
+        c.translate(512+sign*277*Math.cos(a),479+278*Math.sin(a));
+        c.rotate(sign*(.68+a));
+        oval(0,0,11,31,'#ddd',5,'#999');
+        c.restore();
+      }
+    }
+    c.translate(-1024,1024);
+    oval(512,498,259,259,'#aaa',15);
+    text('ONE',452,168,'#ccc');
+    text('C E N T',610,91,'#ccc');
+    c.translate(1024,0);
+    c.fillStyle=red;c.fillRect(0,0,1024,1024);
+    c.strokeStyle=paper;c.lineWidth=16;c.strokeRect(38,44,948,936);
+    oval(512,512,189,399,paper,23,ink);
+    c.translate(256,-435);c.scale(.5,1.95);
+    text('SC',505,305,paper);
     return sheet;
   }
 
@@ -148,9 +235,10 @@ const Counter=(()=>{
     void main(){
       kind=int(id);q=local;p=position;n=normal;
       if(kind==5){
-        float w=clamp((q.y-187.)/60.,0.,1.);
-        p.xz+=.004*w*w*vec2(sin(7.*time+w),sin(11.*time-w));
-        p.y+=w*.004*sin(15.*time);
+        float w=clamp((q.y-187.)/57.,0.,1.);
+        float draft=time*6.1-w*3.7;
+        p.xz+=.004*w*vec2(sin(draft)+.42*sin(2.3*draft),.81*cos(draft)-w+.4*sin(time*13.-w*7.));
+        p.y+=w*w*(.003*sin(14.*time)+.002*cos(draft));
       }
       vec3 v=camera*(p-eye);
       gl_Position=vec4(v.xy*lens,1.0004*v.z-.060012,v.z);
@@ -195,7 +283,7 @@ const Counter=(()=>{
     }
     float relief(vec2 uv){return texture(art,uv).r;}
     vec3 coinNormal(vec2 uv,float a){
-      vec2 d=vec2(.002,0.);
+      vec2 d=vec2(.00165,0.);
       vec2 g=vec2(relief(uv+d)-relief(uv-d),relief(uv+d.yx*.5)-relief(uv-d.yx*.5));
       return vec3(-g.y*cos(a)-g.x*sin(a),0.,g.x*cos(a)-g.y*sin(a));
     }
@@ -215,7 +303,7 @@ const Counter=(()=>{
       float edge=smoothstep(26.,34.,length(entry.xz));
       vec3 tint=exp(-vec3(.022,.053,.105)*path);
       float light=sat(dot(vec2(cos(az),sin(az)),vec2(.35,-.936)));
-      vec3 amber=(min(bg,vec3(.52))*.52+vec3(.14,.073,.023)*(.39+light))*tint;
+      vec3 amber=(min(bg,vec3(.52))*.69+vec3(.148,.078,.021)*(.26+1.34*light))*tint;
       amber+=vec3(.026,.009,.002)*light*band(origin.y-14.,.45,2.6);
       // The free surface picks up a broad reflection. Its curved edge
       // darkens except where the lamp catches a short arc.
@@ -227,6 +315,19 @@ const Counter=(()=>{
       surface+=fire*pow(sat(dot(lampDir,reflected)),430.)*.45;
       amber+=head*(surface+vec3(.018,.006,.001))*(1.-.51*edge);
       return mix(bg,amber,smoothstep(0.,3.,path));
+    }
+    // Refract into the roughly 2.2 mm thick outer wall, then out of the
+    // inner surface. The exit normal changes rapidly near the silhouette.
+    vec2 wallOffset(vec3 V,vec3 N,float cv){
+      vec3 d=refract(-V,N,1./1.515);
+      float travel=2.2/max(.43,-dot(d,N));
+      vec3 hit=q+d*travel;
+      vec3 inner=normalize(vec3(hit.x,-.072*length(hit.xz),hit.z));
+      vec3 exitRay=refract(d,inner,1.515);
+      if(dot(exitRay,exitRay)<.1)return vec2(0.);
+      vec3 shift=d*travel+V*(travel*cv)+110.*(exitRay+V);
+      vec2 offset=(camera*shift).xy*lens*.0005/max(.15,length(eye-p));
+      return clamp(offset,vec2(-.078),vec2(.078));
     }
     void main(){
       vec3 V=normalize(eye-p),N=normalize(n);
@@ -241,39 +342,66 @@ const Counter=(()=>{
       float fill=mix(.3,.115,night)*(.32+.68*gi);
       float source=mix(.58,1.25,night)*(1.+.024*sin(10.*time));
       if(kind==5){
-        float t=smoothstep(182.,201.,y);
-        float core=smoothstep(.24,.95,dot(N,V))*(1.-smoothstep(209.,245.,y));
-        vec3 heat=mix(vec3(3.5,1.06,.12),vec3(13.,7.,2.7),core);
-        frag=vec4(mix(vec3(.19,.11,.16),heat,t)*(.33+.67*night),1.);return;
+        float facing=sat(dot(N,V));
+        float t=smoothstep(186.,196.,y-8.*facing);
+        float core=smoothstep(.24,.95,facing)*(1.-smoothstep(208.,240.,y));
+        vec3 heat=mix(vec3(2.9,.89,.091),vec3(9.,4.8,1.26),core);
+        vec3 base=mix(vec3(.095,.155,.38),vec3(.032,.012,.006),facing);
+        frag=vec4(mix(base,heat,t)*(.33+.67*night)*(.43+.57*facing),1.);return;
       }
       if(kind==4){frag=vec4(vec3(.21,.051,.008)*(.44+.56*sat(dot(N,V))),1.);return;}
       if(kind==2){
-        frag=vec4(vec3(.44,.23,.108)*(.4+grain.r+speck*.3)*(fill+fire*sat(dot(N,L))),1.);return;
+        float pore=smoothstep(.50,.67,texture(patina,st*vec2(.033,.15)).r);
+        frag=vec4(vec3(.44,.23,.108)*(.4+grain.r+speck*.3)*(fill+fire*sat(dot(N,L)))*(1.-.79*pore),1.);return;
       }
       if(kind==1){
+        float wrap=y+.077*q.z-245.;
+        if(abs(wrap)<11.+1.65*(grain.r-.45)&&abs(az+.23)<1.59){
+          vec2 seal=vec2(.75-(az+.23)*.154,.875-.0107*wrap);
+          vec3 ink=pow(texture(art,seal).rgb,vec3(2.2));
+          frag=vec4(ink*(.77+.4*speck+.6*grain.r)*(fill*1.4+fire*source*sat(dot(N,L))),1.);
+          return;
+        }
         vec2 uv=vec2(.5-(az+.245)*.335,(132.-y+.042*q.z)*.0101);
         float edge=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
-        if(edge>(wear-.4)*.021){
+        float tear=.056*band(uv.x-.29,.002,.029)+.031*band(uv.x-.62,.003,.017);
+        if(edge>(wear-.4)*.021+tear*smoothstep(.86,.98,uv.y)){
           vec3 paper=pow(texture(art,uv*vec2(1.,.5)).rgb,vec3(2.2));
           float stain=smoothstep(.01,.19,edge+.11*grain.r);
-          paper*=mix(.26,1.,stain)*(.56+.83*grain.r+.21*speck);
+          float crease=band(uv.x+.12*uv.y-.32,.0015,.003);
+          float tide=smoothstep(.7,.83,uv.y+.11*wear+.034*sin(uv.x*24.));
+          paper*=mix(.26,1.,stain)*(.56+.83*grain.r+.21*speck)*(1.-.17*crease);
+          paper*=mix(vec3(1.),vec3(.71,.57,.41),tide*.73);
           vec3 direct=source*sat(.12+.88*dot(N,L))*vec3(.56,.399,.23);
           frag=vec4(paper*(direct+vec3(.72,.84,1.08)*fill),1.);return;
         }
       }
       float blur=.017+.07*grain.r;
+      float die=0.;
       if(coin){
         float a=float(kind-7)*.94-.63;
-        vec2 uv=vec2(.5,.75)+mat2(cos(a),-sin(a),sin(a),cos(a))*vec2(-q.z,q.x)
-          *vec2(1.,.5)/(2.*float(21-kind));
-        if(N.y>.98)N=normalize(N+coinNormal(uv,a)*1.5);
-        else N=normalize(N+vec3(-N.z,0.,N.x)*.27*sin(az*120.));
+        vec2 center=kind==7?vec2(.25,.625):kind==6?vec2(.75,.625):vec2(.25,.875);
+        vec2 uv=center+mat2(cos(a),-sin(a),sin(a),cos(a))*vec2(-q.z,q.x)
+          *vec2(.5,.25)/(2.*float(21-kind));
+        if(N.y>.97){
+          die=relief(uv);
+          N=normalize(N+coinNormal(uv,a)*1.12);
+        }else if(kind!=8)N=normalize(N+vec3(-N.z,0.,N.x)*.28*sin(az*120.));
         blur=.133;
       }else if(kind==3){
-        if(y>132.&&y<152.&&length(q.xz)<37.&&abs(sin(az*18.))<.62&&abs(y-142.)<7.){
-          frag=vec4(.039,.008,.002,1.);return;
+        if(y>132.&&y<152.&&length(q.xz)<37.){
+          float slot=length(vec2(2.*sin(az*18.),max(0.,abs(y-142.)-5.6)));
+          if(slot<1.23){
+            float transmitted=.22+.78*pow(sat((y-135.)*.077),2.);
+            frag=vec4(vec3(.105,.03,.004)*transmitted,1.);return;
+          }
+          N=normalize(N+vec3(-N.z,0.,N.x)*.29*band(slot-1.24,.08,.27)*sin(36.*az));
         }
         blur=.042+.24*wear;
+        if(y>114.&&y<124.&&q.x>38.&&q.z< -14.){
+          vec2 cap=vec2(dot(q.xy-vec2(49,111),vec2(.94,-.3412)),q.z+27.);
+          if(length(cap)>11.4)N=normalize(N+vec3(-N.z,0.,N.x)*.21*sin(atan(cap.y,cap.x)*52.));
+        }
       }
       float flake=speck*smoothstep(.1,1.,length(eye-p)*-1.+1.1);
       float ripple=sin(az*15.+y*.09)+.6*cos(y*.18-az*4.);
@@ -285,11 +413,13 @@ const Counter=(()=>{
       vec3 hot=source*fire*(.6*pow(focus,45.)+7.*pow(focus,670.));
       if(kind==1){
         float base=smoothstep(0.,24.,y),neck=smoothstep(170.,200.,y);
-        vec3 green=vec3(.009,.021,.001)*(.24+.58*sat(-N.z)+neck)*base;
+        vec3 green=vec3(.009,.023,.002)*(.24+.58*sat(-N.z)+neck)*base;
         green*=.31+.66*sat(dot(N,L))+.47*grain.r;
         green+=vec3(.014,.041,.002)*band(az+.92,.04,.46)*base*grain.r;
         green+=vec3(.029,.009,.002)*band(y-25.,1.,10.);
-        frag=vec4(green+env*f+hot*.31,1.);return;
+        float seam=band(az-1.04,.004,.013)*(1.-smoothstep(185.,207.,y));
+        float haze=smoothstep(.52,.79,grain.r)*(.11+wear)*(.28+.72*sat(N.y));
+        frag=vec4(green+env*(f+.013*seam)+hot*.31+vec3(.016,.015,.011)*haze,1.);return;
       }
       if(kind==3||coin){
         vec3 metal=coin?(kind==8?vec3(.49,.216,.104):vec3(.57,.57,.51)):vec3(.68,.475,.246);
@@ -301,17 +431,18 @@ const Counter=(()=>{
           float turning=.5+.5*sin(y*5.7+grain.r);
           float oxide=smoothstep(.39,.79,grain.r*.42+wear*.58+.085*speck);
           sheen*=mix(1.18,.38,oxide)*(.91+.16*turning);
-          sheen+=source*fire*(.15+.58*key)*smoothstep(150.,174.,y)*band(y-170.,9.,10.);
+          sheen+=source*fire*(.13+.58*key)*smoothstep(150.,174.,y)*band(y-170.,9.,10.);
+          float capShadow=length(q.xz-vec2(49.,-27.));
+          sheen*=1.-.65*band(capShadow-12.,.6,4.)*band(y-110.,2.,5.);
           // Broad warm return from the nearby varnish.
           sheen+=vec3(.052,.033,.017)*source*(.3+.7*sat(-N.y));
           float ridge=band(y-95.,1.3,3.)+band(y-8.,2.,5.)+band(y-157.,2.,6.);
           sheen+=fire*ridge*(.025+.21*sat(R.z+.34))*(1.-.8*oxide);
         }
         if(coin){
-          float a=float(kind-7)*.94-.63;
-          vec2 uv=vec2(.5,.75)+mat2(cos(a),-sin(a),sin(a),cos(a))*vec2(-q.z,q.x)
-            *vec2(1.,.5)/(2.*float(21-kind));
-          sheen+=fire*(.097*relief(uv)+.25*key+.26*pow(sat(dot(R,L)),5.));
+          float tarnish=smoothstep(.34,.64,grain.r*.68+wear*.32+.1*speck);
+          sheen+=fire*(.16*die+.19*key+.33*pow(sat(dot(R,L)),5.));
+          sheen*=mix(1.16,.39,tarnish*(1.-die));
           sheen+=vec3(.14,.11,.081)*sat(dot(N,normalize(vec3(-.2,.07,-1.))));
         }
         float occlusion=coin?.73:.49+.51*smoothstep(0.,26.,y);
@@ -325,17 +456,19 @@ const Counter=(()=>{
       vec2 bend=(camera*N).xy*lens/max(.13,length(eye-p));
       float rim=smoothstep(97.,101.,y);
       if(kind==9){
-        vec2 at=uv-bend*.003;
+        vec2 at=uv-bend*(.0035+.006*pow(1.-cv,2.));
         vec3 bg=texture(background,at).rgb;
         bg=mix(bg,(texture(background,at+vec2(.002,.002)).rgb+
           texture(background,at-vec2(.002,.002)).rgb)*.5,.43);
         float soot=smoothstep(283.,399.,y)*wear;
-        frag=vec4(bg*(.96-.23*soot)*(1.-f)+env*f*1.38+fire*.55*pow(focus,170.),1.);
+        frag=vec4(bg*(.96-.23*soot)*(1.-f)+env*f*1.68+fire*.55*pow(focus,170.),1.);
         return;
       }
       float foot=1.-smoothstep(10.,14.,y);
       float depth=mix(.004,.023,foot)+rim*.004;
       vec2 at=uv-bend*depth;
+      if(kind==10&&y>47.&&dot(q.xz,N.xz)>0.)
+        at=mix(at,uv+wallOffset(V,N,cv),1.-rim);
       vec3 bg=.4*texture(background,at).rgb+.30*(texture(background,at+vec2(.003,.004)).rgb+
         texture(background,at-vec2(.003,.004)).rgb);
       vec3 d=refract(-V,N,1./1.36);
@@ -351,7 +484,7 @@ const Counter=(()=>{
         col=mix(bg*.74,col,max(wet,1.-smoothstep(47.,48.,y+d.y*60.)));
         col*=.6+.4*smoothstep(.18,.6,cv);
         float meniscus=band(y-48.,.24,1.13);
-        col+=fire*(.012+.41*pow(focus,24.))*meniscus;
+        col+=fire*(.008+.41*pow(focus,24.))*meniscus;
         float base=band(y-9.-1.6*sin(az*4.),.35,1.14);
         col=mix(col,bg*vec3(.54,.52,.47)+env*.058+base*fire*.023,foot);
         // Second reflection off the back of the glass, strongest near
@@ -362,6 +495,11 @@ const Counter=(()=>{
         // A narrow off-axis return at grazing incidence in the thick side wall.
         float glancing=band(cv-.34,.011,.143)*sat(1.-N.z)*smoothstep(.06,.33,1.-N.y);
         col+=fire*source*glancing*wet*.14*(.14+grain.r);
+        // The reservoir breaks up the light returned through the far wall.
+        vec2 side=normalize(R.xz+vec2(.00001));
+        float reservoir=smoothstep(.94,.998,dot(side,normalize(vec2(2.50,5.25)-p.xz)));
+        col+=fire*source*reservoir*(.031+.12*foot+.062*meniscus)*(.22+grain.r);
+        col*=1.-.48*band(cv-.35,.012,.085)*(1.-rim);
         vec2 cell=vec2(az*15.,y*.37);
         float radius=hash(floor(cell));
         float bubble=length(fract(cell)-vec2(.4+.18*sin(1324.*radius),.46+.17*cos(3491.*radius)));

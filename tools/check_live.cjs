@@ -39,7 +39,7 @@ async function run(){
     console.log('Lamplit view with bounce, without, restored',lit,direct,restored);
     await page.keyboard.press('Digit3');
     assert.match(await page.locator('#walk').innerText(),/counter/i);
-    for(const [key,name] of [[6,/bar/i],[7,/whiskey/i],[8,/detail/i]]){
+    for(const [key,name] of [[6,/bar/i],[7,/whiskey/i],[8,/detail/i],[9,/lamp/i]]){
       await page.keyboard.press('Digit'+key);
       assert.match(await page.locator('#walk').innerText(),name);
       const before=await brightness();
