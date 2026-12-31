@@ -102,8 +102,24 @@ function renderer(canvas, scene, textures) {
     gl.useProgram(main);gl.uniform1i(loc(main,name),unit);
     return fb;
   }
-  const shadowSize=Math.min(3072,gl.getParameter(gl.MAX_TEXTURE_SIZE)),tile=384;
+  // Two 2048 depth buffers take less storage than one 3072 map. Keep
+  // the site, trees, base and fixed dressing in one for the duration
+  // of a collapse. Only the structural instances have to be submitted.
+  const shadowSize=Math.min(scene.building?2048:3072,gl.getParameter(gl.MAX_TEXTURE_SIZE)),tile=384;
   const fb=shadowBuffer(shadowSize,shadowSize,10,'shades');
+  let fixedDepth=null;
+  if(scene.building){
+    fixedDepth=gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER,fixedDepth);
+    const depth=gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER,depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,shadowSize,shadowSize);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);
+    gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
+    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Site shadows unavailable');
+    gl.bindRenderbuffer(gl.RENDERBUFFER,null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  }
   const atlas=shadowBuffer(3*tile,4*tile,11,'lanterns');
   gl.uniform1i(loc(main,'mirrorMap'),12);gl.uniform1i(loc(main,'counterMap'),13);
   const dressing=Backbar.build();
@@ -244,6 +260,7 @@ function renderer(canvas, scene, textures) {
   const tris=[],clearTris=[],solids=[],glass=[];
   const packed=new Int16Array(mesh.buffer,mesh.byteOffset,mesh.length*2);
   for(const o of objects){
+    if(o.replaced)continue;
     const clear=o.mat===4||o.mat===8;
     if(o.feature&&(o.type===3||clear))continue;
     if(o.type!==3){o.rad=Math.hypot(...o.h);(clear?glass:solids).push(o);continue;}
@@ -263,7 +280,9 @@ function renderer(canvas, scene, textures) {
   const opaqueMesh=triangleBatch(tris),glassMesh=triangleBatch(clearTris);
   let eye,dir,aspect,scale,rev=-1;
   const model=(type,c,h,q,paint)=>groups[type].put([...c,type,...h,0,...conj(q),...paint]);
-  function drawWorld(game,mode,origin,forward,region,basis){
+  const fixed=scene.building?solids.filter(o=>!o.assembly):null;
+  const movable=scene.building?solids.filter(o=>o.assembly):null;
+  function drawWorld(game,mode,origin,forward,region,basis,siteOnly=false){
     const lamp=mode===5,depthOnly=mode===1;
     const reflected=mode===3||mode===4||mode===6||mode===7||mode===8;
     const horizontal=basis?[basis[0],basis[3],basis[6]]:unit(cross(forward||dir,[0,1,0]));
@@ -271,7 +290,8 @@ function renderer(canvas, scene, textures) {
     const hw=basis?1:aspect/scale,hh=basis?1:1/scale;
     const frustumX=Math.sqrt(1+hw*hw),frustumY=Math.sqrt(1+hh*hh);
     const tan=lamp||basis?1.415:Math.sqrt(aspect*aspect+1)/scale;
-    for(const o of solids){
+    const instances=depthOnly&&fixedDepth?(siteOnly?fixed:movable):solids;
+    for(const o of instances){
       if(o.removed||(o.feature&&!depthOnly&&(!lamp||o.mat===5||o.mat===17)))continue;
       if(mode===8&&o.c[2]-o.rad>-.085)continue;
       if(o.dressing&&(depthOnly||lamp))continue;
@@ -297,12 +317,12 @@ function renderer(canvas, scene, textures) {
       if(o.cut){for(const part of o.cut)groups[0].put(part.record);}
       else groups[far?3:o.type].put(o.record);
     }
-    for(const f of game.timber){
+    if(!siteOnly)for(const f of game.timber){
       if(!lamp&&(!basis||f.sleep))model(0,f.at,f.h,axis(f.axis,f.angle),f.paint);
     }
     if(!depthOnly&&!lamp&&!basis)for(const f of game.effects)model(f.glass?4:0,f.at,f.h,axis(f.axis,f.angle),f.paint);
     groups.forEach(g=>g.draw());
-    if(!lamp)opaqueMesh();
+    if(!lamp&&(!depthOnly||!fixedDepth||siteOnly))opaqueMesh();
     if(basis){
       for(const o of glass)if(o.mat===4&&!o.removed)groups[o.type].put(o.record);
       groups.forEach(g=>g.draw());
@@ -329,7 +349,7 @@ function renderer(canvas, scene, textures) {
   function shadows(game,sun,sameSun,moving){
     // Only one recorded removal can be updated incrementally. Reset,
     // multiple edits between frames and the initial draw need a full map.
-    const edit=game.revision===rev+1?game.last:null;
+    const edit=!game.building&&game.revision===rev+1?game.last:null;
     const removed=edit&&(edit.board||edit.support||edit.hole||edit.glass)?edit.hit.obj:null;
     let region,bounds=null;
     const sx=sun[0]/sun[1],sz=sun[2]/sun[1];
@@ -352,6 +372,7 @@ function renderer(canvas, scene, textures) {
       include(span.x,3.45,-1.29,span.half+.32,2.71,1.34);
       span.changed=false;
     }
+    if(game.building?.active.length)include(7,5,10,13,7,17);
     const next=moving?bounds:null;
     if(oldBounds){
       const [x0,x1,z0,z1]=oldBounds;
@@ -373,7 +394,18 @@ function renderer(canvas, scene, textures) {
     gl.useProgram(shadow);gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
     gl.uniform3fv(loc(shadow,'solar'),sun);
     gl.uniform1i(loc(shadow,'mode'),1);
-    gl.viewport(0,0,shadowSize,shadowSize);gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.viewport(0,0,shadowSize,shadowSize);
+    if(fixedDepth){
+      if(!sameSun){
+        gl.bindFramebuffer(gl.FRAMEBUFFER,fixedDepth);
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        drawWorld(game,1,null,null,null,null,true);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+      }
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER,fixedDepth);
+      gl.blitFramebuffer(0,0,shadowSize,shadowSize,0,0,shadowSize,shadowSize,gl.DEPTH_BUFFER_BIT,gl.NEAREST);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER,fb);
+    }else gl.clear(gl.DEPTH_BUFFER_BIT);
     drawWorld(game,1,null,null,region);
     gl.disable(gl.SCISSOR_TEST);
     game.retired=false;
@@ -470,7 +502,7 @@ function renderer(canvas, scene, textures) {
     }
     const setup=game.shot?.sun??(game.structural?4:game.sideSun?3:0);
     const sun=[[.57,.305,-.98],[.98,.285,-.34],[.95,.52,-.51],[1,.92,.36],[.13,.35,-1]][setup];
-    const moving=game.timber.some(f=>!f.sleep)||scene.frame.spans.some(s=>s.awake);
+    const moving=!!game.building?.active.length||game.timber.some(f=>!f.sleep)||scene.frame.spans.some(s=>s.awake);
     const settled=!moving&&!!oldBounds;
     if(game.revision!==rev||setup!==sunIndex||moving||oldBounds){
       shadows(game,sun,setup===sunIndex,moving);sunIndex=setup;
@@ -541,11 +573,11 @@ function renderer(canvas, scene, textures) {
     // The rear mirror is static between review camera changes. Refresh
     // immediately on motion, relighting, resize or damage. Keep rendering
     // the nearby bar reflection every frame for the moving flame.
-    const state=game.shot?[...eye,...dir,scale,night,w,h,game.revision,game.directOnly,ready].join():null;
+    const state=game.shot&&!moving?[...eye,...dir,scale,night,w,h,game.revision,game.directOnly,ready].join():null;
     // Reuse the offscreen rear mirror's texture unit for a planar floor
     // reflection when facing the east wall. Keep the bar views unchanged.
     const floor=!game.shot&&dir[0]>.55&&eye[0]>4.5&&eye[0]<13&&eye[2]>0&&eye[2]<14;
-    const front=game.structural&&eye[2]<-.2&&dir[2]>.36;
+    const front=!!(game.structural||game.building)&&eye[2]<-.2&&dir[2]>.36;
     gl.useProgram(main);gl.uniform1i(loc(main,'floorReflection'),Number(floor));
     gl.uniform1i(loc(main,'porchReflection'),Number(front));
     const still=front&&!moving&&!game.effects.length?

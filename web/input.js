@@ -8,7 +8,9 @@ async function start(data, images){
   let bin=atob(data);
   const bytes=new Uint8Array(bin.length);
   for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);
-  const scene=Live.unpack(bytes.buffer),game=new Live.Game(scene);
+  const whole=location.hash==='#building';
+  const bench=whole&&new URLSearchParams(location.search).has('bench');
+  const scene=Live.unpack(bytes.buffer,whole),game=new Live.Game(scene),house=game.building;
   const draw=renderer(canvas,scene,textures);
   const keys=new Set();
   let mobile=matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0;
@@ -26,7 +28,8 @@ async function start(data, images){
     if(now-meterTime<325)return;
     if(!meters.hidden){
       const spans=scene.frame.spans;
-      const active=game.timber.filter(f=>!f.sleep).length+game.effects.length+spans.filter(b=>b.awake).length;
+      const active=game.timber.filter(f=>!f.sleep).length+game.effects.length+
+        (house?house.active.length:spans.filter(b=>b.awake).length);
       const row=(label,value)=>'<div>'+label+'<b>'+value+'</b></div>';
       const heap=performance.memory?.usedJSHeapSize;
       meters.innerHTML='<small>Live performance</small>'+
@@ -35,8 +38,12 @@ async function start(data, images){
         row('Draw calls',Math.round(drawCalls/samples))+row('Active bodies',active)+
         row('Scene file',(scene.bytes/1048576).toFixed(2)+' MiB')+
         row('JS heap',heap?(heap/1048576).toFixed(1)+' MiB':'n/a')+
-        '<small>Front balcony</small>'+row('Posts intact',(scene.frame.nodes.length-game.posts)+' / 6')+
-        row('Bays down',spans.filter(b=>b.fall).length+' / 5');
+        (house?'<small>Whole building</small>'+
+          row('Moving / peak',house.active.length+' / '+house.peak)+
+          row('Roof down',house.roofs.filter(b=>b.failed).length+' / '+house.roofs.length)+
+          row('Max load',Math.round(100*Math.max(0,...house.groups.map(b=>b.failed?0:b.ratio)))+'%'):
+          '<small>Front balcony</small>'+row('Posts intact',(scene.frame.nodes.length-game.posts)+' / 6')+
+          row('Bays down',spans.filter(b=>b.fall).length+' / 5'));
     }
     simulation=wallTime=drawCalls=samples=0;meterTime=now;
   }
@@ -47,7 +54,7 @@ async function start(data, images){
   }
   function instructions(){
     document.body.classList.toggle('touch',mobile);
-    el('enter').hidden=false;
+    el('enter').hidden=!!house;
     guide.textContent=mobile?'Push up on the stick to enter. Drag to look, tap Fire to shoot.':
       'Hold W to enter. Aim at a wall board until the crosshair turns gold.';
     guide.style.opacity=1;tip=0;
@@ -93,7 +100,35 @@ async function start(data, images){
     game.night=night;
     el('light').textContent=night?'☾ Lamps':'☀ Day';
   }
+  let angle=1;
+  function survey(i){
+    if(document.pointerLockElement)document.exitPointerLock();
+    stop();angle=i;
+    document.body.classList.toggle('survey',!!i);
+    el('survey').textContent=i?'Walk':'Overview';
+    el('views').textContent=i===1?'Roof':i===2?'Rear':'Street';
+    el('corner').hidden=el('total').hidden=!i;
+    game.shot=null;
+    if(!i)return;
+    const [eye,center,fov]=[
+      [[22,8,-18],[7.5,4.65,3.8],36],
+      [[22,28,-6],[6.4,3,9],51],
+      [[-12,9,39],[6.4,4,17],37]
+    ][i-1];
+    const widthScale=Math.min(1,innerWidth/innerHeight/1.35);
+    game.shot={eye,dir:Live.unit(Live.sub(center,eye)),fov:360/Math.PI*Math.atan(Math.tan(fov*Math.PI/360)/widthScale),sun:2};
+  }
+  function release(corner){
+    if(!house||!angle||house.active.length||house.pending)return;
+    audio();house.release(corner);
+    game.last=null;game.revision++;
+    burst(0,.35,360,.4);
+  }
+  el('corner').onclick=()=>release(true);
+  el('total').onclick=()=>release(false);
+  el('survey').onclick=()=>survey(angle?0:1);
   function camera(i){
+    if(house){survey(i%4);return;}
     if(document.pointerLockElement)document.exitPointerLock();
     if(!view)playNight=!!game.night;
     stop();view=i;
@@ -107,7 +142,7 @@ async function start(data, images){
       lighting(night);
     }else lighting(playNight);
   }
-  const nextView=()=>camera(view%views.length+1);
+  const nextView=()=>house?survey(angle%3+1):camera(view%views.length+1);
   el('views').onclick=nextView;
   el('light').onclick=()=>lighting(!game.night);
   el('walk').onclick=()=>camera(0);
@@ -121,6 +156,14 @@ async function start(data, images){
     el('walk').textContent='Inside  ·  Return to game';
   };
   function requestedView(){
+    if((location.hash==='#building')!==whole){location.reload();return;}
+    if(house){
+      document.body.classList.add('house');
+      el('stress').hidden=false;
+      game.sideSun=true;audio(false);survey(1);
+      addEventListener('resize',()=>{if(angle)survey(angle);});
+      return;
+    }
     if(location.hash==='#structure'){
       game.structural=true;game.sideSun=false;
       // Allocate the context and noise buffer during scene setup. Resume
@@ -140,7 +183,7 @@ async function start(data, images){
   addEventListener('hashchange',requestedView);
   requestedView();
   function shoot(){
-    if(view||game.tour?.target)return;
+    if(view||game.shot||game.tour?.target)return;
     audio();
     const event=game.fire(); if(!event)return;
     shotTime=game.age;
@@ -161,6 +204,7 @@ async function start(data, images){
   }
   function reset(){
     camera(0);stop();game.reset();shotTime=-1;instructions();prevAmmo=undefined;
+    if(house)survey(1);
     if(game.structural){lighting(false);el('enter').hidden=true;}
   }
   function enter(){
@@ -191,12 +235,15 @@ async function start(data, images){
       if(e.code==='KeyG'){toggleBounce();return;}
       if(e.code==='KeyP'){toggleStats();return;}
       if(e.code==='KeyL'){lighting(!game.night);return;}
-      if(e.code==='KeyE'){enter();return;}
+      if(e.code==='KeyE'){if(house)survey(angle?0:1);else enter();return;}
       if(e.code==='KeyV'){nextView();return;}
+      if(house&&e.code==='KeyC'){release(true);return;}
+      if(house&&e.code==='KeyX'){release(false);return;}
+      if(house&&e.code==='KeyT'){reset();return;}
       if(/^Digit[1-9]$/.test(e.code)){camera(+e.code.at(-1));return;}
       if(view&&['Escape','Digit0'].includes(e.code)){camera(0);return;}
     }
-    if(view)return;
+    if(view||game.shot)return;
     audio();keys.add(e.code);
     if(['Space','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault();
     if(e.repeat)return;
@@ -228,6 +275,7 @@ async function start(data, images){
     game.shot.fov=clamp(game.shot.fov*Math.exp(.001*e.deltaY),10,72);
   };
   canvas.onpointerdown=e=>{
+    if(house&&angle)return;
     if(e.button!==0||(view&&(view<6||view===10)))return;
     if(!view)audio();
     canvas.focus();
@@ -268,20 +316,34 @@ async function start(data, images){
       if(state===6&&prevAmmo===10)burst(0,.075,2100,.16);
       prevAmmo=state;
     }
+    if(house&&angle){
+      const n=house.fallen.length,total=house.groups.length;
+      const busy=house.active.length||house.pending;
+      const local=house.entrance.every(b=>b.failed);
+      el('corner').disabled=!!busy||local;
+      el('total').disabled=!!busy||n===total;
+      el('total').classList.toggle('primary',local);
+      el('stats').innerHTML=(fps?fps+' FPS':'')+'<br>'+n+' / '+total+' DOWN';
+      guide.textContent=busy?house.active.length+' sections moving':
+        n===total?'Collapse settled. Reset to rebuild.':
+        n?(total-n)+' sections still supported.':total+' sections supported. Cut the entrance corner or walk in.';
+      return;
+    }
     if(view){
       el('stats').textContent=fps?fps+' FPS':'';
       return;
     }
     {
       const hit=game.cast()?.obj;
-      const label=hit?.support?'Support post':hit?.mat===4?'Window':hit?.board?'Wall board':'';
+      const post=house?hit?.assembly?.kind==='Post'&&!hit.assembly.failed:hit?.support;
+      const label=post?'Support post':hit?.mat===4?'Window':hit?.board&&!hit.assembly?.failed?'Wall board':'';
       aimed=!!label&&!game.tour?.target;
       reticle.classList.toggle('ready',aimed);
       const recent=game.age-shotTime<.65;
       const impact=game.last;
       el('feedback').textContent=recent&&impact?(impact.support?'Post broken':impact.glass?'Glass broken':
         impact.board?'Board down':impact.hole?'Through hole':''):aimed?label:'';
-      el('stats').innerHTML=(fps?fps+' FPS':'')+'<br>'+(game.structural?
+      el('stats').innerHTML=(fps?fps+' FPS':'')+'<br>'+(house?house.fallen.length+' DOWN':game.structural?
         (6-game.posts)+' POSTS':game.removed+' DOWN');
     }
     if(game.tour){
@@ -329,12 +391,16 @@ async function start(data, images){
     frames++;
     if(now-clock>=1250){
       fps=Math.round(1000*frames/(now-clock));
-      if(fps<34&&!view&&scale>(mobile ? .57 : .81)){scale=Math.max(mobile ? .55 : .8,scale-.1);resize();}
+      if(!bench&&fps<34&&!view&&scale>(mobile ? .57 : .81)){scale=Math.max(mobile ? .55 : .8,scale-.1);resize();}
       else if(fps>=57&&scale<.99){scale=Math.min(1,scale+.05);resize();}
       clock=now;frames=0;
     }
     hud();const calls=draw(game);
     measure(now,ms,simulationMs,calls);
+    if(bench)window.dispatchEvent(new CustomEvent('structure-frame',{detail:{
+      ms,simulationMs,calls,active:house.active.length,peak:house.peak,
+      down:house.fallen.length,pending:house.pending,age:game.age
+    }}));
     requestAnimationFrame(frame);
   }
   canvas.addEventListener('webglcontextlost',e=>{

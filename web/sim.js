@@ -13,7 +13,7 @@ const Live = (() => {
   const conj=q=>[-q[0],-q[1],-q[2],q[3]];
   const cell=(x,z)=>Math.floor(x/2)+512*Math.floor(z/2);
   const step=1/60, radius=.205;
-  function unpack(buf){
+  function unpack(buf,whole=false){
     const counter=typeof module!=='undefined'?require('./counter.js'):Counter;
     const header=new Uint32Array(buf,0,5);
     const [magic,count,faces,lights,boards]=header;
@@ -41,6 +41,10 @@ const Live = (() => {
         obj.a=v(0); obj.ab=sub(v(4),obj.a); obj.ac=sub(v(8),obj.a);
       }
       if(size[0]>32||size[2]>32){global.push(obj);continue;}
+      index(obj);
+    }
+    function index(obj){
+      const {c,size}=obj;
       // Overlap the grid by a player radius and ray step on each side.
       for(let x=Math.floor((c[0]-size[0]-.6)/2);x<=Math.floor((c[0]+size[0]+.6)/2);x++){
         for(let z=Math.floor((c[2]-size[2]-.6)/2);z<=Math.floor((c[2]+size[2]+.6)/2);z++){
@@ -54,6 +58,10 @@ const Live = (() => {
     const scene={objects,mesh,lamps,bins,global,boards,bytes:buf.byteLength};
     const build=typeof module!=='undefined'?require('./structure.js'):frontage;
     scene.frame=build(scene);
+    if(whole){
+      const assemble=typeof module!=='undefined'?require('./building.js'):buildingFrame;
+      scene.building=assemble(scene,index);
+    }
     return scene;
   }
 
@@ -211,6 +219,8 @@ const Live = (() => {
         if(o.cut)o.cut=null;
       }
       this.scene.frame.reset();
+      this.building=this.scene.building;
+      this.building?.reset();
       this.holes=0;this.panes=0;this.posts=0;
       this.pos=[12.80,-.02,-9.6]; this.yaw=-.15;this.pitch=.20;
       this.eyeY=1.60;this.ammo=6;this.reload=0;this.cool=0;this.removed=0;
@@ -258,6 +268,7 @@ const Live = (() => {
       };
       this.scene.global.forEach(test);
       this.scene.frame.parts.forEach(test);
+      if(this.building)for(const b of this.building.fallen)b.parts.forEach(test);
       for(let t=0;t<=distance+.49;t+=.49){
         const key=cell(p[0]+d[0]*t,p[2]+d[2]*t);
         if(key!==prev)this.scene.bins.get(key)?.forEach(test);
@@ -271,7 +282,10 @@ const Live = (() => {
       let bottom=this.pos[1],floor=-.02;
       if(x< -6||x>21||z< -14||z>25)return;
       const near=this.scene.bins.get(cell(x,z))||[];
-      for(const o of near.concat(this.scene.frame.solids)){
+      const nearby=near.concat(this.scene.frame.solids);
+      if(this.building)for(const b of this.building.fallen)if(Math.abs(x-b.x)<6&&Math.abs(z-b.z)<6)
+        nearby.push(...b.parts);
+      for(const o of nearby){
         const {c,h,size,q,mat}=o;
         if(o.removed||Math.abs(x-c[0])>size[0]+radius||Math.abs(z-c[2])>size[2]+radius)continue;
         if(mat===6){
@@ -296,7 +310,7 @@ const Live = (() => {
       }
       // A resting plank is a low step. Test the local height along its
       // length so stacked debris can obstruct the same capsule as a beam.
-      if(this.structural)for(const f of this.timber){
+      if(this.structural||this.building)for(const f of this.timber){
         if(!f.sleep)continue;
         const k=f.k,s=Math.sin(f.angle),c=Math.cos(f.angle);
         const along=(k===0?x:z)-f.at[k],across=(k===0?z:x)-f.at[2-k];
@@ -316,7 +330,8 @@ const Live = (() => {
       this.age+=step;
       if(side||forward)this.tour=null;
       this.follow();
-      this.scene.frame.tick(this,step);
+      if(this.building)this.building.tick(this,step);
+      else this.scene.frame.tick(this,step);
       if(this.guide){
         if(side||forward||sprint)this.guide=0;
         else if(this.pos[2]<5.92&&this.guide<480){
@@ -374,20 +389,25 @@ const Live = (() => {
       const event={hit,board:false};
       if(hit){
         const o=hit.obj;
-        if(o.support){
+        if(this.building&&o.assembly?.kind==='Post'&&!o.assembly.failed){
+          this.building.damage(o);
+          this.posts++;this.revision++;event.support=true;
+          this.dust={at:hit.point,start:this.age};
+        }else if(!this.building&&o.support){
           this.scene.frame.breakPost(o.support);
           this.posts++;this.revision++;event.support=true;
           fracture(this,o.support.shaft,hit.point,d);
           this.dust={at:hit.point,start:this.age};
         }else if(o.mat===4){
           this.panes++;this.revision++;o.removed=true;event.glass=true;
-        }else if(o.board&&this.structural&&!o.cut&&this.holes<24){
+        }else if(o.board&&(this.structural||this.building)&&!o.assembly?.failed&&!o.cut&&this.holes<24){
           pierce(o,hit.point);this.holes++;this.revision++;event.hole=true;
-          if(Math.abs(o.c[2])<.01)this.bore={board:o,at:[hit.point[0],hit.point[1],0]};
+          if(this.structural&&Math.abs(o.c[2])<.01)this.bore={board:o,at:[hit.point[0],hit.point[1],0]};
           this.dust={at:hit.point,start:this.age};
-        }else if(o.board){
+        }else if(o.board&&!o.assembly?.failed){
           if(this.bore?.board===o)this.bore=null;
           this.removed++;this.revision++;o.removed=true;event.board=true;
+          this.building?.damage(o);
           fracture(this,o,hit.point,d);
           this.dust={at:sub(hit.point,mul(d,.15)),start:this.age};
           // One layer of penetration. Trace the remainder from the same

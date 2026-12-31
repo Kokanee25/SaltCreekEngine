@@ -65,7 +65,7 @@ assert.ok(energy(...scene.lamps.slice(32,35))>150,'Hanging light illuminates the
 assert.equal(energy(13,1,14),0,'Far corner stays unlit');
 const html=fs.readFileSync('out/live/index.html','utf8');
 assert.ok(!html.includes('@MAPS@')&&!html.includes('@DATA@'));
-for(const script of ['counter','backbar','structure','sim','bounce','light','finish','draw','input']){
+for(const script of ['counter','backbar','structure','building','sim','bounce','light','finish','draw','input']){
   const source=fs.readFileSync('web/'+script+'.js','utf8').replaceAll('\r\n','\n').trim();
   assert.ok(html.replaceAll('\r\n','\n').includes(source),'Check embedded '+script);
 }
@@ -217,3 +217,79 @@ for(const i of [1,3]){
 }
 assert.ok(!spans.some(b=>b.fall));
 console.log('Passed entrance, breach, independent supports, collapse, debris collision, glass, bore and reset checks');
+
+// Use a new scene to exercise the opt-in assembly graph and all mutable
+// instance records, including those split from the original long slabs.
+{
+  const world=Live.unpack(buffer,true),player=new Live.Game(world),b=player.building;
+  const run=n=>{for(let i=0;i<n;i++)player.tick();};
+  const parts=b.groups.flatMap(a=>a.parts),rest=parts.map(o=>o.record.slice());
+  const signature=()=>parts.map(o=>o.record.slice());
+  const standing=()=>b.groups.filter(x=>!x.failed);
+  assert.equal(new Set(parts).size,parts.length);
+  assert.equal(parts.filter(o=>o.board).length,world.boards);
+  assert.deepEqual([b.posts,b.walls,b.floors,b.roofs,b.stairs,b.porch].map(a=>a.length),[25,92,39,40,3,9]);
+  assert.ok(b.walls.every(a=>a.wood>0));
+  assert.ok(b.groups.every(a=>a.depth>=0&&a.ratio<1));
+  // All mass must reach a foundation support, including bridged spans.
+  const load=b.base.reduce((s,a)=>s+a.load,0);
+  assert.ok(Math.abs(load-b.groups.reduce((s,a)=>s+a.mass,0))<1e-6);
+  const firePost=i=>{
+    player.aimAt(world.frame.nodes[i].shaft.c);
+    assert.ok(player.fire().support);run(160);
+  };
+  firePost(2);
+  assert.equal(b.fallen.length,1);
+  firePost(3);
+  assert.equal(b.porch.filter(a=>a.failed).length,1);
+  assert.ok(!b.active.length&&!b.pending);
+  assert.equal(player.cast([7.5,4,-1.28],[0,-1,0]).obj.assembly.kind,'Balcony');
+  function cross(){
+    player.pos=[5.46,.95,-1.28];player.yaw=Math.PI/2;
+    for(let i=0;i<50;i++)player.tick(0,1);
+    return player.pos[0];
+  }
+  assert.ok(cross()<6.12,'Fallen balcony blocks the capsule');
+  player.reset();
+  assert.ok(cross()>7.4,'Reset clears the route');
+  player.reset();
+  for(let i=0;i<360;i++)player.tick(0,1);
+  assert.ok(player.entered);
+  player.aimAt([12.8,2.2,7]);
+  const hit=player.cast().obj,panel=hit.assembly;
+  assert.ok(player.fire().hole);
+  assert.equal(panel.lost,0);
+  run(22);
+  player.aimAt([12.8,2.5,7]);
+  assert.equal(player.cast().obj,hit);
+  assert.ok(player.fire().board&&panel.lost>0&&!panel.failed);
+  for(const o of panel.parts)if(o.board&&!o.removed){o.removed=true;b.damage(o);}
+  run(180);
+  assert.ok(panel.failed&&!b.active.length);
+  player.reset();
+  b.release(true);
+  assert.equal(b.fallen.length,15);
+  assert.ok(b.pending&&b.roofs.every(a=>!a.failed));
+  run(200);
+  assert.equal(b.fallen.length,60);
+  assert.equal(b.roofs.filter(a=>a.failed).length,13);
+  assert.ok(standing().every(a=>a.depth>=0&&a.ratio<=1));
+  assert.ok(!b.pending&&!b.active.length);
+  b.release(false);run(200);
+  assert.equal(standing().length,0);
+  assert.ok(b.stairs.every(a=>a.angle>.6));
+  function all(){
+    player.reset();
+    assert.deepEqual(signature(),rest);
+    assert.ok(!b.fallen.length&&b.groups.every(a=>!a.failed));
+    b.release(false);run(200);
+    assert.equal(b.fallen.length,208);
+    assert.ok(!b.active.length&&!b.pending);
+    assert.ok(parts.every(o=>o.record.every(Number.isFinite)&&o.c[1]-o.size[1]>=-.001));
+    return signature();
+  }
+  assert.deepEqual(all(),all(),'Repeatable collapse after reset');
+  player.reset();
+  assert.ok(data.equals(Buffer.from(buffer)),'Whole-house poses must preserve the export');
+  console.log('Passed whole building, load transfer, shooting, progressive failure, sleep and replay');
+}

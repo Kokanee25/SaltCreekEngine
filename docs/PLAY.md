@@ -1,5 +1,28 @@
 # The Occidental in real time
 
+## Whole-building stress test
+
+Use `#building` on the game URL. Open **Stats** or press **P** to see the frame interval, fixed-step CPU time per rendered frame and number of moving sections. The scene file size is the packed input. The optional JS heap reading excludes GPU allocations and is only an estimate.
+
+1. Select **Cut corner** (**C**) in the street view. This removes the anchorage of nine posts and six wall sections around the entrance. The simulation decides which other sections lose support or exceed capacity. Wait for motion to stop. The reference run leaves 148 of 208 sections supported and drops 13 of 40 roof sections.
+2. Switch to **Roof** to inspect the opening, then **Rear** to check the far wall. **V** cycles views while the simulation runs.
+3. Select **Release all** (**X**) for the remaining lower supports. Use **↻** (**T**) to restore the original building. Try **Release all** first for the highest simultaneous load.
+4. Select **Walk** (**E**) for the normal street entrance, then shoot posts or wall boards. Two adjacent porch posts can release the bay between them. The first shot through a board cuts a hole. Hit intact wood again to split it. **Overview** (**E**) returns to the stress controls without rebuilding.
+
+### What moves
+
+`web/building.js` derives 92 wall panels, 25 posts, 39 upper deck and gallery sections, 9 balcony spans, 3 stair flights and 40 roof panels from the exported geometry. It divides the continuous roof slab, long joists and floor surfaces along bay boundaries. All 1,569 wall boards retain individual hit tests. Window frames, trim, rails and selected furnishings follow the supporting assembly. The foundation, ground flooring, low entry steps, boardwalk and much of the bar dressing are fixed. Baked lace curtains are omitted in this mode.
+
+Load travels down the available bearing paths. An upper floor can bridge one adjacent bay and the roof can bridge two. Volume approximates weight. Capacity is calibrated from the intact load and reduced as boards are lost. Overload or disconnection triggers failure after a short fixed-step delay. The graph is solved on changes. Only detached sections integrate motion. Gravity, a single pitch axis and a coarse resting-debris height field approximate collapse. Pieces can overlap, particularly during simultaneous impacts. There is no individual joint or nail simulation, mutual rigid-body collision solve or calibrated timber strength.
+
+The building mode caches fixed scenery in a separate 2048-square sun depth buffer, then adds the changing structure to the live depth map. Sun shadows update during motion. Indirect lighting and the counter lamp shadow maps refresh on edits and at rest. Lamp emission positions remain authored. The existing balcony test and regular walk-in mode retain their original shadow resolution.
+
+### Repeatable checks
+
+After packaging the playable scene, run `node tools/test_play.cjs` for graph coverage, weight conservation, shooting, collision, deterministic replay and reset. With Playwright and Chrome available, run `node tools/check_live.cjs` for browser controls and rendering, then `node tools/bench_building.cjs` for fixed 1280 × 720 timing.
+
+The benchmark opens `?bench#building` to disable adaptive resolution and record frame intervals from the running game. It samples intact and settled views for about 2.4 seconds each. Each collapse window extends through the first frame interval after motion stops. FPS uses total elapsed frame time. The p95 and worst intervals are in milliseconds. Simulation CPU excludes draw submission, input handlers and GPU execution. Draw calls cover all passes. Browsers cap catch-up at six fixed steps per frame, so long stalls can slow simulated time.
+
 ## Balcony test
 
 Append `#structure` to the hosted or local game URL. In landscape, tap **Fire** after each new prompt. On desktop use **Space** or click. The guide waits for the player to shoot and aims at the next target. Walk or drag to take over. Reset with **T** or **↻**.

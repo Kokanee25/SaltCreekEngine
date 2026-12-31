@@ -1,5 +1,11 @@
 # SaltCreekEngine
 
+## Whole-building stress test
+
+Open the playable HTML with `#building`. **Cut corner** releases 15 supports at the saloon entrance. Check the roof from above, then **Release all** to remove the remaining ground-level supports. Reset and try **Walk** to damage individual posts and boards. **Stats** shows live timings, peak moving sections and the surviving frame's maximum load relative to its simulated capacity.
+
+This experiment models 208 connected assemblies over a fixed foundation and ground deck. It uses approximate load sharing and debris contacts. [Controls, model limits and repeatable benchmark](docs/PLAY.md).
+
 ## Front balcony · four-shot test
 
 Open the playable HTML with `#structure` at the end of the URL. Fire when each prompt appears. The first two shots remove neighboring posts, the third breaks the window and the fourth pierces a board. Select **View from inside** for the light shaft. **Stats** or **P** shows frame and simulation times, draw calls, active bodies, scene size and JavaScript heap where available.
