@@ -364,3 +364,20 @@ fn grain_split_skips_non_timber_and_slivers() {
         assert!(h.failures().is_empty());
     }
 }
+
+#[test]
+fn imported_beam_flex_is_isolated() {
+    let (rows, mut mat, graph) = fixture_data("beam");
+    mat["wood_parameters"]["framing"]["stiffness"] = json!(10e9);
+    let b = import(rows, mat, graph);
+    let h = b.spawn();
+    let mut j = b.joist("beam").unwrap();
+    j.remove_post();
+    for _ in 0..300 {
+        j.step(2., 100.);
+    }
+    let ei = 10e9 * 0.02 * 0.1_f64.powi(3) / 12.;
+    assert!((j.sag(2.) - (200. + 100. * 8. / 3.) / ei).abs() < 1e-6);
+    assert_eq!(h.load(b.index("left").unwrap()).0, 300.);
+    assert!(h.failures().is_empty());
+}

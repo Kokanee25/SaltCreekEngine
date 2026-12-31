@@ -4,6 +4,7 @@ use crate::Ray;
 use glam::{Mat3, Vec3};
 use std::mem::size_of;
 mod debris;
+pub mod flex;
 pub use debris::Piece;
 mod import;
 mod load;
