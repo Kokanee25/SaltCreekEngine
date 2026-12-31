@@ -4,6 +4,12 @@
 
 An experiment with one playable WebGL 2 saloon, a headless Rust replay and two offline still studies. Salt Creek remains in Godot. A native playable build is outstanding.
 
+## Balcony experiment
+
+**[Walking test, chart and collapse control](docs/BALCONY.md)** · [Measured checkpoints](docs/BALCONY.csv)
+
+With the same 800 N load at the end of the walk, the corner dropped 0.05 mm intact, 9.91 mm with the left post split and 17.52 mm with the post split and a weak wall connection. The synthetic headless test runs separately from the browser prototype.
+
 ## Collapse through stability
 
 **[Three buildings compared with Western](docs/COLLAPSE.md)** · [12 test cases](docs/COLLAPSE.csv)
