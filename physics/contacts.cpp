@@ -88,12 +88,10 @@ struct Support : ContactListener {
     std::vector<Strike> strikes;
     float min_speed = 0;
     uint32_t tick = 0;
-    // Godot's contact monitor exposes four deepest points per moving
-    // body, including other rubble. A board entering the report receives
-    // one blow through the centroid of its points, not one per subshape.
+    // Western requests four contacts per body, shared by all surfaces.
+    // Each newly reported board gets one blow at its contact centroid.
     struct Point {
         uint32_t tag;
-        float depth;
         Vec3 position, normal;
     };
     struct Report {
@@ -115,12 +113,13 @@ struct Support : ContactListener {
                 ++report.count;
             else {
                 slot = 0;
-                for (uint i = 1; i < 4; ++i)
-                    if (report.points[i].depth < report.points[slot].depth) slot = i;
-                if (m.mPenetrationDepth <= report.points[slot].depth) continue;
+                // Godot 4.7.2 (ed1daf0bf), JoltBody3D::add_contact:
+                // stored depths stay zero, so only slot zero is replaced,
+                // and only by a point with positive penetration.
+                if (m.mPenetrationDepth <= 0) continue;
             }
             auto p = second ? m.GetWorldSpaceContactPointOn2(j) : m.GetWorldSpaceContactPointOn1(j);
-            report.points[slot] = {tag, m.mPenetrationDepth, Vec3(p),
+            report.points[slot] = {tag, Vec3(p),
                                    second ? m.mWorldSpaceNormal : -m.mWorldSpaceNormal};
         }
     }
@@ -207,6 +206,22 @@ struct World {
     }
     BodyInterface &bodies() { return sim.GetBodyInterface(); }
 
+    bool add_fixed(const BodyCreationSettings &settings) {
+        if (support.min_speed > 0) {
+            // Match Godot's JoltSpace3D::flush_pending_objects. Keep member
+            // slots in import order even if Jolt shuffles the batch.
+            Body *body = bodies().CreateBody(settings);
+            if (!body) return false;
+            fixed.push_back(body->GetID());
+        } else {
+            // Older trajectory trials and single-block controls add immediately.
+            auto id = bodies().CreateAndAddBody(settings, EActivation::DontActivate);
+            if (id.IsInvalid()) return false;
+            fixed.push_back(id);
+        }
+        return true;
+    }
+
     World(bool quick, uint32_t members, uint32_t context, float speed) : fast(quick) {
         support.min_speed = speed;
         if (fast || speed > 0) sim.SetContactListener(&support);
@@ -284,10 +299,11 @@ struct World {
             settings.mLinearDamping=0;
             settings.mAngularDamping=0;
         }
-        BodyID id=bodies().CreateAndAddBody(settings,dynamic?EActivation::Activate:EActivation::DontActivate);
+        if (!dynamic) return add_fixed(settings);
+        BodyID id=bodies().CreateAndAddBody(settings,EActivation::Activate);
         if (id.IsInvalid()) return false;
-        if(dynamic && fast) rest.push_back({0,step,half.Length(),sloped});
-        (dynamic ? loose : fixed).push_back(id);
+        if(fast) rest.push_back({0,step,half.Length(),sloped});
+        loose.push_back(id);
         return true;
     }
     ~World() {
@@ -376,13 +392,17 @@ API int contacts_ground(World *w,const float *p,const float *samples,uint32_t n)
     BodyCreationSettings terrain(scaled.GetPtr(), xyz(p), Quat::sIdentity(), EMotionType::Static, 0);
     terrain.mEnhancedInternalEdgeRemoval = true;
     terrain.mFriction = 1;
-    auto id = w->bodies().CreateAndAddBody(terrain, EActivation::DontActivate);
-    if (id.IsInvalid()) return 0;
-    w->fixed.push_back(id);
-    return 1;
+    return w->add_fixed(terrain);
 }
 API void contacts_ready(World *w) {
-    w->sim.OptimizeBroadPhase();
+    if (w->support.min_speed <= 0) {
+        w->sim.OptimizeBroadPhase();
+    } else if (!w->fixed.empty()) {
+        auto batch = w->fixed;
+        int count = static_cast<int>(batch.size());
+        auto state = w->bodies().AddBodiesPrepare(batch.data(), count);
+        w->bodies().AddBodiesFinalize(batch.data(), count, state, EActivation::DontActivate);
+    }
 }
 API int contacts_release(World *w, uint32_t index) {
     if (index >= w->fixed.size()) return 0;

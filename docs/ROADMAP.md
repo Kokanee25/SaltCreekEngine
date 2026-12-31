@@ -39,7 +39,7 @@ Build on the 60 Hz simulation with stable entity and member IDs, seeded random s
 
 **Active** · Uses 01 · [Rust members](../simulation/src/western/mod.rs) · [Jolt contacts](CONTACTS.md)
 
-Western merged the [native load solver](https://github.com/Kokanee25/Western/pull/2327). Verification of the complete collapse still depends on [removing the round limit](https://github.com/Kokanee25/Western/issues/2326). Follow the [reference checks](NEXT.md#collapse-comes-first) before scoring a building.
+Western merged the [native load solver](https://github.com/Kokanee25/Western/pull/2327). Verification of the complete collapse still depends on [removing the round limit](https://github.com/Kokanee25/Western/issues/2326). Follow the [reference checks](NEXT.md#collapse-comes-first) before scoring a building. The [two-slab control](COLLAPSE.md#two-slabs-under-one-falling-block) exposed contact ordering differences across repeated Godot runs. Check reference repeatability before attributing a changed target to the structural solver.
 
 Import authored members and bearings. Resolve load transfer, support loss, fracture, falling groups, impacts and rest. First close the three [known discrepancies](NEXT.md#collapse-comes-first). Then finish one exported balcony with bending and progressive nail release against a rigid control. Later extend the same rules to glass, doors, furniture, masonry and blasts.
 

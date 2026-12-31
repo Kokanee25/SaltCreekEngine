@@ -30,7 +30,8 @@ Run the [strict comparison](COLLAPSE.md#reproduce) from intact building data. Us
 
 - [ ] **Occidental impacts.** Explain the five extra failures near the first corner and the missing stone at the far corner. Compare the falling piece, contact tick, target and energy against the break threshold.
 - [ ] **Hotel and barber timing.** Verify every release tick. The queue changes predict corrections of 42 and 9 ticks respectively. Matching the last tick alone is insufficient.
-- [ ] **Hotel far corner.** Identify the swapped member and explain the first different contact. Both runs reported 430 failures but only 429 IDs matched.
+- [x] **Adjacent slab control.** [Two-slab evidence](COLLAPSE.md#two-slabs-under-one-falling-block) in [PR #36](https://github.com/Kokanee25/SaltCreekEngine/pull/36) improved from 18/57 to 57/57 against one Godot worker. The default pool matched 53/57. Only the synthetic one-worker control is complete.
+- [ ] **Hotel far corner.** Identify the swapped member and explain the first different contact. Both runs reported 430 failures but only 429 IDs matched. After the hold lifts, repeat the unmodified Western reference three times before comparing. Record worker settings, the first target and impact energy per slab. Keep any disagreement between Western runs visible and compare a single-worker control separately.
 
 **1C · Prove the result**
 

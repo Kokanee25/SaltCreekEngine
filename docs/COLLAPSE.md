@@ -81,6 +81,36 @@ Two implementation differences are now covered by controls.
 
 The first 429 failures matched. Rust added a landing break at tick 53. Western broke a cellar stone at tick 55. An earlier contact selection rule broke two adjacent stones on ticks 53 and 56. Selecting the deepest four points removed one failure but left only 429 shared IDs. The final aggregate did not retain the extra ID. The earlier two-hit trace cannot establish which stone survived the change or what selected the wrong target. Compare the first differing contact, source piece, target and energy on both sides before changing any more physics.
 
+### Two slabs under one falling block
+
+**The contact order can change which slab breaks.** This reproduces a possible cause of the hotel discrepancy on synthetic geometry. It leaves the hotel and both Occidental corners open until fresh paired traces identify the first differing contact.
+
+The [Godot control](../tools/contact_pair.gd) and [native control](../simulation/examples/common/contacts.rs) put a 100 kg block above two adjoining slabs. The 19 cases include immediate contact, a small gap, free falls, lateral offsets, steps and isolated landings on each side. Each case ran three times. Require the same first impact tick, the same struck sides, energy within 0.05 J on each side and the same sides over an illustrative 250 J threshold. The test stops at the first impact and calculates the threshold decision without removing the slabs.
+
+| Native bridge | Godot worker setting | Tick matches | All checks | Same sides over 250 J |
+| --- | --- | ---: | ---: | ---: |
+| [Before](https://github.com/Kokanee25/SaltCreekEngine/commit/6da692aab55d7f17805a903a38177e256cf182cd) | One | 57/57 | 18/57 | 27/57 |
+| Revised | One | 57/57 | 57/57 | 57/57 |
+| Revised | Default | 57/57 | 53/57 | 54/57 |
+
+In the centred 3 m/s case the old bridge gave the left slab 304.054 J and the right zero. Godot with one worker reported one point on the left and three on the right, yielding 180.000 J and 326.087 J. The revised bridge matched those values. The largest per-side difference across the one-worker live comparison was 0.01244 J.
+
+Two details matter for this pinned Godot version.
+
+- Godot [adds pending static bodies in batches](https://github.com/godotengine/godot/blob/ed1daf0bf001b61586d9930840f2f1394092c079/modules/jolt_physics/spaces/jolt_space_3d.cpp#L445-L470). Adding bodies individually and rebuilding the collision search tree changed which slab reported first. The bridge now passes a copy of the handles for batch insertion so reordering cannot change member IDs.
+- The four available contact slots are shared between surfaces. In Godot 4.7.2 the [stored depth starts at zero](https://github.com/godotengine/godot/blob/ed1daf0bf001b61586d9930840f2f1394092c079/modules/jolt_physics/objects/jolt_body_3d.h#L44-L55). The [contact writer](https://github.com/godotengine/godot/blob/ed1daf0bf001b61586d9930840f2f1394092c079/modules/jolt_physics/objects/jolt_body_3d.cpp#L834-L874) compares depth but leaves the stored value unchanged. Once full, additional penetrating points replace the first slot. The bridge mirrors this behaviour for compatibility. Recheck after a Godot upgrade.
+
+With the default worker pool, three drops reported the opposite slab and one reversed the split of points across both sides. The largest per-side difference was 1,043.48706 J. Those four inputs also produced matching results on other trials. Keep the default configuration visible. In the eventual Western study repeat each reference before diagnosing a mismatch and record worker settings, first target and per-target energies. A single-worker control helps isolate ordering effects.
+
+**Conditions.** Windows x64, Intel N100, Godot 4.7.2 stable ed1daf0bf, Jolt 5.5, 60 Hz, 20 velocity and 8 position iterations. Native simulation used the full single-threaded solver. Headless correctness checks only. No GPU, browser, viewport, drawing buffer or gaming benchmark. No Western project or assets were loaded.
+
+The [native build](CONTACTS.md#reproduce) checks the [recorded one-worker inputs and results](../tools/contact_pair.csv) on each run. To repeat live with a local Godot 4.7.2 executable, use the [comparison script](../tools/check_contact_pair.py) from the repository root. Add the .exe suffix on Windows. A mismatch returns a failing exit status. Results with default workers may vary.
+
+```text
+python tools/check_contact_pair.py target/contact-run/western_scale --godot <godot> --trials 3
+python tools/check_contact_pair.py target/contact-run/western_scale --godot <godot> --trials 3 --default-workers
+```
+
 ### Test boundaries
 
 Windows x64, Intel N100, Rust release, Jolt 5.5, headless. No GPU, browser, window, drawing buffer or gaming performance measurement. Both native modes passed five landing cases each, with two accepted hits per mode. A synthetic two-member study accepted an exact match and rejected a substituted ID at equal count, a shifted tick, a changed bearing, a busy reference queue and a hanging member. These controls check the comparison itself.

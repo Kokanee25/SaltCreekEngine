@@ -82,4 +82,6 @@ for mode in ([], ['--fast']):
             sys.exit('Fast hold did not engage before ordinary sleep')
         print('fast' if mode else 'full', case, 'passed. First sleep', first)
     subprocess.run([str(bin_dir/exe), '--landing', *mode], check=True, env=env)
+subprocess.run([sys.executable, str(root/'tools/check_contact_pair.py'), str(bin_dir/exe)],
+               check=True, env=env)
 print(bin_dir/exe)
