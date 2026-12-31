@@ -2,6 +2,8 @@
 //! No renderer or physics dependencies. These rows are only the structural inventory.
 use std::mem::size_of;
 
+pub mod replay;
+
 pub const MEMBERS: usize = 15_697;
 
 #[repr(C)]

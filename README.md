@@ -1,12 +1,27 @@
 # SaltCreekEngine
 
+An experiment with one playable WebGL 2 saloon, a headless Rust replay and two offline still studies. Salt Creek remains in Godot. A native playable build is outstanding.
+
+## Measured on the MINI S
+
+Windows, Intel N100, Intel UHD Graphics, Chrome 159.0.8154.113 headless, WebGL 2, Performance preset. Viewport and drawing buffer both 1280 × 720, DPR 1, default pacing. Three trials per scenario. CPU columns and draw calls are means per frame.
+
+| Browser view | FPS | p95 ms | Worst ms | Draws | Sim ms | Draw CPU ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Doorway to bar | 24.80 | 53.80 | 54.40 | 39.00 | 0.21 | 11.39 |
+| East wall | 33.63 | 36.20 | 37.90 | 24.00 | 0.22 | 7.98 |
+| Six shots | 30.14 | 70.80 | 105.10 | 28.31 | 0.52 | 11.29 |
+| Corner collapse | 22.87 | 54.30 | 88.60 | 28.33 | 2.08 | 11.25 |
+
+**Rust CPU test.** On the same N100, 50 copies of the prototype held 78,450 boards and 10,400 assemblies in 5.06 MiB of model data. Process peak was 11.46 MiB. Releasing all 50 corners together took 2.78 ms on the worst tick. All failure IDs and ticks matched the browser. Simplified debris settled 14 ticks early. No graphics, furnishing or character costs are included.
+
+[Browser measurements](docs/BENCHMARKS.md) · [Rust scale test](docs/SCALE.md) · [Decision checklist](docs/NEXT.md) · [Member export needed](docs/OCCIDENTAL-EXPORT.md)
+
 ## What runs the game
 
-**The playable prototype runs in JavaScript and WebGL 2.** Rust imports the building and exports its scene. The native CPU and Vulkan renderers make reference images. Neither runs the game loop. The desktop package runs a storage trial.
+JavaScript simulates movement, hits and structural failure. WebGL 2 draws the browser prototype. Rust builds the scene and independently replays a subset of the simulation. The Windows and Linux downloads run the **synthetic storage trial**. They cannot launch the saloon.
 
-The intended desktop engine is a fixed-step Rust simulation with a real-time wgpu raster renderer. Both still need to be built. The [runtime boundary and benchmark](docs/RUNTIME.md) explain what can transfer, what has to be replaced, and how to test the current prototype.
-
-For the repeatable browser test, open the playable export with `?bench=milestone#building` appended to its URL. Keep the tab in front for three trials. The page shows the results and offers a local JSON download.
+For [browser testing](docs/RUNTIME.md), append `?bench=milestone#building` or `?bench=milestone&size=1080#building` to the playable URL. Keep the tab in front through three trials. Shadow PC, native GPU performance and a matched Godot comparison are still unmeasured.
 
 ## Compare room lighting at fixed exposure
 
@@ -117,9 +132,9 @@ This first-person prototype uses the Rust saloon builder and a real-time browser
 
 Start with [the whiskey glass](https://github.com/Kokanee25/SaltCreekEngine/releases/download/bar-1-1/whiskey.jpg) from about 30 cm away. Check how the window reflections bend near the rim. Open [the full arrangement](https://github.com/Kokanee25/SaltCreekEngine/releases/download/bar-1-1/bar.jpg) for the brass lamp and bottle, then [the coins and wood grain](https://github.com/Kokanee25/SaltCreekEngine/releases/download/bar-1-1/detail.jpg).
 
-This offline CPU reference has its own materials, camera positions and lighting. The existing Vulkan saloon is unchanged.
+This offline CPU still-life study uses different materials, cameras and lighting. It cannot establish physical accuracy or gameplay performance.
 
-## The New Occidental · standalone Vulkan renderer
+## The New Occidental · offline ray-traced stills
 
 [**See the new road view and six comparisons**](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-11-1) · [Request a fresh render](https://github.com/Kokanee25/SaltCreekEngine/issues/new?template=native.md&title=Render%20the%20Occidental) · [Run locally](docs/OCCIDENTAL.md)
 
@@ -165,7 +180,7 @@ To test another branch, open [Actions → Build and test](https://github.com/Kok
 
 The Rust benchmark creates 1, 10 and 50 synthetic buildings with 15,697 pieces each. It checks damage isolation and a 32-byte budget per record. The table measures the record buffers alone. Geometry, physics, furnishings and total application memory are outside this trial. The playable hotel is still future work.
 
-## Try it on desktop
+## Desktop downloads for the synthetic storage trial
 
 - [Windows ZIP](https://github.com/Kokanee25/SaltCreekEngine/releases/latest/download/SaltCreekEngine-Windows.zip) — extract the ZIP and open **Run.cmd**.
 - [Linux ZIP](https://github.com/Kokanee25/SaltCreekEngine/releases/latest/download/SaltCreekEngine-Linux.zip) — extract and run `./saltcreek-engine`.

@@ -1,7 +1,8 @@
-name: Play the Occidental
+name: Occidental browser and Rust replay checks
 on:
   push:
-    branches: [experiment/occidental-live, experiment/occidental-light-and-grain, experiment/occidental-live-gi, experiment/occidental-shadow-updates, experiment/occidental-counter-live]
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -9,9 +10,6 @@ permissions:
 
 jobs:
   build:
-    if: >-
-      (github.event_name == 'push' && contains(github.event.head_commit.message, '[play]')) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -22,9 +20,16 @@ jobs:
         run: |
           python3 tools/play.py
           node tools/test_play.cjs
-          for script in web/*.js tools/check_live.cjs; do node --check "$script"; done
+          for script in web/*.js tools/*.cjs; do node --check "$script"; done
+          node tools/export_replay.cjs
+          cargo test --release --locked --test replay -- --ignored
+          for n in 1 5 20 50; do cargo run --release --locked --example occidental_scale -- "$n"; done
+      - name: Prepare browser download
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        run: |
           cp out/live/index.html occidental.html
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         with:
           name: playable
           path: occidental.html
@@ -32,6 +37,7 @@ jobs:
           if-no-files-found: error
 
   publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -41,7 +47,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: playable
-      - name: Publish the standalone game
+      - name: Publish the browser prototype
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

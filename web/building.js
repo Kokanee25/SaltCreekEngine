@@ -242,13 +242,22 @@ function buildingFrame(scene,index){
       for(const a of b.path)a.load+=b.load/b.path.length;
     }
     if(initial&&order.length!==groups.length)throw Error('Uncarried assemblies '+groups.filter(b=>b.depth<0).map(b=>b.kind+b.id));
+    let maxRatio=0;
     for(const b of groups){
       if(initial)b.capacity=2.35*b.load+.45;
       if(b.failed)continue;
       const strength=b.capacity*(b.wood?Math.max(0,1-b.lost/b.wood):1);
       b.ratio=b.load/Math.max(.001,strength);
+      maxRatio=Math.max(maxRatio,b.ratio);
     }
-    if(!initial)joints.update();
+    // Losing wood changes capacity, but an intact, fully supported frame
+    // below yield has no deflection to integrate. Starting and settling an
+    // empty joint step would erase the hit and invalidate the whole scene.
+    if(!initial){
+      if(!fallen.length&&!state.pending&&order.length===groups.length&&maxRatio<=1){
+        state.stress=maxRatio;
+      }else joints.update();
+    }
     state.pending=state.flexing;
   }
   function reset(){

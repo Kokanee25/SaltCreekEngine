@@ -11,6 +11,21 @@ async function start(data, images){
   const strain=location.hash==='#strain',whole=location.hash==='#building'||strain;
   const bench=whole&&new URLSearchParams(location.search).has('bench');
   const milestone=bench&&!strain&&new URLSearchParams(location.search).get('bench')==='milestone';
+  const hd=milestone&&new URLSearchParams(location.search).get('size')==='1080';
+  let commandMs=0;
+  // Sample before shader compilation. Use the median of idle callbacks
+  // so one slow frame during startup does not dominate the estimate.
+  let observedHz;
+  if(milestone){
+    const samples=[];
+    let t=await new Promise(requestAnimationFrame);
+    for(let i=0;i<41;i++){
+      const now=await new Promise(requestAnimationFrame);
+      if(i>=4)samples.push(now-t);
+      t=now;
+    }
+    observedHz=1000/samples.sort((a,b)=>a-b)[18];
+  }
   const scene=Live.unpack(bytes.buffer,whole),game=new Live.Game(scene),house=game.building;
   const presets=['performance','high','cinematic'];
   game.quality=Math.max(0,presets.indexOf(new URLSearchParams(location.search).get('quality')));
@@ -70,7 +85,7 @@ async function start(data, images){
   }
   const clamp=Live.clamp;
   function resize(){
-    if(milestone){canvas.width=1280;canvas.height=720;return;}
+    if(milestone){canvas.width=hd?1920:1280;canvas.height=hd?1080:720;return;}
     const factor=scale*Math.min(devicePixelRatio, Math.sqrt((mobile?1050000:3686400)/(innerWidth*innerHeight)));
     canvas.width=Math.round(innerWidth*factor);canvas.height=Math.round(innerHeight*factor);
   }
@@ -176,7 +191,10 @@ async function start(data, images){
   }
   function release(corner){
     if(!house||!angle||house.active.length||house.pending)return;
-    audio();house.release(corner);
+    audio();
+    const begin=performance.now();
+    house.release(corner);
+    if(milestone)commandMs+=performance.now()-begin;
     game.last=null;game.revision++;
     burst(0,.35,360,.4);
   }
@@ -254,7 +272,10 @@ async function start(data, images){
   function shoot(){
     if(view||game.shot||game.tour?.target)return;
     audio();
-    const event=game.fire(); if(!event)return;
+    const begin=performance.now();
+    const event=game.fire();
+    if(milestone)commandMs+=performance.now()-begin;
+    if(!event)return;
     shotTime=game.age;
     burst(0,.116,6400,.39);burst(.009,.62,530,.81);burst(.095,.67,920,.24);
     if(event.board)burst(.059,.24,3800,.22);
@@ -489,19 +510,23 @@ async function start(data, images){
       else if(fps>=57&&scale<.99){scale=Math.min(1,scale+.05);resize();}
       clock=now;frames=0;
     }
-    hud();const calls=draw(game);
+    hud();
+    const drawBegan=bench?performance.now():0;
+    const calls=draw(game);
+    const drawMs=bench?performance.now()-drawBegan:0;
     // WebGL can discard the default backbuffer after presentation.
     if(takePhoto)saveFrame();
     measure(now,ms,simulationMs,calls);
     if(bench)window.dispatchEvent(new CustomEvent('structure-frame',{detail:{
-      ms,simulationMs,calls,active:house.active.length,peak:house.peak,
+      ms,simulationMs,commandMs,drawMs,calls,active:house.active.length,peak:house.peak,
       down:house.fallen.length,pending:house.pending,age:game.age
     }}));
+    commandMs=0;
     if(!milestone||!window.occidentalResult)requestAnimationFrame(frame);
   }
   canvas.addEventListener('webglcontextlost',e=>{
     e.preventDefault();el('fatal').style.display='block';el('fatal').textContent='Graphics were interrupted. Reload to resume.';
   });
-  if(milestone)runMilestone({canvas,game,house,reset,survey,shoot,release});
+  if(milestone)runMilestone({canvas,game,house,reset,survey,shoot,release,observedHz});
   requestAnimationFrame(frame);
 }
