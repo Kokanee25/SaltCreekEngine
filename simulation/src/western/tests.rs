@@ -381,3 +381,52 @@ fn imported_beam_flex_is_isolated() {
     assert_eq!(h.load(b.index("left").unwrap()).0, 300.);
     assert!(h.failures().is_empty());
 }
+
+#[test]
+fn sleeping_keeps_hit_history_and_ticks() {
+    let b = fixture(false);
+    let mut cold = Sleeper::new(&b);
+    let bytes = cold.allocated_bytes();
+    let mut control = b.spawn();
+    for tick in 0..300 {
+        let ray = match tick {
+            120 | 200 => Some(Ray(Vec3::new(0., 1., -6.), Vec3::Z)),
+            260 => Some(Ray(Vec3::new(0.25, 1., -1.), Vec3::Z)),
+            _ => None,
+        };
+        cold.step(ray);
+        control.step(ray);
+        match tick {
+            20 => {
+                cold.wake();
+                assert!(cold.allocated_bytes() > bytes);
+                assert!(cold.try_sleep(true));
+                assert_eq!(cold.allocated_bytes(), bytes);
+            }
+            120 => assert!(!cold.try_sleep(true)),
+            155 | 240 => {
+                assert!(!cold.try_sleep(false));
+                assert!(cold.try_sleep(true));
+                assert!(cold.allocated_bytes() > bytes);
+            }
+            190 => assert!(cold.sleeping()),
+            _ => {}
+        }
+    }
+    let h = cold.wake();
+    assert_eq!(h.tick, control.tick);
+    assert_eq!(h.impacts().len(), 2);
+    assert_eq!(h.impacts().len(), control.impacts().len());
+    for (a, b) in h.impacts().iter().zip(control.impacts()) {
+        assert_eq!(
+            (a.tick, a.member, a.entry, a.exit),
+            (b.tick, b.member, b.entry, b.exit)
+        );
+    }
+    h.release_named(["left"]).unwrap();
+    control.release_named(["left"]).unwrap();
+    assert!(!cold.try_sleep(false));
+    assert!(cold.try_sleep(true));
+    assert_eq!(cold.wake().failures(), control.failures());
+    assert_eq!(cold.wake().pieces().len(), control.pieces().len());
+}

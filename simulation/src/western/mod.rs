@@ -9,6 +9,8 @@ pub use debris::Piece;
 mod import;
 mod load;
 mod shots;
+mod sleep;
+pub use sleep::Sleeper;
 #[cfg(test)]
 mod tests;
 use shots::Bullet;

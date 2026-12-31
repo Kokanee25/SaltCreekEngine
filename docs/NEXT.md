@@ -16,7 +16,7 @@ Salt Creek stays in Godot. This experiment asks whether the same damage and dest
 - [x] T4 Jolt passed five landing cases in both solver modes. The 100 kg pair separates on hard landings with an explicit group_break_j_kg threshold in the contact input. The original compound retires once. Omit the setting for the rigid baseline.
 - [x] T5 Isolated 60 Hz joist test with a removable post, 2 m span and 800 N moving load. Free-edge deflection measured 6.6943 mm under the tip load, 2.2943 mm under the centre load and 0.2943 mm unloaded. Static formulas and scaling passed. No visible deck or collision deformation yet.
 - [x] T6 An isolated three-nail test retained 0.0425 mm slip after brief overload. Under sustained 950 N tip loading, nails released at ticks 50, 83 and 91. One release event ended the elastic solve. Thresholds are synthetic. Rigid handoff remains open.
-- [ ] T7 Sleeping structures and memory
+- [x] T7 The optional Sleeper defers 632,152 bytes of mutable arrays and instance data on the archived Occidental. Its idle handle is 24 bytes and the separate 5,157,923-byte model stays resident. Damage remains allocated when sleeping. All 7,025 loads matched on wake.
 
 ## Current evidence
 
