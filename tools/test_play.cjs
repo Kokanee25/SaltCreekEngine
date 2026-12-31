@@ -343,8 +343,14 @@ console.log('Passed entrance, breach, independent supports, collapse, debris col
   run(22);
   player.aimAt([12.8,2.5,7]);
   assert.equal(player.cast().obj,hit);
+  const beforeRemoval=player.revision;
   assert.ok(player.fire().board&&panel.lost>0&&!panel.failed);
+  run(22);
+  assert.equal(player.revision,beforeRemoval+1,'A stable board edit must not issue a second scene invalidation');
+  assert.equal(player.last.hit.obj,hit);
+  assert.ok(!b.pending&&b.stress<=1&&panel.ratio<=b.stress);
   for(const o of panel.parts)if(o.board&&!o.removed){o.removed=true;b.damage(o);}
+  assert.ok(b.pending,'An overloaded panel must wake the solver');
   run(180);
   assert.ok(panel.failed&&!b.active.length);
   player.reset();
