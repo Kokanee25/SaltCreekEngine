@@ -90,7 +90,8 @@ const surfaceShader=`#version 300 es
   uniform float flash,night,gi,pulse;
   uniform float seconds;
   uniform vec4 impact;
-  uniform bool floorReflection;
+  uniform bool floorReflection,porchReflection;
+  uniform vec4 bore;
   uniform vec3 playerEye;
   uniform mat3 handBasis;
   ${probeLookup}
@@ -292,6 +293,14 @@ const surfaceShader=`#version 300 es
         c*=.35+.65*smoothstep(.0,.0055,seam);
         bump.x+=sign(st.x)*.43*(1.-smoothstep(.0,.006,seam));
       }
+      if(board&&bore.w>.5&&abs(p.z)<.078){
+        vec2 offset=(p.xy-bore.xy)*vec2(1.,.55);
+        float fibre=texture(wood,p.yx*vec2(1.3,8.)).r;
+        float damage=1.-smoothstep(.028,.048,length(offset)+.015*(fibre-.4));
+        if(abs(geom.z)<.5&&length(offset)<.046)damage=1.;
+        c=mix(c,vec3(.58,.28,.09)*(.38+1.5*fibre),damage);
+        bump*=1.-damage;
+      }
     }else if(m==6.){
       vec2 uv=p.xz*.235;
       vec3 earth=texture(soil,uv).rgb;
@@ -415,7 +424,7 @@ const surfaceShader=`#version 300 es
       }
       if(hand&&inRoom)env*=mix(vec3(1.3,1.26,1.31),vec3(.73,.54,.38),night);
       vec2 uv=gl_FragCoord.xy/viewport;
-      if(mode==0&&m==15.&&!floorReflection){
+      if(mode==0&&m==15.&&!floorReflection&&!porchReflection){
         vec2 delta=1./vec2(textureSize(mirrorMap,0));
         vec2 wave=texture(soilN,p.zy*.31).xy-.5;
         vec2 q=uv+wave*.018;
@@ -459,6 +468,12 @@ const surfaceShader=`#version 300 es
         float grime=spots*runs;
         col=col*.25+mix(vec3(.058,.045,.032),vec3(.008),night)*grime;
         a+=.16*grime;
+        if(porchReflection&&abs(p.z)<.01){
+          vec2 ref=gl_FragCoord.xy/viewport+.008*(texture(soilN,streaks*.44).rg-.5);
+          vec3 porch=texture(mirrorMap,ref).rgb;
+          col+=porch*vec3(.145,.174,.195)*(1.-.54*grime);
+          a+=.09;
+        }
       }
       result=vec4(col+vec3(.034,.028,.018)*a,a);return;
     }
@@ -478,6 +493,22 @@ const surfaceShader=`#version 300 es
           float density=texture(soil,(p.xy+eye.zy+p.z)*.45+vec2(.06,-.03)*seconds).r;
           col+=vec3(1.,.77,.46)*dust*range*(.0029+.004*density);
         }else col+=vec3(3.34,2.84,2.32)*dust*range*.00029;
+      }
+    }
+    if(!hand&&bore.w>.5&&night<.5&&eye.z>0.&&eye.z<8.){
+      // Closest approach of the view ray to the sun ray through the cut.
+      // A depth comparison clips the shaft where other geometry intervenes.
+      vec3 w=eye-bore.xyz;
+      float b=dot(v,sun);
+      float t=clamp((dot(v,w)-b*dot(sun,w))/max(.001,1.-b*b),0.,length(p-eye));
+      vec3 at=eye-t*v;
+      float along=clamp(dot(bore.xyz-at,sun),.09,4.);
+      float width=.034+.009*along;
+      float dist=length(at-bore.xyz+along*sun);
+      if(dist<width*2.){
+        float density=.45+texture(soil,at.xy*.96+seconds*vec2(-.08,.063)).r;
+        float visibility=texture(shades,sunlight(bore.xyz-along*sun)*.5+.5);
+        col+=vec3(.39,.27,.14)*density*visibility*exp(-dist*dist/(width*width)-.59*along);
       }
     }
     if(!hand&&impact.w<1.65){

@@ -14,6 +14,32 @@ async function start(data, images){
   let mobile=matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>0;
   let joystick=null,drag=null,dx=0,dz=0,clock=0,frames=0,fps=0,last=0,acc=0,aimed=false;
   let shotTime=-1,sound,noise,prevAmmo,scale=1,tip=0;
+  const meters=el('meters');
+  let meterTime=0,simulation=0,wallTime=0,samples=0,drawCalls=0;
+  function toggleStats(){
+    meters.hidden=!meters.hidden;
+    el('meter').setAttribute('aria-pressed',String(!meters.hidden));
+  }
+  el('meter').onclick=toggleStats;
+  function measure(now,dt,cpu,calls){
+    simulation+=cpu;wallTime+=dt;drawCalls+=calls;samples++;
+    if(now-meterTime<325)return;
+    if(!meters.hidden){
+      const spans=scene.frame.spans;
+      const active=game.timber.filter(f=>!f.sleep).length+game.effects.length+spans.filter(b=>b.awake).length;
+      const row=(label,value)=>'<div>'+label+'<b>'+value+'</b></div>';
+      const heap=performance.memory?.usedJSHeapSize;
+      meters.innerHTML='<small>Live performance</small>'+
+        row('Frame',(wallTime/samples).toFixed(1)+' ms')+
+        row('Simulation CPU',(simulation/samples).toFixed(2)+' ms')+
+        row('Draw calls',Math.round(drawCalls/samples))+row('Active bodies',active)+
+        row('Scene file',(scene.bytes/1048576).toFixed(2)+' MiB')+
+        row('JS heap',heap?(heap/1048576).toFixed(1)+' MiB':'n/a')+
+        '<small>Front balcony</small>'+row('Posts intact',(scene.frame.nodes.length-game.posts)+' / 6')+
+        row('Bays down',spans.filter(b=>b.fall).length+' / 5');
+    }
+    simulation=wallTime=drawCalls=samples=0;meterTime=now;
+  }
   const clamp=Live.clamp;
   function resize(){
     const factor=scale*Math.min(devicePixelRatio, Math.sqrt((mobile?1050000:3686400)/(innerWidth*innerHeight)));
@@ -27,14 +53,14 @@ async function start(data, images){
     guide.style.opacity=1;tip=0;
   }
   instructions();resize();addEventListener('resize',resize);
-  function audio(){
+  function audio(unlock=true){
     if(!sound&&window.AudioContext){
       sound=new AudioContext();
       noise=sound.createBuffer(1,sound.sampleRate,sound.sampleRate);
       const samples=noise.getChannelData(0);
       for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
     }
-    if(sound?.state==='suspended')sound.resume();
+    if(unlock&&sound?.state==='suspended')sound.resume();
   }
   function burst(delay,duration,hz,level){
     if(!sound)return;
@@ -85,7 +111,24 @@ async function start(data, images){
   el('views').onclick=nextView;
   el('light').onclick=()=>lighting(!game.night);
   el('walk').onclick=()=>camera(0);
+  el('inside').onclick=()=>{
+    if(!game.bore)return;
+    if(document.pointerLockElement)document.exitPointerLock();
+    playNight=!!game.night;stop();view=10;
+    const eye=Live.add(game.bore.at,[.29,-.22,1.38]);
+    game.shot={eye,dir:Live.unit([-.42,-.014,-1.34]),fov:32,sun:4};
+    document.body.classList.add('review');
+    el('walk').textContent='Inside  ·  Return to game';
+  };
   function requestedView(){
+    if(location.hash==='#structure'){
+      game.structural=true;game.sideSun=false;
+      // Allocate the context and noise buffer during scene setup. Resume
+      // suspended audio only from a user gesture.
+      audio(false);
+      camera(0);game.reset();lighting(false);instructions();el('enter').hidden=true;
+      return;
+    }
     if(location.hash==='#breach'){
       game.sideSun=true;
       guide.textContent='Follow the guided walk or take the controls yourself.';
@@ -97,12 +140,14 @@ async function start(data, images){
   addEventListener('hashchange',requestedView);
   requestedView();
   function shoot(){
-    if(view)return;
+    if(view||game.tour?.target)return;
     audio();
     const event=game.fire(); if(!event)return;
     shotTime=game.age;
     burst(0,.116,6400,.39);burst(.009,.62,530,.81);burst(.095,.67,920,.24);
     if(event.board)burst(.059,.24,3800,.22);
+    if(event.support){burst(.05,.34,2400,.29);burst(.18,.56,320,.3);}
+    if(event.glass)for(let i=0;i<10;i++)burst(.04+i*.049,.11,7900-i*390,.15/(1+i*.15));
     reticle.classList.add('hit');
     setTimeout(()=>reticle.classList.remove('hit'),110);
   }
@@ -116,6 +161,7 @@ async function start(data, images){
   }
   function reset(){
     camera(0);stop();game.reset();shotTime=-1;instructions();prevAmmo=undefined;
+    if(game.structural){lighting(false);el('enter').hidden=true;}
   }
   function enter(){
     if(view||game.entered||game.removed||game.guide||el('enter').hidden)return;
@@ -143,6 +189,7 @@ async function start(data, images){
     if(e.altKey||e.ctrlKey||e.metaKey)return;
     if(!e.repeat){
       if(e.code==='KeyG'){toggleBounce();return;}
+      if(e.code==='KeyP'){toggleStats();return;}
       if(e.code==='KeyL'){lighting(!game.night);return;}
       if(e.code==='KeyE'){enter();return;}
       if(e.code==='KeyV'){nextView();return;}
@@ -181,7 +228,7 @@ async function start(data, images){
     game.shot.fov=clamp(game.shot.fov*Math.exp(.001*e.deltaY),10,72);
   };
   canvas.onpointerdown=e=>{
-    if(e.button!==0||(view&&view<6))return;
+    if(e.button!==0||(view&&(view<6||view===10)))return;
     if(!view)audio();
     canvas.focus();
     if(document.pointerLockElement){shoot();return;}
@@ -213,6 +260,7 @@ async function start(data, images){
     if(document.pointerLockElement===canvas)game.look(e.movementX*.0021,e.movementY*.0021);
   });
   function hud(){
+    el('inside').hidden=!(game.bore&&game.tour?.index===4);
     const state=game.ammo+(game.reload>0?10:0);
     if(prevAmmo!==state){
       el('rounds').innerHTML=Array.from({length:6},(_,i)=>'<i class="'+(i<game.ammo?'':'empty')+'"></i>').join('');
@@ -225,11 +273,27 @@ async function start(data, images){
       return;
     }
     {
-      aimed=!!game.cast()?.obj.board;
+      const hit=game.cast()?.obj;
+      const label=hit?.support?'Support post':hit?.mat===4?'Window':hit?.board?'Wall board':'';
+      aimed=!!label&&!game.tour?.target;
       reticle.classList.toggle('ready',aimed);
       const recent=game.age-shotTime<.65;
-      el('feedback').textContent=recent&&game.last?.board?'Board down':aimed?'Wall board':'';
-      el('stats').innerHTML=(fps?fps+' FPS':'')+'<br>'+game.removed+' DOWN';
+      const impact=game.last;
+      el('feedback').textContent=recent&&impact?(impact.support?'Post broken':impact.glass?'Glass broken':
+        impact.board?'Board down':impact.hole?'Through hole':''):aimed?label:'';
+      el('stats').innerHTML=(fps?fps+' FPS':'')+'<br>'+(game.structural?
+        (6-game.posts)+' POSTS':game.removed+' DOWN');
+    }
+    if(game.tour){
+      const i=game.tour.index;
+      const action=mobile?'Tap Fire':'Click or press Space';
+      const prompts=[action+' to break the first post.',action+' to drop the unsupported bay.',
+        action+' to shatter the window.',action+' to pierce the wall.',
+        'Check the hole from inside or move to explore.'];
+      const watching=['','Watch the beam sag.','Watch the deck and rail land.','The frame stays in place.'];
+      guide.style.opacity=game.tour.index===4&&game.age-shotTime>5?0:1;
+      guide.textContent=game.tour.target?watching[i]:prompts[i];
+      return;
     }
     if(game.pos[2]>-9.5||game.pos[0]!==12.8||game.ammo!==6||game.guide)el('enter').hidden=true;
     if(game.guide)return;
@@ -246,7 +310,8 @@ async function start(data, images){
   }
   const held=k=>Number(keys.has(k));
   function frame(now){
-    const dt=last?Math.min(.1,(now-last)/1000):0;last=now;acc+=dt;
+    const ms=last?now-last:0,dt=Math.min(.1,ms/1000);last=now;acc+=dt;
+    const began=performance.now();
     if(view)acc=0;
     while(acc>=Live.step){
       game.look((held('ArrowRight')-held('ArrowLeft'))*.032,(held('ArrowDown')-held('ArrowUp'))*.023);
@@ -258,6 +323,7 @@ async function start(data, images){
       game.impact=0;
       acc-=Live.step;
     }
+    const simulationMs=performance.now()-began;
     if(view&&scale<1){scale=1;resize();}
     if(!clock)clock=now;
     frames++;
@@ -267,7 +333,8 @@ async function start(data, images){
       else if(fps>=57&&scale<.99){scale=Math.min(1,scale+.05);resize();}
       clock=now;frames=0;
     }
-    hud();draw(game);
+    hud();const calls=draw(game);
+    measure(now,ms,simulationMs,calls);
     requestAnimationFrame(frame);
   }
   canvas.addEventListener('webglcontextlost',e=>{

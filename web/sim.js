@@ -51,10 +51,18 @@ const Live = (() => {
       }
     }
     if(objects.filter(o=>o.board).length!==boards) throw Error('Wall inventory mismatch');
-    return {objects,mesh,lamps,bins,global,boards};
+    const scene={objects,mesh,lamps,bins,global,boards,bytes:buf.byteLength};
+    const build=typeof module!=='undefined'?require('./structure.js'):frontage;
+    scene.frame=build(scene);
+    return scene;
   }
 
   function intersect(o,p,d){
+    if(o.cut){
+      let best=Infinity;
+      for(const part of o.cut)best=Math.min(best,intersect(part,p,d));
+      return best;
+    }
     if(o.type===3){
       const v=cross(d,o.ac), det=dot(o.ab,v);
       if(Math.abs(det)<1e-10) return Infinity;
@@ -88,11 +96,38 @@ const Live = (() => {
     return lo>hi?Infinity:lo>0?lo:hi;
   }
 
+  // One splintered through-hole per board. Use the same strips for all
+  // depth, colour, reflection and picking passes. No screen-space decal.
+  function pierce(o,point){
+    const k=o.mat===23?(Math.abs(o.c[0])<.01||Math.abs(o.c[0]-12.8)<.01?2:0):
+      Math.abs(o.h[0]-.066)<Math.abs(o.h[2]-.066)?2:0;
+    const x=point[k]-o.c[k],y=point[1]-o.c[1],w=o.h[k],h=o.h[1];
+    const pieces=[];
+    function strip(a,b,lo,hi){
+      a=Math.max(a,-w);b=Math.min(b,w);lo=Math.max(lo,-h);hi=Math.min(hi,h);
+      if(b-a<.00001||hi-lo<.00001)return;
+      const center=o.c.slice(),half=o.h.slice(),record=o.record.slice();
+      center[k]+=(a+b)*.5;center[1]+=(lo+hi)*.5;half[k]=(b-a)*.5;half[1]=(hi-lo)*.5;
+      record.set(center);record.set(half,4);
+      pieces.push({c:center,h:half,q:o.q,type:0,record});
+    }
+    const radius=.051,rows=24;
+    strip(-w,w,-h,y-radius);strip(-w,w,y+radius,h);
+    for(let i=0;i<rows;i++){
+      const t=(i+.5)/rows*2-1;
+      const r=.029*Math.sqrt(1-t*t)*(.96+.1*Math.sin(i*37+o.id));
+      const shift=.0035*Math.sin(i*89+o.id);
+      const a=y-radius+2*radius*i/rows,b=y-radius+2*radius*(i+1)/rows;
+      strip(-w,x-r+shift,a,b);strip(x+r+shift,w,a,b);
+    }
+    o.cut=pieces;
+  }
+
   // The break travels along the face hit by the shot. Constrain each long
   // piece to that vertical slice and solve translation and pitch together.
   function fracture(game,o,hit,d){
-    const normal=o.mat===23?.076:.066;
-    const k=Math.abs(o.h[0]-normal)<Math.abs(o.h[2]-normal)?0:2;
+    const normal=o.mat===23?.0765:.066;
+    const k=o.support?2:Math.abs(o.h[0]-normal)<Math.abs(o.h[2]-normal)?0:2;
     const cut=hit[1]-o.c[1],length=o.h[1];
     const ranges=Math.abs(cut)<length-.18?[[-length,cut],[cut,length]]:[[-length,length]];
     const span=2-k,dir=Math.sign(d[k])||1;
@@ -142,7 +177,8 @@ const Live = (() => {
         }
         // A short offcut that has landed can support the longer piece.
         for(const b of timber){
-          if(b===f||b.source!==f.source||Math.abs(Math.cos(b.angle))>.025||
+          if(b===f||b.k!==k||Math.abs(b.at[2-k]-at[2-k])>=b.h[2-k]+h[2-k]-.004||
+            Math.abs(Math.cos(b.angle))>.025||
             Math.abs(b.velocity[1])>.18||Math.abs(pos-b.at[k])>b.h[1])continue;
           const top=b.at[1]+b.h[k];
           if(top>height&&top<=bottom+.09&&b.at[1]<at[1])height=top;
@@ -170,13 +206,34 @@ const Live = (() => {
       this.reset();
     }
     reset(){
-      for(const o of this.scene.objects)o.removed=false;
+      for(const o of this.scene.objects){
+        o.removed=!!o.replaced;
+        if(o.cut)o.cut=null;
+      }
+      this.scene.frame.reset();
+      this.holes=0;this.panes=0;this.posts=0;
       this.pos=[12.80,-.02,-9.6]; this.yaw=-.15;this.pitch=.20;
       this.eyeY=1.60;this.ammo=6;this.reload=0;this.cool=0;this.removed=0;
       this.age=0;this.stride=0;this.bob=0;this.vy=0;this.kick=0;
       this.effects=[];this.timber=[];this.impact=0;this.guide=0;this.aligned=false;this.dust=null;
-      this.retired=false;
+      this.retired=false;this.tour=null;this.bore=null;
       this.entered=false;this.revision++;this.floor=-.02;this.last=null;
+      if(this.structural){
+        this.pos=[7.62,-.02,-9.6];this.aimAt(this.scene.frame.nodes[2].shaft.c);
+        this.tour={index:0};
+      }
+    }
+    aimAt(point){
+      const d=unit(sub(point,this.eye));
+      this.yaw=Math.atan2(d[0],d[2]);this.pitch=Math.asin(d[1]);
+    }
+    follow(){
+      const tour=this.tour;
+      if(!tour?.target||this.age<tour.start)return;
+      const t=clamp((this.age-tour.start)/.73,0,1),a=t*t*(3-2*t);
+      this.aimAt(tour.target);
+      this.yaw=tour.yaw+(this.yaw-tour.yaw)*a;this.pitch=tour.pitch+(this.pitch-tour.pitch)*a;
+      if(t===1)tour.target=null;
     }
     get eye(){return [this.pos[0],this.eyeY+this.bob,this.pos[2]];}
     get direction(){
@@ -184,7 +241,7 @@ const Live = (() => {
       return [Math.sin(a)*Math.cos(b),Math.sin(b),Math.cos(a)*Math.cos(b)];
     }
     look(dx,dy){
-      if(dx||dy)this.guide=0;
+      if(dx||dy){this.guide=0;this.tour=null;}
       this.yaw-=dx;this.pitch=clamp(this.pitch-dy,-1.44,1.42);
     }
     cast(p=this.eye,d=this.direction,range=65){
@@ -200,6 +257,7 @@ const Live = (() => {
         if(t>.004&&t<distance){distance=t;obj=o;}
       };
       this.scene.global.forEach(test);
+      this.scene.frame.parts.forEach(test);
       for(let t=0;t<=distance+.49;t+=.49){
         const key=cell(p[0]+d[0]*t,p[2]+d[2]*t);
         if(key!==prev)this.scene.bins.get(key)?.forEach(test);
@@ -213,7 +271,7 @@ const Live = (() => {
       let bottom=this.pos[1],floor=-.02;
       if(x< -6||x>21||z< -14||z>25)return;
       const near=this.scene.bins.get(cell(x,z))||[];
-      for(const o of near){
+      for(const o of near.concat(this.scene.frame.solids)){
         const {c,h,size,q,mat}=o;
         if(o.removed||Math.abs(x-c[0])>size[0]+radius||Math.abs(z-c[2])>size[2]+radius)continue;
         if(mat===6){
@@ -236,12 +294,29 @@ const Live = (() => {
           if(edgeX*edgeX+edgeZ*edgeZ<.012)floor=Math.max(floor,top);
         }else if(top>bottom+.01)return;
       }
+      // A resting plank is a low step. Test the local height along its
+      // length so stacked debris can obstruct the same capsule as a beam.
+      if(this.structural)for(const f of this.timber){
+        if(!f.sleep)continue;
+        const k=f.k,s=Math.sin(f.angle),c=Math.cos(f.angle);
+        const along=(k===0?x:z)-f.at[k],across=(k===0?z:x)-f.at[2-k];
+        if(Math.abs(across)>f.h[2-k]+radius||
+          Math.abs(along)>f.h[1]*Math.abs(s)+f.h[k]*Math.abs(c)+radius)continue;
+        const length=Math.abs(s)>.05?clamp(along/s,-f.h[1],f.h[1]):f.h[1]*Math.sign(c);
+        const top=f.at[1]+length*c+f.h[k]*Math.abs(s);
+        if(top<=floor||f.at[1]-f.h[1]*Math.abs(c)-f.h[k]>bottom+1.79)continue;
+        if(top>bottom+.232)return;
+        if(Math.abs(across)<f.h[2-k]+.055)floor=top;
+      }
       this.pos[0]=x;this.pos[2]=z;
       if(floor>=bottom){this.pos[1]=floor;this.vy=0;}
       this.floor=floor;
     }
     tick(side=0,forward=0,sprint=false){
       this.age+=step;
+      if(side||forward)this.tour=null;
+      this.follow();
+      this.scene.frame.tick(this,step);
       if(this.guide){
         if(side||forward||sprint)this.guide=0;
         else if(this.pos[2]<5.92&&this.guide<480){
@@ -299,7 +374,19 @@ const Live = (() => {
       const event={hit,board:false};
       if(hit){
         const o=hit.obj;
-        if(o.board){
+        if(o.support){
+          this.scene.frame.breakPost(o.support);
+          this.posts++;this.revision++;event.support=true;
+          fracture(this,o.support.shaft,hit.point,d);
+          this.dust={at:hit.point,start:this.age};
+        }else if(o.mat===4){
+          this.panes++;this.revision++;o.removed=true;event.glass=true;
+        }else if(o.board&&this.structural&&!o.cut&&this.holes<24){
+          pierce(o,hit.point);this.holes++;this.revision++;event.hole=true;
+          if(Math.abs(o.c[2])<.01)this.bore={board:o,at:[hit.point[0],hit.point[1],0]};
+          this.dust={at:hit.point,start:this.age};
+        }else if(o.board){
+          if(this.bore?.board===o)this.bore=null;
           this.removed++;this.revision++;o.removed=true;event.board=true;
           fracture(this,o,hit.point,d);
           this.dust={at:sub(hit.point,mul(d,.15)),start:this.age};
@@ -309,7 +396,17 @@ const Live = (() => {
         }
         let seed=(o.id+1)*131+this.removed;
         const r=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)-.5;
-        for(const strike of [hit,event.beyond]){
+        if(event.glass){
+          const width=o.h[0]>o.h[2]?0:2;
+          for(let i=0;i<65;i++){
+            const at=o.c.slice();at[width]+=2*r()*o.h[width];at[1]+=2*r()*o.h[1];
+            this.effects.push({at,h:[.044+.064*r(),.071+.086*r(),.003],glass:true,
+              velocity:add([r()*2,1+r()*3,r()*2],mul(d,.87)),axis:unit([r(),r(),r()]),
+              angle:width?1.57:0,spin:9+r()*22,floor:o.c[1]>5?4.91:.95,age:0,life:3+r(),
+              paint:[.35,.56,.61,2]});
+          }
+        }
+        for(const strike of event.glass?[]:[hit,event.beyond]){
           if(!strike)continue;
           const floor=strike.obj.c[1]-strike.obj.h[1]>4.85?4.91:.95;
           for(let k=0;k<(strike===hit&&o.board?36:7);k++){
@@ -319,6 +416,17 @@ const Live = (() => {
             paint:[.64,.35,.135,1]});
           }
         }
+        if(this.effects.length>600)this.effects.splice(0,this.effects.length-600);
+      }
+      if(this.tour){
+        const tour=this.tour;
+        const targets=[this.scene.frame.nodes[3].shaft.c,[8.60,3.34,0],[7.397,3.84,0]];
+        const match=[event.support,event.support,event.glass,event.hole];
+        if(!tour.target&&match[tour.index]){
+          Object.assign(tour,{target:targets[tour.index],yaw:this.yaw,pitch:this.pitch,
+            start:this.age+(tour.index===1?2.1:1.35)});
+          tour.index++;
+        }else this.tour=null;
       }
       this.last=event;
       if(!this.ammo)this.load();

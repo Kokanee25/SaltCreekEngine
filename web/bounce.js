@@ -34,7 +34,7 @@ function voxelRoom(scene){
   }
   const boards=[];
   for(const o of scene.objects){
-    if(o.board)boards.push(o);else stamp(o);
+    if(o.board||o.structural)boards.push(o);else if(!o.replaced)stamp(o);
   }
   const fixed=voxels.slice();
   function rebuild(){
@@ -156,14 +156,14 @@ function bounceVolume(gl,scene,program,quad,loc,main){
   gl.uniform4fv(loc(gather,'lamps[0]'),scene.lamps.subarray(0,8));
   let revision=-1,lastSun=-1,lastNight=-1,phase=0,transition=false;
   return (game,sun,setup,night,settled)=>{
-    if(revision!==game.revision){
+    if(revision!==game.revision||settled){
       gl.activeTexture(gl.TEXTURE0);
       gl.texSubImage3D(gl.TEXTURE_3D,0,0,0,0,grid.w,grid.h,grid.d,gl.RGBA,gl.UNSIGNED_BYTE,grid.rebuild());
       transition=revision!==-1;
       revision=game.revision;phase=0;
     }
     // The first samples can see timber still covering the opening. Take
-    // one more set against its resting shadows without restamping the wall.
+    // one more set with the final position of the balcony and its shadows.
     if(settled){phase=0;transition=true;}
     if(setup!==lastSun||night!==lastNight){phase=0;transition=false;lastSun=setup;lastNight=night;}
     gl.activeTexture(gl.TEXTURE15);

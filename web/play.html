@@ -48,9 +48,17 @@ footer{inset:auto var(--x) var(--y);display:flex;align-items:center;gap:15px}
 @media(max-width:520px){.touch footer{flex-direction:column;align-items:flex-end}.brand{font-size:14px}small{font-size:10px}.touch #guide{padding:9px 22px}#stats{letter-spacing:0}.keys{display:none}}
 #walk{display:none;position:fixed;bottom:var(--y);left:50%;transform:translateX(-50%);background:#20150ce6}
 #bounce{display:none}
+#meters{position:fixed;top:calc(var(--y) + 54px);right:var(--x);background:#150f0aeb;padding:13px 16px;pointer-events:none;border-left:2px solid var(--gold);font:14px/1.6 system-ui,sans-serif;font-variant-numeric:tabular-nums;min-width:190px}
+#meters div{display:flex;justify-content:space-between;gap:16px}
+#meters b{color:var(--gold)}
+#meters small{margin-top:6px;letter-spacing:.12em}
+#meter[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
+@media(max-height:500px){#meters{padding:7px 10px;line-height:1.3;font-size:12px;min-width:165px}#meters small{font-size:10px}}
+@media(max-width:410px){header{left:9px;right:9px}header button{min-width:36px;padding:0 6px}}
 #enter{position:fixed;left:50%;top:62%;transform:translateX(-50%);font-size:14px;color:#301c0c;background:#f6cf88;padding:0 24px;border-color:#ffdfa5;box-shadow:0 4px 12px #14090155}
 #enter:hover{background:#ffe0a4}
-.review #enter{display:none}
+#inside{position:fixed;bottom:27%;left:50%;transform:translateX(-50%);color:var(--gold);font-size:14px}
+.review #enter,.review #inside{display:none}
 @media(max-height:500px){#enter{top:59%}.touch #guide{bottom:8px;font-size:14px;max-width:45%}}
 .review #bounce{display:block}
 .review #walk{display:block}
@@ -67,16 +75,19 @@ footer{inset:auto var(--x) var(--y);display:flex;align-items:center;gap:15px}
 <header>
 <div class="brand"><small>Salt Creek · 1882</small>The Occidental</div>
 <div id="stats"></div>
+<button id="meter" aria-pressed="false" title="Performance and structural load (P)">Stats</button>
 <button id="bounce" title="Toggle indirect lighting (G)" aria-pressed="true">Bounce on</button>
 <button id="light" title="Switch lighting (L)">☀ Day</button>
 <button id="views" title="Cycle reference views (V)">Views</button>
 <button id="lock">Capture mouse</button>
 <button id="reset" aria-label="Reset scene" title="Reset scene (T)">↻</button>
 </header>
+<aside id="meters" hidden></aside>
 <svg id="reticle" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1v6m0 10v6M1 12h6m10 0h6" stroke="currentColor" stroke-width="1.6"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>
 <div id="feedback" class="small"></div>
 <div id="guide">Loading the Occidental…</div>
 <button id="enter" title="Walk in and line up a shot (E)">Walk in</button>
+<button id="inside" hidden>View from inside</button>
 <footer>
 <div class="keys"><span><b>WASD</b> Walk</span><span><b>DRAG</b> Look</span><span><b>CLICK</b> Fire</span><span><b>R</b> Reload</span></div>
 <div id="ammo"><div id="rounds"></div><span id="count"></span></div>
@@ -90,6 +101,7 @@ footer{inset:auto var(--x) var(--y);display:flex;align-items:center;gap:15px}
 'use strict';
 /*counter.js*/
 /*backbar.js*/
+/*structure.js*/
 /*sim.js*/
 /*bounce.js*/
 /*light.js*/

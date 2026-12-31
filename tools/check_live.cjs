@@ -117,9 +117,28 @@ async function run(){
     await page.keyboard.press('KeyL');
     await page.waitForTimeout(450);
     assert.ok(await floorLight()<open-.05,'Sunbeam should vanish at night');
+    await page.goto(url+'#structure');
+    for(const [i,prompt] of ['first post','unsupported bay','shatter','pierce'].entries()){
+      await page.waitForFunction(s=>document.querySelector('#guide').textContent.includes(s),prompt);
+      assert.match(await page.locator('#feedback').innerText(),[/support/i,/support/i,/window/i,/wall board/i][i]);
+      await page.keyboard.press('Space');
+      await page.waitForFunction(n=>document.querySelector('#count').innerText===n+' / 6',5-i);
+    }
+    await page.locator('#inside').click();
+    await page.waitForTimeout(600);
+    const daylight=await brightness();
+    await page.keyboard.press('KeyL');
+    const dark=await brightness();
+    assert.ok(daylight>dark,'Daylight should reach the inside face');
+    await page.locator('#walk').click();
+    await page.locator('#meter').click();
+    await page.waitForFunction(()=>document.querySelector('#meters').textContent.includes('1 / 5'));
+    await page.locator('#reset').click();
+    await page.waitForFunction(()=>document.querySelector('#meters').textContent.includes('0 / 5'));
+    assert.match(await page.locator('#stats').innerText(),/6 POSTS/);
     assert.equal(await page.evaluate(()=>document.querySelector('canvas').getContext('webgl2').getError()),0);
     assert.deepEqual(errors,[]);
-    console.log('Passed camera, walk, fire, view persistence and reset');
+    console.log('Passed camera, walk, fire, balcony, glass, inside view, stats and reset');
   }finally{await browser.close();}
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});

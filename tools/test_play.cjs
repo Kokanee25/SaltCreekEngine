@@ -65,7 +65,7 @@ assert.ok(energy(...scene.lamps.slice(32,35))>150,'Hanging light illuminates the
 assert.equal(energy(13,1,14),0,'Far corner stays unlit');
 const html=fs.readFileSync('out/live/index.html','utf8');
 assert.ok(!html.includes('@MAPS@')&&!html.includes('@DATA@'));
-for(const script of ['counter','backbar','sim','bounce','light','finish','draw','input']){
+for(const script of ['counter','backbar','structure','sim','bounce','light','finish','draw','input']){
   const source=fs.readFileSync('web/'+script+'.js','utf8').replaceAll('\r\n','\n').trim();
   assert.ok(html.replaceAll('\r\n','\n').includes(source),'Check embedded '+script);
 }
@@ -115,7 +115,7 @@ const target=game.cast().obj;
 assert.ok(target.board && target.mat===23);
 const shot=game.fire();
 assert.ok(shot.board && shot.hit.obj===target);
-assert.deepEqual(scene.objects.filter(o=>o.removed),[target]);
+assert.deepEqual(scene.objects.filter(o=>o.removed&&!o.replaced),[target]);
 assert.equal(game.fire(),undefined,'Hammer cannot fire again immediately');
 assert.equal(game.ammo,5);
 assert.ok(game.timber.some(e=>e.board));
@@ -172,4 +172,48 @@ for(let i=0;i<6;i++){
 assert.ok(game.ammo===0 && game.reload>0 && game.removed===0);
 ticks(60);
 assert.equal(game.ammo,6);
-console.log('Passed entrance, guided shot, timber settling, gap, collision, reset, cooldown and reload checks');
+const {nodes,spans,parts}=scene.frame;
+const original=parts.map(o=>o.record.slice());
+assert.equal(nodes.length,6);assert.equal(spans.length,5);
+game.structural=true;game.reset();
+function crossDeck(){
+  game.pos=[5.46,.95,-1.28];game.yaw=Math.PI*.5;ticks(50,1);
+  return game.pos[0];
+}
+assert.ok(crossDeck()>7.4,'Clear route across the porch');
+game.reset();ticks(30);
+assert.equal(game.cast().obj,nodes[2].shaft);
+assert.ok(game.fire().support);
+ticks(190);
+assert.ok(spans[2].a<-.35&&spans[2].b===0&&!spans[2].fall);
+assert.ok(spans[1].b<-.35&&spans[3].a===0);
+assert.equal(game.cast().obj,nodes[3].shaft);
+assert.ok(game.fire().support);ticks(210);
+assert.ok(spans[2].fall&&spans[2].a< -2&&spans[2].b<spans[2].a-.4,
+  'Unsupported bay lands against the bench and the lower porch');
+assert.equal(spans.filter(b=>b.fall).length,1);
+assert.ok(!spans.some(b=>b.awake)&&game.timber.every(f=>f.sleep));
+assert.ok(parts.every(o=>o.record.every(Number.isFinite)));
+const pane=game.cast().obj;
+assert.equal(pane.mat,4);
+assert.ok(game.fire().glass&&pane.removed&&game.effects.filter(f=>f.glass).length===65);
+ticks(170);
+const plank=game.cast().obj;
+assert.ok(plank.board&&game.fire().hole&&plank.cut.length>2&&!plank.removed);
+ticks(70);
+assert.ok(game.cast().distance>10,'See through the cut');
+game.aimAt([7.397,3.48,0]);
+assert.equal(game.cast().obj,plank,'Adjacent wood stays solid');
+assert.ok(crossDeck()<6.12,'Fallen section obstructs the same route');
+game.reset();
+assert.ok(!plank.cut&&!pane.removed&&!game.timber.length&&nodes.every(n=>!n.failed));
+parts.forEach((o,i)=>assert.deepEqual(o.record,original[i]));
+assert.ok(data.equals(Buffer.from(buffer)),'Moving parts never rewrite the export');
+// Loss of two separated supports must not trigger a scripted collapse.
+game.look(.01,0);
+for(const i of [1,3]){
+  game.aimAt(nodes[i].shaft.c);
+  assert.ok(game.fire().support);ticks(180);
+}
+assert.ok(!spans.some(b=>b.fall));
+console.log('Passed entrance, breach, independent supports, collapse, debris collision, glass, bore and reset checks');

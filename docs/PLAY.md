@@ -1,5 +1,28 @@
 # The Occidental in real time
 
+## Balcony test
+
+Append `#structure` to the hosted or local game URL. In landscape, tap **Fire** after each new prompt. On desktop use **Space** or click. The guide waits for the player to shoot and aims at the next target. Walk or drag to take over. Reset with **T** or **↻**.
+
+1. Break the first post. Watch both beams that share it.
+2. Break the adjacent post. The unsupported middle bay drops and comes to rest against the porch and bench. Try approaching it along the boardwalk.
+3. Shoot the window behind the fallen rail. The frame remains after the glass breaks.
+4. Pierce the wall. Select **View from inside** and switch the light to see the difference. **Return to game** brings you back to the street.
+
+Two separated supports should cause sag without collapse. Try this after reset by dragging to aim manually. In this mode a first hit on an intact board cuts a small opening. A later strike on the remaining wood breaks the board. Up to 24 cuts are available per reset. The regular walk-in route still splits a board on the first hit.
+
+**Stats** or **P** shows mean browser frame interval, CPU time for fixed simulation steps per frame and draw submissions across all passes. Active bodies counts moving balcony sections, loose timber and small fragments. The scene file size measures the packed input. JS heap is an optional browser estimate. Neither reports total process or GPU memory.
+
+### How the structure works
+
+`web/structure.js` joins five exported front beams to six posts. The end returns stay anchored. The continuous deck and three rails are split at the beam ends. Each bay carries its balusters. A missing bearing leaves a damped spring at that end. Removing both lets gravity act on both endpoints. Contact impulses use the point of contact along the span. The porch, fixed furnishings and resting timber can arrest the fall. Once settled, a bay stops stepping. Its transformed collision bounds remain active.
+
+Moving sections update sun shadows. While facing the facade from outside, the front panes sample a planar reflection of the porch. The interior view estimates scattering along the sun ray through the latest front cut and uses the shadow map for visibility. The diffuse voxel grid is too coarse to resolve individual holes. Broken glass uses short-lived triangular fragments.
+
+This is a localized model with tuned failure rules. One hit releases a test post, the deck and rail stay joined, and each bay rotates in one plane. Contacts use approximate bounds and can overlap. The rest of the building remains fixed. The test does not predict real construction failure.
+
+## Walk-in wall test
+
 Choose **Walk in** or **E** at the starting point. The guided route uses the usual movement and collision checks. It turns to face the boards between the east windows. Wait for the firing prompt and shoot once. Look for the dust at the split, the changing shadow, the glint on the floor and the longer piece rocking as it lands. Try the sun/moon control after the wood settles. Walk, look or shoot to interrupt the route at any time.
 
 Opening the game at `#breach` selects east daylight from the street. The guided walk selects the same light. It leaves the trigger under player control. To replay, reset and select **Walk in** again.
@@ -74,4 +97,4 @@ The shot removes one board from the collision grid and continues to the next sol
 
 The sun map redraws the old and new shadow footprints during motion. Diffuse probes refresh after impact and again when the wood settles. While facing the east wall inside the main room, the renderer uses the rear mirror buffer for a floor reflection at one third resolution. It includes the moving pieces. The curved bar reflections update for the wall opening and settled timber. The lamp atlas tracks the opening only.
 
-Collision and stairs are approximate. Loose wood can overlap other objects and does not obstruct walking or later shots. Doors, glass, posts and furniture stay fixed. Structural collapse, general rigid body contacts, material ballistics, saves and NPCs remain outside the prototype. Node checks cover the guided shot, repeatable settling and a walkable gap. The optional browser check samples the lit floor before and after damage and at night.
+Collision and stairs are approximate. In the balcony test, tall piles of resting wood obstruct walking. Small chips and glass do not. Loose wood does not stop subsequent shots. General rigid body contacts, material ballistics, saves and NPCs remain outside the prototype. Node checks cover independent supports, the blocked boardwalk, repeatable settling, the through-hole, reset and a walkable gap. The optional browser check exercises both guides, including daylight and lamplight.

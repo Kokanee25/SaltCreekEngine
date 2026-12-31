@@ -1,5 +1,11 @@
 # SaltCreekEngine
 
+## Front balcony · four-shot test
+
+Open the playable HTML with `#structure` at the end of the URL. Fire when each prompt appears. The first two shots remove neighboring posts, the third breaks the window and the fourth pierces a board. Select **View from inside** for the light shaft. **Stats** or **P** shows frame and simulation times, draw calls, active bodies, scene size and JavaScript heap where available.
+
+Move or drag to interrupt the guide. Try knocking out two separated posts to see how location changes the outcome. **↻** or **T** restores the test. This experiment covers the five front balcony bays. [Controls and physical limits](docs/PLAY.md).
+
 ## Walk into the Occidental · real-time lighting
 
 **Shoot through the east wall.** Select **Walk in** or press **E** at the road. When the crosshair turns gold between the east windows and the walk stops, press **Space**, click or tap **Fire**. Watch the shadow move over the floorboards as the two pieces land. Toggle **L** to check the opening in lamplight. Use **T** or **↻** to try again. Move or drag during the walk to take over.
