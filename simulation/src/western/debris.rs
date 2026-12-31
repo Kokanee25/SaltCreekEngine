@@ -119,6 +119,62 @@ impl Instance<'_> {
         }
     }
 
+    /// Experimental full-length split at a recorded impact. Fracture work
+    /// is J/m² of new crack plane, supplied explicitly until calibrated.
+    /// Split across the wider transverse dimension, retaining the grain axis.
+    pub fn split_from_hit(&mut self, hit: usize, work_per_area: f32) -> bool {
+        assert!(work_per_area.is_finite() && work_per_area > 0.);
+        let Some(h) = self.hits.get(hit) else {
+            return false;
+        };
+        let i = h.member;
+        let m = &self.b.members[i];
+        if !m.timber || self.state[i].gone() {
+            return false;
+        }
+        let mut width = (m.axis + 1) % 3;
+        let mut thick = (m.axis + 2) % 3;
+        if m.size[width] < m.size[thick] {
+            std::mem::swap(&mut width, &mut thick)
+        }
+        let work = m.size[m.axis] * m.size[thick] * work_per_area;
+        let energy = (h.before - h.after) as f32;
+        let cut = 0.5 * (h.entry[width] + h.exit[width]);
+        let half = 0.5 * m.size[width];
+        if energy < work || half - cut.abs() < 0.005 || m.weight <= 0. {
+            return false;
+        }
+        let mass = (m.weight / 9.81) as f32;
+        let basis = self.b.rotation * m.basis;
+        let origin = self.b.translation + self.b.rotation * m.center;
+        let normal = basis.col(width);
+        let left = (half + cut) / (2. * half);
+        // Equal and opposite impulses. Spend at most 1% of surplus energy.
+        let reduced = mass * left * (1. - left);
+        let impulse = (0.02 * (energy - work) * reduced).sqrt();
+        for sign in [-1., 1.] {
+            let mut size = m.size;
+            size[width] = half - sign * cut;
+            let kg = mass * size[width] / m.size[width];
+            self.pieces.push(Piece {
+                source: i,
+                group: vec![],
+                tick: self.tick,
+                size,
+                mass: kg,
+                center: origin + normal * (cut + sign * half) * 0.5,
+                basis,
+                linear: normal * (sign * impulse / kg),
+                angular: Vec3::ZERO,
+            });
+        }
+        self.state[i].broken = true;
+        self.failures.push((self.tick, i));
+        self.changes.push(i);
+        self.round(true);
+        true
+    }
+
     pub(super) fn separate(&mut self, i: Id, cut: f64) {
         let m = &self.b.members[i];
         let mass = m.weight / 9.81;

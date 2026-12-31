@@ -326,3 +326,41 @@ fn repeated_hits_extend_a_blind_bore_without_double_charging() {
     let total: f64 = h.impacts().iter().map(|hit| hit.before - hit.after).sum();
     assert!((total - 1200.).abs() < 0.01);
 }
+
+#[test]
+fn grain_split_keeps_length_mass_and_momentum() {
+    let b = fixture(false).placed(Vec3::new(3., 2., 4.), Mat3::from_rotation_z(0.8), 1);
+    let i = b.index("beam").unwrap();
+    let mut h = b.spawn();
+    h.step(Some(Ray(Vec3::new(0., 1.02, -1.), Vec3::Z)));
+    assert!(!h.split_from_hit(0, 1e6));
+    assert!(h.split_from_hit(0, 100.));
+    assert!(!h.split_from_hit(0, 100.));
+    assert_eq!(h.losses().count(), 2);
+    let p = h.pieces();
+    assert_eq!(p.len(), 2);
+    let mass = p[0].mass + p[1].mass;
+    assert!((mass - 200. / 9.81).abs() < 1e-5);
+    let com = (p[0].center * p[0].mass + p[1].center * p[1].mass) / mass;
+    assert!(com.distance(b.world_box(i).0) < 1e-5);
+    assert!((p[0].linear * p[0].mass + p[1].linear * p[1].mass).length() < 1e-5);
+    for (part, width) in p.iter().zip([0.07, 0.03]) {
+        assert!(part.size.abs_diff_eq(Vec3::new(2., width, 0.02), 1e-6));
+        assert_eq!(part.basis, b.world_box(i).1);
+    }
+}
+
+#[test]
+fn grain_split_skips_non_timber_and_slivers() {
+    for (wood, y) in [("iron", 1.), ("glass", 1.), ("framing", 1.049)] {
+        let (mut rows, mut mat, graph) = fixture_data("beam");
+        rows[2]["wood"] = json!(wood);
+        mat["wood_parameters"][wood] = mat["wood_parameters"]["framing"].clone();
+        let b = import(rows, mat, graph);
+        let mut h = b.spawn();
+        h.step(Some(Ray(Vec3::new(0., y, -1.), Vec3::Z)));
+        assert_eq!(h.impacts().len(), 1);
+        assert!(!h.split_from_hit(0, 1.));
+        assert!(h.failures().is_empty());
+    }
+}
