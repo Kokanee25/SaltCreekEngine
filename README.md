@@ -1,6 +1,103 @@
 # SaltCreekEngine
 
+## What runs the game
+
+**The playable prototype runs in JavaScript and WebGL 2.** Rust imports the building and exports its scene. The native CPU and Vulkan renderers make reference images. Neither runs the game loop. The desktop package runs a storage trial.
+
+The intended desktop engine is a fixed-step Rust simulation with a real-time wgpu raster renderer. Both still need to be built. The [runtime boundary and benchmark](docs/RUNTIME.md) explain what can transfer, what has to be replaced, and how to test the current prototype.
+
+For the repeatable browser test, open the playable export with `?bench=milestone#building` appended to its URL. Keep the tab in front for three trials. The page shows the results and offers a local JSON download.
+
+## Compare room lighting at fixed exposure
+
+In local Chrome, capture the same four cameras from two exports with the J exposure switch. Use the original 1280 × 720 JPEGs from [the native study](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-11-1) as references. Pick a fresh output directory for the combined gallery.
+
+```text
+node tools/pictures.cjs --fixed --width 1280 --views lamplight,counter,saloon,gallery --game path/to/baseline.html --reference path/to/native --out out/base
+node tools/pictures.cjs --fixed --width 1280 --views lamplight,counter,saloon,gallery --reference path/to/native --out out/candidate
+node tools/compare_light.cjs --gallery out/comparison out/base out/candidate
+```
+
+For a control capture add `--direct` to switch off indirect illumination. Score standalone runs with `node tools/compare_light.cjs out/base out/candidate`. Each view divides the unmasked image into 144 squares of 80 × 80 pixels. Decode sRGB, average linear relative luminance in each square, floor at 0.001 and take log base two. Error is the mean absolute difference in stops. Bias is the signed mean, and spatial error subtracts that per-view bias first. All views have equal weight. This compares displayed brightness including the material response, lighting, filtering and changes in dressing. These cameras are development references, not an independent validation set.
+
+The WebGL light grid combines the luminance-weighted first moment of returning rays with the receiver normal. The sky fraction occupies the remaining channel. Daylight rays reach about 13 metres, with a shorter range at night. Late sun uses the native study's warmer light in direct shading, the light grid and reflections. The grid still averages colour over directions and can leak at thin partitions.
+
+## Lighting and motion
+
+Start with `#interior` and press **Q** to cycle Performance, High and Cinematic. **P** displays the current setting and frame timings. A URL can select a preset, for example `?quality=high#interior`.
+
+- Performance is the default. It uses adaptive resolution and single-frame filtering while walking.
+- High uses larger planar reflections and reprojects previous colour using the current depth and the two camera transforms. It rejects mismatched depth, strong colour changes, hands, camera cuts, lighting edits and active damage. It adds two RGBA8 textures at the working resolution. Moving objects lack per-object motion vectors.
+- Cinematic also keeps the full canvas within the device pixel budget and uses half-resolution reflection targets. It can run slowly on integrated graphics.
+
+The eight-phase light grid now records the direction of incoming light and the fraction of rays reaching open sky alongside coloured indirect light. Both respond to damaged timber. This is a coarse 45 cm grid with 15 cm occupancy, so narrow cuts still rely on direct sun and the separate bullet shaft. Reflected geometry receives sun shadows. Lamp atlases soften with blocker distance. The moving wick drives the visible flame, light pool and reflected light. Volumetric dust samples the sun shadow map. The two counter lamps have depth maps, while secondary lamps use the shared approximate light field.
+
+Locked review views use the mean wick power, fixed dust time and eight subpixel samples. To check the walk, run `node tools/check_quality.cjs` after repacking. Run `node tools/check_skylight.cjs` to measure the resolved sky and bounce fields before and after a wall shot, then verify reset. This GPU readback runs only in the test. Measure the presets on the target device. Fixed images cannot establish frame rate or motion quality.
+
+## Exposure in the Occidental
+
+Walk in from the road with **E**. Look from the doorway towards the bar, then back towards the street. Press **J** to compare automatic and fixed exposure. **L** changes between daylight and lamps. **M** still controls mouse capture.
+
+The GPU samples a centre-weighted grid of 144 points in the linear scene before glare and tone mapping. The meter averages log luminance and limits the adjustment to −0.42 through +0.82 stops. It adapts faster towards bright scenes than dark ones. Fixed review views meter immediately and hold exposure during the eight samples. For lighting comparisons use **J** to keep the same exposure between variants. The meter adjusts the whole frame and cannot recover clipped highlights from an 8-bit scene buffer.
+
+## The Occidental from floor to ceiling
+
+Start the playable build with `#millwork` to see the new woodwork. Use `#interior` to walk up to the counter. Press **L** to switch lighting. **Views** cycles through the original nine cameras, then **Millwork**, **Footrail**, **Service**, **Canopy** and **Daylight**.
+
+The folded linen uses a fixed mesh and receives both wick and sun shadows. Bottle shapes and label angles vary deterministically. Glass colour and liquid depth attenuate the captured room light in the two close-up bottles. Shelf glass uses a simpler approximation. The cloth and the contents of bottles are visual details with no independent simulation.
+
+The six-metre counter and four mirrored cases retain the original layout and collision volumes. The new panels, trim, drawer fronts, overhead coffers, hand-lettered glass, floor grilles and countertop items are instanced details. They do not each simulate or break apart. The four spittoons share one turned mesh. Their collision shapes and the shelf bottles move with their visual placement. Selected new props cast shadows. The small room capture supplies approximate reflections on brass, bottles and floorboards. It can miss nearby objects.
+
+Use `python tools/play.py --repack` with an existing scene, then `node tools/test_play.cjs` and `node tools/check_live.cjs`. With a local copy of the nine-camera interior build and the earlier Vulkan JPEGs, the following command produces a private comparison folder.
+
+```text
+node tools/pictures.cjs --views millwork,service,footrail,canopy,lamplight,counter,daylight,saloon --before path/to/interior.html --match-cameras --reference path/to/native --out out/millwork
+```
+
+`--match-cameras` adds the new positions and focus settings to the older build in memory. The gallery offers path-traced comparisons only where the original study used the same camera. The new millwork is absent from those originals. Fixed views get eight samples once settled. Moving cameras use a single frame, adaptive resolution and smaller planar reflection targets.
+
+## Walk the lamplit interior
+
+Open the playable export with `#interior` to start in the aisle. Walk toward the bottles, move sideways and look down at the counter. **L** switches to daylight, **G** toggles indirect light and **T** resets the walk. On touch screens use the stick, drag to look and tap **Lamps**. The normal entrance and structural trials keep their own starting points.
+
+The moving camera gets the same lamp shadows, warm varnish reflections, depth-tested scattering and diffuse light as the fixed views. During the eight lighting updates, surfaces return a bounded fraction of the previous probe estimate. This approximates additional bounces. The grid can leak light through thin objects, and the two lamp halos use screen depth. The detailed counter uses a local reflection capture. Close-up depth of field and stationary edge smoothing are reserved for the review cameras.
+
+For a three-way comparison, provide the original JPEGs from [the Vulkan study](https://github.com/Kokanee25/SaltCreekEngine/releases/tag/native-11-1) in a local folder. After building, run `node tools/pictures.cjs --views lamplight,counter,saloon,gallery --reference path/to/native --before path/to/previous.html --out out/interior`. The left side of the slider switches between the original path-traced picture and the previous build. The right side shows the current WebGL capture. The cameras match, though some props and finishes differ between builds. The original JPEGs stay at their source resolution. Keep review output local or on an owner-only site.
+
+## Render pictures locally
+
+Open the playable export, choose **Views** and press **Save photo** to download a JPEG of the game camera without the controls. The photo uses the current canvas resolution. Let the camera settle for a second after moving. **L** switches between daylight and lamps.
+
+For a repeatable batch, use Node 20+, a locally available Playwright installation and Chrome. From this directory, run `node tools/pictures.cjs` after building the playable file. It opens the local HTML in offline browser contexts and writes four 1920 × 1080 pictures and a self-contained review folder to `out/pictures/`. Open its `index.html` to review the shots or launch the game. No cloud account is required. Keep this generated folder out of Git.
+
+- Build the game with `python tools/play.py` or use `python tools/play.py --repack` after shader edits if the compiled scene is already present.
+- Use `node tools/pictures.cjs --game path/to/occidental.html` with an existing playable export. A previous build with the same cameras can be supplied with `--before path/to/previous.html` to enable the comparison slider.
+- For a different shot list, try `--views street,saloon,lamplight,bar,counter,whiskey,detail,lamp,gallery`. Choose `--width 960`, `1280`, `1920` or `2560` and a separate folder with `--out`.
+- For machines without working graphics acceleration, `node tools/pictures.cjs --software --out out/cpu-photo` requests SwiftShader for one 960 × 540 street picture. Use this only with trusted local builds. CPU rendering can take minutes per shot and make the computer sluggish.
+
+These are captures from the same WebGL renderer as the playable game. Fixed review cameras accumulate subpixel samples to smooth edges after light and reflection updates settle. Movement or a lighting edit invalidates that history. The Performance preset uses single-frame filtering during the walk. The independent Vulkan path tracer below provides a separate reference.
+
+## Shoot a support
+
+Open the playable export with `#strain`. Start with **Side** and fire once at the marked post. Watch the shared beam ends dip, listen for the joints slipping, then follow the deck down to the boardwalk. **Front** and **Gallery** reset the saloon and aim at different bearings. Drag or move to take your own shot. **Overview** keeps the damage in place.
+
+The long balcony, short balcony and gallery use the same graph and hit tests. The first shot deliberately severs the targeted shaft to expose the structural response. [Model details and controls](docs/PLAY.md).
+
+## Whole-building stress test
+
+Open the playable HTML with `#building`. **Cut corner** releases 15 supports at the saloon entrance. Check the roof from above, then **Release all** to remove the remaining ground-level supports. Reset and try **Walk** to damage individual posts and boards. **Stats** shows live timings, peak moving sections and the surviving frame's maximum load relative to its simulated capacity.
+
+This experiment models 208 connected assemblies over a fixed foundation and ground deck. It uses approximate load sharing and debris contacts. [Controls, model limits and repeatable benchmark](docs/PLAY.md).
+
+## Front balcony · four-shot test
+
+Open the playable HTML with `#structure` at the end of the URL. Fire when each prompt appears. The first two shots remove neighboring posts, the third breaks the window and the fourth pierces a board. Select **View from inside** for the light shaft. **Stats** or **P** shows frame and simulation times, draw calls, active bodies, scene size and JavaScript heap where available.
+
+Move or drag to interrupt the guide. Try knocking out two separated posts to see how location changes the outcome. **↻** or **T** restores the test. This experiment covers the five front balcony bays. [Controls and physical limits](docs/PLAY.md).
+
 ## Walk into the Occidental · real-time lighting
+
+**Shoot through the east wall.** Select **Walk in** or press **E** at the road. When the crosshair turns gold between the east windows and the walk stops, press **Space**, click or tap **Fire**. Watch the shadow move over the floorboards as the two pieces land. Toggle **L** to check the opening in lamplight. Use **T** or **↻** to try again. Move or drag during the walk to take over.
 
 [**Download the playable HTML from Releases**](https://github.com/Kokanee25/SaltCreekEngine/releases) · [Controls and build instructions](docs/PLAY.md) · [Build again](https://github.com/Kokanee25/SaltCreekEngine/actions/workflows/play.yml)
 
@@ -8,7 +105,9 @@ Open `occidental.html` in a desktop browser with WebGL 2. Hold **W** for six sec
 
 Press **2** for the lamplit bar or **3** for a close look at the glass chimney, brass and counter. **L** switches between sun and lamplight during play or review. **G** or the **Bounce** button in a review view toggles indirect light. Check the wood under the counter and the wall beside the windows. The indirect light updates as boards come down. **Escape** returns to the spot where you were playing. Touch users can cycle the same cameras with **Views**.
 
-**One square metre of the Occidental.** Press **6** at the bar, **7** for the whiskey or **8** for the coins. Drag to orbit and scroll to zoom. These views use the same real-time scene as the walk-through.
+**One square metre of the Occidental.** Press **6** at the bar, **7** for the whiskey, **8** for the coins or **9** for the lamp. Drag to orbit and scroll to zoom. These views use the same real-time scene as the walk-through.
+
+Watch the window frames sweep across the lamp chimney as you orbit. Switch lighting with **L** and allow six frames for the new reflection to settle. Compare the broken highlights on the wood with the sharper reflections in the glass. **3** looks down the row of wall lamps.
 
 This first-person prototype uses the Rust saloon builder and a real-time browser renderer. The images below are offline lighting studies.
 

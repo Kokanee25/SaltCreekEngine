@@ -34,7 +34,7 @@ function voxelRoom(scene){
   }
   const boards=[];
   for(const o of scene.objects){
-    if(o.board)boards.push(o);else stamp(o);
+    if(o.board||o.structural)boards.push(o);else if(!o.replaced)stamp(o);
   }
   const fixed=voxels.slice();
   function rebuild(){
@@ -52,23 +52,32 @@ function bounceVolume(gl,scene,program,quad,loc,main){
     precision highp float;
     precision highp int;
     uniform highp sampler3D voxels,field;
-    uniform highp sampler2D history;
+    ${probeLookup}
     uniform highp sampler2DShadow shades,lanterns;
     uniform vec4 lamps[2];
     uniform float night,phase;
-    out vec4 result;
+    layout(location=0) out vec4 result;
+    layout(location=1) out vec4 openings;
+    uniform highp sampler2D previousSky;
     ${sunProjection}
     ${lampVisibility}
     vec4 at(vec3 p){
       return textureLod(voxels,(p+vec3(1.5,0.,1.2))/(vec3(textureSize(voxels,0))*.15),0.);
     }
-    vec3 traceProbe(vec3 origin,vec3 ray){
+    vec3 traceProbe(vec3 origin,vec3 ray,inout float skyFraction){
       vec3 p=origin;
-      for(int j=0;j<54;j++){
+      int steps=night<.5?96:54;
+      for(int j=0;j<steps;j++){
         p+=ray*.137;
         if(p.x<-.18||p.z<-.18||p.x>13.02||p.y>8.45||p.z>20.98||p.y<.3){
           vec3 sky=mix(vec3(.21,.173,.118),vec3(.39,.56,.88),smoothstep(-.3,.45,ray.y));
-          return sky*mix(1.,.046,night);
+          // Save the direction and solid angle of actual openings. The
+          // ground outside contributes reflected light but sees no sky.
+          float open=smoothstep(-.32,.12,ray.y)*step(.3,p.y);
+          skyFraction+=open;
+          // An open ray sees a daylight hemisphere rather than the
+          // low energy of the old short-range miss approximation.
+          return mix(sky*vec3(1.58,1.38,1.15),sky*.041,night);
         }
         vec4 surface=at(p);
         if(surface.a<.5)continue;
@@ -83,7 +92,7 @@ function bounceVolume(gl,scene,program,quad,loc,main){
         float nl=max(0.,dot(n,normalize(solar)));
         if(night<.5&&nl>0.){
           vec3 s=sunlight(p)*.5+.5;
-          flux+=vec3(3.34,2.84,2.32)*nl*texture(shades,s);
+          flux+=sunEnergy*nl*texture(shades,s);
         }
         vec4 f=textureLod(field,p/(vec3(textureSize(field,0))*.16),0.);
         float light=f.a*f.a*4.*(.17+max(0.,dot(n,f.rgb*2.-1.)));
@@ -94,6 +103,14 @@ function bounceVolume(gl,scene,program,quad,loc,main){
             lamps[i].w/(.145+1.1*d+.109*d*d);
         }
         flux+=vec3(1.,.515,.209)*mix(.18,.73,night)*light;
+        // Feed the previous phase's diffuse field back through the
+        // reflecting surface. Skip the old atlas on every reset. Limit
+        // the return to avoid runaway gain at bright, thin partitions.
+        if(phase>.5){
+          vec3 returned=bounceAt(p+n*.19);
+          // Compress bright returns by a common factor to preserve hue.
+          flux+=.79*returned/(1.+.72*max(returned.r,max(returned.g,returned.b)));
+        }
         return min(surface.rgb*flux,vec3(2.4));
       }
       return mix(vec3(.112,.101,.091),vec3(.027,.016,.009),night);
@@ -102,7 +119,10 @@ function bounceVolume(gl,scene,program,quad,loc,main){
       vec2 pix=floor(gl_FragCoord.xy);
       float layer=floor(pix.x/30.)+floor(pix.y/18.)*8.;
       vec3 origin=(vec3(mod(pix,vec2(30.,18.)),layer)+.5)*.45-vec3(.9,0.,.45);
-      if(at(origin).a>.5){result=vec4(0.);return;}
+      if(at(origin).a>.5){result=vec4(0.);openings=vec4(.5,.5,.5,0.);return;}
+      float skyFraction=0.;
+      vec3 first=vec3(0.);
+      const vec3 Y=vec3(.2126,.7152,.0722);
       // Eight interleaved sets of eight equal-area directions. Deterministic
       // across camera changes. Only damage or a light change restarts gathering.
       vec3 rgb=vec3(0.);
@@ -110,13 +130,26 @@ function bounceVolume(gl,scene,program,quad,loc,main){
         float i=float(k)*8.+phase;
         float y=(i+.5)/32.-1.,a=i*2.39996323;
         vec3 ray=vec3(vec2(cos(a),sin(a))*sqrt(1.-y*y),y).xzy;
-        rgb+=traceProbe(origin,ray);
+        vec3 incident=traceProbe(origin,ray,skyFraction);
+        rgb+=incident;
+        first+=ray*dot(incident,Y);
       }
       rgb/=8.;
+      first/=8.;
+      skyFraction/=8.;
       if(phase>.5){
-        vec3 prev=texelFetch(history,ivec2(pix),0).rgb;
-        rgb=mix(prev*prev*1.8,rgb,1./(phase+1.));
+        vec4 last=texelFetch(previousSky,ivec2(pix),0);
+        vec3 prev=texelFetch(indirect,ivec2(pix),0).rgb;
+        prev=prev*prev*1.8;
+        // Decode before averaging. Equal weights for a dim and a bright
+        // direction would let an unlit wall cancel a sunlit floor.
+        float w=1./(phase+1.);
+        first=mix((last.rgb*255.-128.)/127.*dot(prev,Y),first,w);
+        skyFraction=mix(last.a,skyFraction,w);
+        rgb=mix(prev,rgb,w);
       }
+      vec3 dir=first/max(.0001,dot(rgb,Y));
+      openings=vec4((128.+127.*clamp(dir,-1.,1.))/255.,skyFraction);
       result=vec4(sqrt(rgb/1.8),1.);
     }`);
   function texture(unit,target){
@@ -134,46 +167,68 @@ function bounceVolume(gl,scene,program,quad,loc,main){
   // without showing a noisy eight-ray estimate over the entire saloon.
   const resolve=program(quad,`#version 300 es
     precision highp float;
-    uniform highp sampler2D currentLight;
+    uniform highp sampler2D currentLight,currentSky;
     out vec4 result;
-    void main(){result=texelFetch(currentLight,ivec2(gl_FragCoord.xy),0);}
+    void main(){
+      ivec2 p=ivec2(gl_FragCoord.xy);
+      result=p.y<108?texelFetch(currentLight,p,0):texelFetch(currentSky,p-ivec2(0,108),0);
+    }
   `);
   gl.useProgram(resolve);gl.uniform1i(loc(resolve,'currentLight'),15);
-  const targets=[0,1,2].map(()=>{
+  gl.uniform1i(loc(resolve,'currentSky'),14);
+  // Pack both fields into the displayed atlas so the material pass
+  // still fits WebGL 2's sixteen fragment texture units.
+  const targets=[0,1,2].map(i=>{
     const tex=texture(15,gl.TEXTURE_2D),fb=gl.createFramebuffer();
-    gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,240,108);
+    gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,240,i===2?216:108);
     gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
     gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
+    let sky;
+    if(i!==2){
+      sky=texture(14,gl.TEXTURE_2D);
+      gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,240,108);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT1,gl.TEXTURE_2D,sky,0);
+      gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);
+    }
     if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Probe atlas unavailable');
-    return {tex,fb};
+    return {tex,fb,sky};
   });
   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
   gl.useProgram(main);gl.uniform1i(loc(main,'indirect'),15);
   gl.useProgram(gather);
-  for(const [name,unit] of Object.entries({voxels:0,field:14,shades:10,lanterns:11,history:15})){
+  for(const [name,unit] of Object.entries({voxels:0,previousSky:13,field:14,shades:10,lanterns:11,indirect:15})){
     gl.uniform1i(loc(gather,name),unit);
   }
   gl.uniform4fv(loc(gather,'lamps[0]'),scene.lamps.subarray(0,8));
   let revision=-1,lastSun=-1,lastNight=-1,phase=0,transition=false;
-  return (game,sun,setup,night)=>{
-    if(revision!==game.revision){
+  return (game,sun,setup,night,settled,energy)=>{
+    if(revision!==game.revision||settled){
       gl.activeTexture(gl.TEXTURE0);
       gl.texSubImage3D(gl.TEXTURE_3D,0,0,0,0,grid.w,grid.h,grid.d,gl.RGBA,gl.UNSIGNED_BYTE,grid.rebuild());
       transition=revision!==-1;
       revision=game.revision;phase=0;
     }
+    // The first samples can see timber still covering the opening. Take
+    // one more set with the final position of the balcony and its shadows.
+    if(settled){phase=0;transition=true;}
     if(setup!==lastSun||night!==lastNight){phase=0;transition=false;lastSun=setup;lastNight=night;}
     gl.activeTexture(gl.TEXTURE15);
     if(phase>=8){gl.bindTexture(gl.TEXTURE_2D,targets[2].tex);return;}
     gl.bindTexture(gl.TEXTURE_2D,targets[phase%2].tex);
+    gl.activeTexture(gl.TEXTURE13);
+    gl.bindTexture(gl.TEXTURE_2D,targets[phase%2].sky);
     gl.disable(gl.DEPTH_TEST);gl.useProgram(gather);
+    gl.uniform3fv(loc(gather,'sunEnergy'),energy);
     gl.uniform3fv(loc(gather,'solar'),sun);gl.uniform1f(loc(gather,'night'),night);
     gl.uniform1f(loc(gather,'phase'),phase);
     const dst=targets[(++phase)%2];
     gl.bindFramebuffer(gl.FRAMEBUFFER,dst.fb);
     gl.viewport(0,0,240,108);gl.bindVertexArray(null);
     gl.drawArrays(gl.TRIANGLES,0,3);
-    gl.bindFramebuffer(gl.FRAMEBUFFER,targets[2].fb);gl.bindTexture(gl.TEXTURE_2D,dst.tex);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,targets[2].fb);
+    gl.viewport(0,0,240,216);
+    gl.activeTexture(gl.TEXTURE14);gl.bindTexture(gl.TEXTURE_2D,dst.sky);
+    gl.activeTexture(gl.TEXTURE15);gl.bindTexture(gl.TEXTURE_2D,dst.tex);
     gl.useProgram(resolve);
     if(transition&&phase<8){
       gl.enable(gl.BLEND);
