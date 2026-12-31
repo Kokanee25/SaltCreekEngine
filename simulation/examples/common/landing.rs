@@ -34,10 +34,18 @@ pub fn run() {
         &serde_json::to_vec(&materials).unwrap(),
         &serde_json::to_vec(&graph).unwrap(),
     );
-    for (toughness, should_break) in [(3000., true), (3000000., false)] {
-        let engine = contacts::Engine::new(
-            &json!({"boxes":[],"ground":[],"speed":1.5,"toughness":toughness}),
-        );
+    for (toughness, should_break, limit, split) in [
+        (3000., true, None, false),
+        (3000000., false, None, false),
+        (3000000., false, Some(1e6), false),
+        (3000000., false, Some(0.1), true),
+        (3000., true, Some(0.1), true),
+    ] {
+        let mut context = json!({"boxes":[],"ground":[],"speed":1.5,"toughness":toughness});
+        if let Some(v) = limit {
+            context["group_break_j_kg"] = json!(v);
+        }
+        let engine = contacts::Engine::new(&context);
         let mut w = engine.create(&b);
         let mut h = b.spawn();
         h.release(&[b.index("support").unwrap()]);
@@ -51,7 +59,23 @@ pub fn run() {
             w.feedback(&mut h);
             if t < 20 {
                 assert_eq!(h.struck(), 0);
+                assert!(!h.pieces()[1].retired);
             }
+        }
+        assert_eq!(h.pieces()[1].retired, split);
+        if split {
+            let children: Vec<_> = h
+                .pieces()
+                .iter()
+                .filter(|p| p.group.is_empty() && matches!(b.id(p.source), "a" | "b"))
+                .collect();
+            assert_eq!(children.len(), 2);
+            assert_ne!(children[0].source, children[1].source);
+            assert!((children[0].mass + children[1].mass - 100.).abs() < 0.001);
+            assert!(children
+                .iter()
+                .all(|p| p.center.y < 1. && p.linear.is_finite()));
+            assert_eq!(h.dropped(), 2);
         }
         let target = b.index("target").unwrap();
         assert_eq!(h.struck(), usize::from(should_break));
@@ -61,6 +85,9 @@ pub fn run() {
         );
         assert!(!h.pending());
         assert_eq!(h.residual(), (0, 0));
-        println!("toughness={toughness} impact_breaks={}", h.struck());
+        println!(
+            "toughness={toughness} split={split} impact_breaks={}",
+            h.struck()
+        );
     }
 }

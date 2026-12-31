@@ -183,6 +183,9 @@ pub fn run() {
         }
         let mut accounted = vec![0u8; b.len()];
         for piece in h.pieces() {
+            if piece.retired {
+                continue;
+            }
             if piece.group.is_empty() {
                 accounted[piece.source] += 1;
             }

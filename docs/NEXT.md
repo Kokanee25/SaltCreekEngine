@@ -13,7 +13,7 @@ Salt Creek stays in Godot. This experiment asks whether the same damage and dest
 - [x] T1 Material tests cover 12 named resistance entries (including glass and iron) plus six fallback materials. All 36 combinations of legacy and explicit tables passed. Partial tables fail explicitly.
 - [x] T2 Finite cylindrical bores pass reverse, offset and blind-hole tests. Three successive shots cut through one test piece. All 14 archived impacts still matched. Ray queries only, no voxel spall or visible mesh cuts yet.
 - [x] T3 Opt-in split at a shot divides a rotated beam into 70 and 30 mm strips along the original grain. Length, mass, centre and net momentum passed. The threshold needs calibration and cracks currently run the full length.
-- [ ] T4 Impact breakup
+- [x] T4 Jolt passed five landing cases in both solver modes. The 100 kg pair separates on hard landings with an explicit group_break_j_kg threshold in the contact input. The original compound retires once. Omit the setting for the rigid baseline.
 - [ ] T5 Elastic balcony
 - [ ] T6 Progressive joint failure
 - [ ] T7 Sleeping structures and memory

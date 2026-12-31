@@ -25,6 +25,8 @@ impl Stream {
 
 #[derive(Clone, Debug)]
 pub struct Piece {
+    /// A split compound retains its launch slot for replay identity only.
+    pub retired: bool,
     pub source: usize,
     /// Whole members sharing a rigid transform. Empty for snapped fragments.
     pub group: Vec<usize>,
@@ -79,6 +81,7 @@ impl Instance<'_> {
             removed += group.len();
             let (center, _, size) = self.b.world_box(root);
             self.pieces.push(Piece {
+                retired: false,
                 source: root,
                 group,
                 tick: self.tick,
@@ -119,6 +122,55 @@ impl Instance<'_> {
         }
     }
 
+    /// Replace a detached compound with its original members, at the current
+    /// body origin. Velocities use the post-solver motion, never the incoming
+    /// impact energy a second time. No new structural failures are recorded.
+    pub fn disassemble(
+        &mut self,
+        slot: usize,
+        origin: Vec3,
+        rotation: Mat3,
+        velocity: Vec3,
+        spin: Vec3,
+    ) -> bool {
+        let Some(parent) = self.pieces.get_mut(slot) else {
+            return false;
+        };
+        if parent.retired || parent.group.len() < 2 {
+            return false;
+        }
+        let weight: f64 = parent.group.iter().map(|&i| self.b.members[i].weight).sum();
+        if weight <= 0. || parent.group.iter().any(|&i| self.b.members[i].weight <= 0.) {
+            return false;
+        }
+        let mut com = Vec3::ZERO;
+        let mut children = Vec::with_capacity(parent.group.len());
+        for &i in &parent.group {
+            let (at, basis, size) = self.b.world_box(i);
+            let share = (self.b.members[i].weight / weight) as f32;
+            let center = origin + rotation * (at - parent.center);
+            com += center * share;
+            children.push(Piece {
+                source: i,
+                group: vec![],
+                retired: false,
+                tick: self.tick,
+                size,
+                mass: parent.mass * share,
+                center,
+                basis: rotation * basis,
+                linear: velocity,
+                angular: spin,
+            });
+        }
+        for p in &mut children {
+            p.linear += spin.cross(p.center - com)
+        }
+        parent.retired = true;
+        self.pieces.extend(children);
+        true
+    }
+
     /// Experimental full-length split at a recorded impact. Fracture work
     /// is J/m² of new crack plane, supplied explicitly until calibrated.
     /// Split across the wider transverse dimension, retaining the grain axis.
@@ -157,6 +209,7 @@ impl Instance<'_> {
             size[width] = half - sign * cut;
             let kg = mass * size[width] / m.size[width];
             self.pieces.push(Piece {
+                retired: false,
                 source: i,
                 group: vec![],
                 tick: self.tick,
@@ -181,6 +234,7 @@ impl Instance<'_> {
         let basis = self.b.rotation * m.basis;
         let center = self.b.translation + self.b.rotation * m.center;
         let intact = Piece {
+            retired: false,
             source: i,
             group: Vec::new(),
             tick: self.tick,

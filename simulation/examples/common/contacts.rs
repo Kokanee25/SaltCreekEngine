@@ -46,6 +46,7 @@ extern "C" {
     fn contacts_ready(w: Handle);
     fn contacts_ground(w: Handle, p: *const f32, h: *const f32, n: u32) -> i32;
     fn contacts_release(w: Handle, idx: u32) -> i32;
+    fn contacts_retire(w: Handle, idx: u32) -> i32;
     fn contacts_freeze(w: Handle, idx: u32) -> i32;
     fn contacts_step(w: Handle, out: *mut Pose, n: u32) -> i32;
 }
@@ -148,6 +149,7 @@ pub struct Engine {
     fast: bool,
     speed: f32,
     toughness: f32,
+    breakup: Option<f32>,
     context: Vec<(u32, Collider)>,
     ground: Vec<([f32; 3], Vec<f32>, u32)>,
     _single: PhantomData<Rc<()>>,
@@ -195,6 +197,11 @@ impl Engine {
             fast,
             speed,
             toughness,
+            breakup: v.get("group_break_j_kg").map(|x| {
+                let value = x.as_f64().unwrap() as f32;
+                assert!(value.is_finite() && value > 0. && speed > 0.);
+                value
+            }),
             context,
             ground,
             _single: PhantomData,
@@ -328,7 +335,7 @@ impl World<'_> {
         );
         self.rest(t);
     }
-    pub fn feedback(&self, h: &mut Instance) {
+    pub fn feedback(&mut self, h: &mut Instance) {
         assert!(self._engine.speed > 0.);
         let mut count = 0;
         // SAFETY: Jolt has finished. The world's buffer remains valid until
@@ -343,6 +350,34 @@ impl World<'_> {
             .filter(|hit| (hit.target as usize) < h.building().len())
             .map(|hit| (hit.target as usize, hit.joules, Vec3::from(hit.velocity)))
             .collect();
+        // Copy candidates before removing any body from the physics world.
+        if let Some(limit) = self._engine.breakup {
+            let candidates: Vec<_> = contacts
+                .iter()
+                .filter_map(|hit| {
+                    let i = hit.source as usize;
+                    let part = &h.pieces()[i];
+                    (part.group.len() > 1 && hit.joules >= limit * part.mass).then_some(i)
+                })
+                .collect();
+            for i in candidates {
+                let p = &mut self.poses[i];
+                if p.asleep >= 2 {
+                    continue;
+                }
+                if h.disassemble(
+                    i,
+                    Vec3::from(p.p),
+                    glam::Mat3::from_quat(Quat::from_array(p.q).normalize()),
+                    Vec3::from(p.v),
+                    Vec3::from(p.w),
+                ) {
+                    // SAFETY: slot i is live and the native step has returned.
+                    assert_eq!(unsafe { contacts_retire(self.ptr, i as u32) }, 1);
+                    p.asleep = 3;
+                }
+            }
+        }
         h.land(&hits, self._engine.toughness);
     }
     pub fn lost(&self) -> usize {
