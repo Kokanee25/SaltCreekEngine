@@ -2,7 +2,7 @@
 
 [Active development checklist](NEXT.md) · [Salt Creek system inventory](SYSTEMS.md) · [Collapse evidence](COLLAPSE.md)
 
-**Current phase · 02, structural physics and destruction.** The question is whether Rust and Western agree on every failure in three real buildings. The [headless comparison](COLLAPSE.md#collapse-investigation) is in progress. The native walk-through is still ahead. Salt Creek remains in Godot.
+**Current phase · 02, structural physics and destruction.** The question is whether Rust and Western agree on every failure in three real buildings. The [last comparison](COLLAPSE.md#collapse-investigation) left three differences to resolve. The next replay is on hold. Salt Creek remains in Godot.
 
 The first playable milestone is a single continuous action. Walk into the Occidental, shoot a real board and watch the opening change collision, shadows, reflected light and the load on its neighbours. A replay must explain which members fell and why.
 
@@ -38,6 +38,8 @@ Build on the 60 Hz simulation with stable entity and member IDs, seeded random s
 ### 02 Structural physics and destruction
 
 **Active** · Uses 01 · [Rust members](../simulation/src/western/mod.rs) · [Jolt contacts](CONTACTS.md)
+
+Western merged the [native load solver](https://github.com/Kokanee25/Western/pull/2327). Verification of the complete collapse still depends on [removing the round limit](https://github.com/Kokanee25/Western/issues/2326). Follow the [reference checks](NEXT.md#collapse-comes-first) before scoring a building.
 
 Import authored members and bearings. Resolve load transfer, support loss, fracture, falling groups, impacts and rest. First close the three [known discrepancies](NEXT.md#collapse-comes-first). Then finish one exported balcony with bending and progressive nail release against a rigid control. Later extend the same rules to glass, doors, furniture, masonry and blasts.
 

@@ -85,6 +85,12 @@ The first 429 failures matched. Rust added a landing break at tick 53. Western b
 
 Windows x64, Intel N100, Rust release, Jolt 5.5, headless. No GPU, browser, window, drawing buffer or gaming performance measurement. Both native modes passed five landing cases each, with two accepted hits per mode. A synthetic two-member study accepted an exact match and rejected a substituted ID at equal count, a shifted tick, a changed bearing, a busy reference queue and a hanging member. These controls check the comparison itself.
 
+### Reference validation
+
+Strict mode checks each case before simulating that release. Its own `tick_hz` must be 60. Event ticks must be ordered and inside the recording through `last_tick`. Several failures may share a tick. The final `broken_ids` snapshot must contain every logged failure exactly once, in any order. Historical diagnostics without `--require-collapse` remain available for older formats.
+
+The [public tests](../simulation/examples/common/study.rs) accept a 100-event recording with a reversed final list and reject a shortened window, a truncated log, the wrong clock and inconsistent final IDs. Run them with `cargo test --release --locked -p saltcreek-sim --example western_scale`. They exercise the reader without a Western export. A consistent file alone cannot establish that the game ran without a round limit. Verify the source revision and the Western test separately.
+
 ## Reproduce
 
 Build the [native host](CONTACTS.md#reproduce). The build runs the ordinary controls and a public synthetic two-block landing against a weak and a strong target, in both modes. The regression suite also exercises a 100-beam cascade.

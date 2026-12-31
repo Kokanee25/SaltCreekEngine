@@ -31,6 +31,82 @@ fn identical_totals_cannot_mask_a_different_collapse() {
     assert_eq!(first_difference(&want, &want[..1]), Some(1));
 }
 
+// The reference event log and the end-state snapshot come from separate
+// observations. Check both before treating either as a parity target.
+fn validate_reference(case: &Value) -> Result<(), &'static str> {
+    if case["tick_hz"] != 60 {
+        return Err("expected a 60 Hz recording");
+    }
+    let last = case["last_tick"]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or("invalid last tick")?;
+    let sequence = case["sequence"].as_array().ok_or("missing event log")?;
+    let mut logged = BTreeSet::new();
+    let mut previous = 0;
+    for event in sequence {
+        let tick = event["tick"].as_u64().ok_or("invalid event tick")?;
+        if tick < previous || tick > u64::from(last) {
+            return Err("event outside the ordered recording window");
+        }
+        previous = tick;
+        let id = event["id"].as_str().ok_or("missing event ID")?;
+        if !logged.insert(id) {
+            return Err("duplicate failure event");
+        }
+    }
+    let broken = case["broken_ids"]
+        .as_array()
+        .ok_or("missing final broken IDs")?;
+    if broken.len() != logged.len()
+        || broken
+            .iter()
+            .any(|id| !id.as_str().is_some_and(|id| logged.remove(id)))
+    {
+        return Err("final broken IDs disagree with the event log");
+    }
+    Ok(())
+}
+
+#[test]
+fn strict_reference_accepts_a_long_run_and_checks_its_final_state() {
+    use serde_json::json;
+    let events: Vec<_> = (0..100)
+        .map(|t| json!({"id":format!("member{t}"),"tick":t}))
+        .collect();
+    // The final snapshot has no ordering guarantee.
+    let ids: Vec<_> = events.iter().rev().map(|e| &e["id"]).collect();
+    let mut case = json!({"tick_hz":60,"last_tick":99,"sequence":events,"broken_ids":ids});
+    assert_eq!(validate_reference(&case), Ok(()));
+    case["last_tick"] = json!(64);
+    assert!(validate_reference(&case).is_err());
+    case["last_tick"] = json!(99);
+    case["sequence"].as_array_mut().unwrap().truncate(64);
+    assert!(validate_reference(&case).is_err());
+}
+
+#[test]
+fn strict_reference_rejects_malformed_clocks_and_member_lists() {
+    use serde_json::json;
+    let good = json!({"tick_hz":60, "last_tick":7, "broken_ids":["a", "b"],
+                      "sequence":[{"id":"a","tick":7},{"id":"b","tick":7}]});
+    assert_eq!(validate_reference(&good), Ok(()));
+    for (field, value) in [
+        ("tick_hz", json!(30)),
+        ("last_tick", json!(-1)),
+        ("broken_ids", Value::Null),
+        ("broken_ids", json!(["b", "b"])),
+        ("broken_ids", json!(["a", "c"])),
+        ("broken_ids", json!(["a", "b", "c"])),
+        ("sequence", json!([{"id":"a","tick":7},{"id":"b","tick":6}])),
+        ("sequence", json!([{"id":"a","tick":7},{"id":"a","tick":7}])),
+    ] {
+        let mut bad = good.clone();
+        bad[field] = value;
+        assert!(validate_reference(&bad).is_err(), "accepted {field}");
+    }
+}
+
 pub fn run() {
     let dir = PathBuf::from(std::env::args_os().nth(2).expect("lab export directory"));
     let bytes = |name: &str| std::fs::read(dir.join(format!("{name}.json"))).unwrap();
@@ -153,6 +229,10 @@ pub fn run() {
                 );
                 println!("continued={name}");
             }
+        }
+        if strict {
+            validate_reference(&c)
+                .unwrap_or_else(|why| panic!("invalid collapse reference in {name}: {why}"));
         }
         let names = input.as_array().unwrap();
         assert!(!names.is_empty());

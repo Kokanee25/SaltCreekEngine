@@ -4,7 +4,7 @@
 
 These six stages cover the first playable milestone and the decision on further development. Use the roadmap for long-term scope. The stage numbers below are local to this checklist.
 
-**Next action · Verify the Western build.** The [solver PR](https://github.com/Kokanee25/Western/pull/2327) and [uncapped collapse](https://github.com/Kokanee25/Western/issues/2326) must both reach Western main. Step 5 is on hold until Sean confirms both changes. Wait for that confirmation before exporting or replaying the three buildings.
+**Next action · Verify Western’s uncapped collapse.** The native solver has merged. [#2326](https://github.com/Kokanee25/Western/issues/2326) is still open. At [5dbe85a](https://github.com/Kokanee25/Western/commit/5dbe85af143d13b327aa33111399ef4730c94497), both the [queued](https://github.com/Kokanee25/Western/blob/5dbe85af143d13b327aa33111399ef4730c94497/src/structures/settle_queue.gd#L232) and [immediate](https://github.com/Kokanee25/Western/blob/5dbe85af143d13b327aa33111399ef4730c94497/src/structures/structure.gd#L2961) paths still stop at 64 rounds. Original Step 5 is on hold until Sean confirms both changes. Wait for that confirmation before exporting or replaying the three buildings.
 
 **Current milestone · Match all 12 structural cases.** The [archived comparison](COLLAPSE.csv) matched 9 of 12 failure sets and 7 of 12 sequences including timing. The fixes in [#36](https://github.com/Kokanee25/SaltCreekEngine/pull/36) still need the full comparison. Salt Creek stays in Godot.
 
@@ -19,7 +19,8 @@ Work down the list in order on one active branch. Check a box only with a linked
 **1A · Establish the reference**
 
 - [x] Reproduce the queue and impact bugs on small test cases. [PR #36](https://github.com/Kokanee25/SaltCreekEngine/pull/36) passed [Windows and Linux packaging](https://github.com/Kokanee25/SaltCreekEngine/actions/runs/53047806783) and [Jolt and replay checks](https://github.com/Kokanee25/SaltCreekEngine/actions/runs/53047806786) at [3d6c55e](https://github.com/Kokanee25/SaltCreekEngine/commit/3d6c55e76a461f6234cf8e319ada0c5fe42c0f9e). [What these controls prove](COLLAPSE.md#collapse-investigation).
-- [ ] Verify the native load solver from [#2324](https://github.com/Kokanee25/Western/issues/2324) is merged via [#2327](https://github.com/Kokanee25/Western/pull/2327). Record the merge commit.
+- [x] Verified the native load solver from [#2324](https://github.com/Kokanee25/Western/issues/2324) reached Western main through [PR #2327](https://github.com/Kokanee25/Western/pull/2327) at [5dbe85a](https://github.com/Kokanee25/Western/commit/5dbe85af143d13b327aa33111399ef4730c94497). The [native selection](https://github.com/Kokanee25/Western/blob/5dbe85af143d13b327aa33111399ef4730c94497/src/structures/structural_analysis.gd#L113) depends on the plugin and runtime settings. Record the actual solver used in each comparison.
+- [x] Check that the [strict reader](COLLAPSE.md#reference-validation) rejects conflicting clocks, truncated recordings and incorrect final member IDs. The [synthetic tests in #36](https://github.com/Kokanee25/SaltCreekEngine/pull/36/files) cover the reader only.
 - [ ] Verify [#2326](https://github.com/Kokanee25/Western/issues/2326) implements [Sean’s decision](https://github.com/Kokanee25/Western/issues/2323). Find a passing Western test that goes beyond 64 rounds and settles without a workaround.
 - [ ] After Sean confirms both, pin one Western revision containing both changes. Record the actual build and SaltCreekEngine commit. Export the Occidental, hotel and barber’s from that build. Keep captures, IDs and traces private.
 
