@@ -75,11 +75,13 @@ fn member(v: &Value, materials: &Value) -> Member {
         grounded: v["grounded"].as_bool().unwrap(),
         weight: num(&v["self_weight_N"]),
         capacity,
-        resistance: match wood {
-            "framing" => 55.,
-            "weathered_pine" => 42.,
-            _ => 120.,
-        },
+        resistance: materials["resistance_by_wood"][wood]
+            .as_f64()
+            .unwrap_or(match wood {
+                "framing" => 55.,
+                "weathered_pine" => 42.,
+                _ => 120.,
+            }),
         supports: vec![],
         incoming: vec![],
         touches: vec![],

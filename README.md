@@ -2,17 +2,25 @@
 
 An experiment with one playable WebGL 2 saloon, a headless Rust replay and two offline still studies. Salt Creek remains in Godot. A native playable build is outstanding.
 
-## Measured on the MINI S
+## Collapse through stability
+
+**[Three buildings compared with Western](docs/COLLAPSE.md)** · [12 test cases](docs/COLLAPSE.csv)
+
+When the only support broke, all 136 failures matched Western by member, order and tick. Unsupported assemblies now fall together. Their impacts broke eight members across the corner tests. All 12 tests settled. Nine matched the exact set of failed members and seven also matched order and timing. Both Occidental corners and the far hotel corner still differ in which members failed.
+
+The Rust queue runs until stable. Four Western captures used a local Godot harness to continue past the original 64-round limit. The tests used Western build 9079 and measured headless simulation outcomes only.
+
+## Earlier diagnostic runs on the MINI S
 
 **[Foundation contacts and 50-building test](docs/FOUNDATIONS.md)** · [All timings](docs/FOUNDATIONS.csv) · [Earlier contact test](docs/CONTACTS.md)
 
 With 50 Occidentals loaded, one collapse in fast mode took 2.30 ms p95 and 3.30 ms worst. A repeat measured 2.56 ms p95 and **11.31 ms worst**. With all 50 collapsing together, the repeat reached 169.38 ms worst and 526.67 MiB peak process memory. Each run used three trials on one Windows Intel N100 thread, headless.
 
-The default solver matched 116 of 159 final poses against Godot. Fast mode matched 109 and changed most sleep histories. Both matched 9 of 22 foundation fragments. **Contact parity and a reliable 4 ms ceiling remain open.**
+The default solver matched 116 of 159 final poses against Godot. Fast mode matched 109 and changed most sleep histories. Both matched 9 of 22 foundation fragments. This archived test ended structural failures at Western’s former queue limit. Its timings do not measure complete collapse or gaming performance.
 
 **[Western 9079 structural replay](docs/WESTERN-SCALE.md)** · [Measurements](docs/WESTERN-SCALE.csv)
 
-Rust reproduced 14 impacts, 90 corner failures by member and tick, 2,038 lost supports and 159 fragment launches. These earlier numbers stop at launch. On one Windows N100 thread, 50 independent Occidentals held 351,250 members in 277.65 MiB of model and state, 313.86 MiB peak process. Headless, no graphics or browser.
+In the archived valley replay, Rust reproduced 14 impacts, 90 corner failures by member and tick, 2,038 lost supports and 159 fragment launches. These earlier numbers stop at launch. On one Windows N100 thread, 50 independent Occidentals held 351,250 members in 277.65 MiB of model and state, 313.86 MiB peak process. Headless, no graphics or browser.
 
 | Active out of 50 | Worst impact ms | Worst corner ms |
 | ---: | ---: | ---: |

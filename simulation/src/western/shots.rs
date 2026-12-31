@@ -160,7 +160,6 @@ impl Instance<'_> {
             }
         }
         if !self.changes.is_empty() {
-            self.rounds = 0;
             self.round(true);
         }
     }
