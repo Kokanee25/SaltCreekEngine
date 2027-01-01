@@ -314,6 +314,15 @@ func _daylight() -> void:
 	if attrs:
 		attrs.auto_exposure_enabled = false
 	report["exposure"] = [env.tonemap_exposure,attrs.exposure_multiplier if attrs else 1.0]
+	if not OS.get_environment("OCC_SUN").is_empty():
+		var sun_study := GDScript.new()
+		sun_study.source_code = FileAccess.get_file_as_string(path.get_base_dir().path_join("sun/study.gd"))
+		if sun_study.reload()!=OK:
+			quit(16)
+			return
+		var fixture = sun_study.new()
+		await fixture.run(self,program,path,attrs)
+		return
 	if not OS.get_environment("OCC_BARWARE").is_empty():
 		await _barware(program,path,attrs)
 		return

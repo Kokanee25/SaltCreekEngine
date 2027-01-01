@@ -15,6 +15,7 @@ var program := GDScript.new()
 var timings := {}
 var board: Dictionary
 var report := {}
+var solar := PackedByteArray()
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -25,7 +26,8 @@ func vec(a: Array) -> Vector3:
 func make(passes: int):
 	var f = program.new()
 	f.moving = true
-	f.material_field = passes==8
+	f.sun_params = solar
+	f.material_field = passes==8 and solar.is_empty()
 	f.passes = passes
 	var stats: Dictionary = f.prepare(daylight,room,camera,Vector2i(640,360))
 	print("Stamp ",stats)
@@ -73,9 +75,15 @@ func save_atlas(f) -> void:
 	var bytes: PackedByteArray = f.rd.texture_get_data(f.atlas,0)
 	FileAccess.open(output.path_join("field.f16"),FileAccess.WRITE).store_buffer(bytes)
 
+func snapshot(f) -> void:
+	f.read_field()
+	if not solar.is_empty():
+		f.snapshot.append_array(f.rd.buffer_get_data(f.sun_field))
+
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	if args.size()!=2 or not DirAccess.dir_exists_absolute(args[1]):
+	var sun := args.size()==3 and args[2]=="--sun"
+	if (args.size()!=2 and not sun) or not DirAccess.dir_exists_absolute(args[1]):
 		quit(2)
 		return
 	output = args[1]
@@ -84,18 +92,34 @@ func _run() -> void:
 	if program.reload()!=OK:
 		quit(3)
 		return
-	var rows: Array = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
+	var input = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
+	var rows: Array = input.members if sun else input
+	if sun:
+		var d := vec(input.direction)
+		var e := vec(input.radiance)
+		if not d.is_normalized() or d.y<=0 or e[e.min_axis_index()]<=0 or not input.missing.is_empty():
+			quit(6)
+			return
+		solar = PackedFloat32Array([d.x,d.y,d.z,0.,e.x,e.y,e.z,0.]).to_byte_array()
+		report["direction"] = input.direction
+		report["energy"] = input.radiance
 	root.add_child(room)
 	root.add_child(camera)
 	for row in rows:
-		var b: Array = row.transform.basis
-		var pose := Transform3D(Basis(vec(b[0]),vec(b[1]),vec(b[2])),vec(row.transform.p))
+		var basis: Basis
+		if sun:
+			var q: Array = row.transform.q
+			basis = Basis(Quaternion(q[0],q[1],q[2],q[3]).normalized())
+		else:
+			var b: Array = row.transform.basis
+			basis = Basis(vec(b[0]),vec(b[1]),vec(b[2]))
+		var pose := Transform3D(basis,vec(row.transform.p))
 		var m := {"member_id":row.id,"broken":row.broken,"kind":row.kind,"wood":row.wood,
 			"size":vec(row.size),"transform":pose}
 		room.rows.append(m)
 		if row.id==BOARD:
 			board = m
-	if rows.size()!=7025 or board.is_empty() or board.broken:
+	if (rows.size()!=7025 and not sun) or board.is_empty() or board.broken:
 		quit(4)
 		return
 	report["device"] = RenderingServer.get_rendering_device().get_device_name()
@@ -106,7 +130,8 @@ func _run() -> void:
 	var atlas = await make(8)
 	for i in 8:
 		await measure(atlas,"atlas%d"%i)
-	RenderingServer.call_on_render_thread(save_atlas.bind(atlas))
+	if not sun:
+		RenderingServer.call_on_render_thread(save_atlas.bind(atlas))
 	RenderingServer.call_on_render_thread(atlas.read_field)
 	await frames(4)
 	report["intact"] = atlas.reading
@@ -124,7 +149,7 @@ func _run() -> void:
 		var row: Dictionary = field.damage(room)
 		await frames(2)
 		await measure(field,"board%d"%i)
-		RenderingServer.call_on_render_thread(field.read_field)
+		RenderingServer.call_on_render_thread(snapshot.bind(field))
 		await frames(4)
 		row["retraced"] = field.reading.retraced
 		if i==0:
@@ -135,12 +160,12 @@ func _run() -> void:
 	RenderingServer.call_on_render_thread(field.release)
 	var check = await make(1)
 	await measure(check,"removed")
-	RenderingServer.call_on_render_thread(check.read_field)
+	RenderingServer.call_on_render_thread(snapshot.bind(check))
 	await frames(4)
-	report["match"] = reference==check.snapshot and reference.size()==22880*48
+	report["match"] = reference==check.snapshot and reference.size()==22880*(144 if sun else 48)
 	report["gpu_ms"] = timings
 	RenderingServer.call_on_render_thread(check.release)
 	await frames(3)
-	FileAccess.open(output.path_join("replay.json"),FileAccess.WRITE).store_string(JSON.stringify(report,"  "))
+	FileAccess.open(output.path_join("solar-replay.json" if sun else "replay.json"),FileAccess.WRITE).store_string(JSON.stringify(report,"  "))
 	print("Completed ",report.match)
 	quit(0 if report.match and timings.size()==21 else 5)

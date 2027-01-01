@@ -32,6 +32,11 @@ var last_pose: Transform3D
 var first_frame := 0
 var material_field := false
 var atlas: RID
+var sun_params := PackedByteArray()
+var sun_field: RID
+var samples: RID
+var sample_bytes := 0
+var mode := 0
 
 func _init() -> void:
 	effect_callback_type = EFFECT_CALLBACK_TYPE_POST_OPAQUE
@@ -41,11 +46,17 @@ func _init() -> void:
 
 func prepare(path: String, building: Node3D, camera: Camera3D, size: Vector2i) -> Dictionary:
 	var trace := FileAccess.get_file_as_string(path.path_join("trace.glsl"))
+	if not sun_params.is_empty():
+		trace = trace.replace("#version 450","#version 450\n#define SUN_RETURN 1")
+		sample_bytes = (size.x >> 3)*(size.y >> 3)*64
 	if material_field:
 		trace = trace.replace("#version 450","#version 450\n#define MATERIAL_RECEIVERS 1")
 	sources.append(trace)
 	if not material_field:
-		sources.append(FileAccess.get_file_as_string(path.path_join("resolve.glsl")))
+		var resolve := FileAccess.get_file_as_string(path.path_join("resolve.glsl"))
+		if not sun_params.is_empty():
+			resolve = resolve.replace("#version 450","#version 450\n#define SUN_RETURN 1")
+		sources.append(resolve)
 	var then := Time.get_ticks_usec()
 	var cells := PackedInt32Array()
 	cells.resize(GRID.x*GRID.y*GRID.z)
@@ -80,7 +91,8 @@ func prepare(path: String, building: Node3D, camera: Camera3D, size: Vector2i) -
 	_camera(camera.global_transform,Vector2(k*float(size.x)/size.y,k))
 	generation = 1 if moving else 0
 	return {"skipped":skipped,"solid_cells":painted,"stamp_ms":(Time.get_ticks_usec()-then)*0.001,
-		"buffer_bytes":upload.size()+PROBES*48+(PROBES*16 if moving else 16),"probes":PROBES}
+		"buffer_bytes":upload.size()+PROBES*48+(PROBES*16 if moving else 16)
+			+ (PROBES*96+sample_bytes if sample_bytes else 0),"probes":PROBES}
 
 func _camera(pose: Transform3D, scale: Vector2) -> void:
 	var view := local_from_world*pose
@@ -90,7 +102,7 @@ func _camera(pose: Transform3D, scale: Vector2) -> void:
 		data.append_array([column.x,column.y,column.z,0.0])
 	data[15] = 1.0
 	data.append_array([scale.x,scale.y,lens_range.x,lens_range.y])
-	data.append_array([1.0 if moving and detail else 0.0,0.0,0.0,0.0])
+	data.append_array([1.0 if moving and detail else 0.0,float(mode),0.0,0.0])
 	params = data.to_byte_array()
 
 # Main thread, after a release. Keep the original stamp order so a broken
@@ -164,6 +176,9 @@ func _setup() -> void:
 	grid = rd.storage_buffer_create(upload.size(),upload)
 	field = rd.storage_buffer_create(PROBES*48)
 	history = rd.storage_buffer_create(PROBES*16 if moving else 16)
+	if sample_bytes>0:
+		sun_field = rd.storage_buffer_create(PROBES*96)
+		samples = rd.storage_buffer_create(sample_bytes)
 	if material_field:
 		var fmt := RDTextureFormat.new()
 		fmt.width = 26
@@ -204,9 +219,12 @@ func _trace_pass() -> void:
 		_uniform(2,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,history)]
 	if material_field:
 		bindings.append(_uniform(3,RenderingDevice.UNIFORM_TYPE_IMAGE,atlas))
-	_dispatch(0,bindings,
-		PackedInt32Array([done,passes,0,0,a.x,a.y,a.z,generation,h.x,h.y,h.z,
-			int(generation>1)]).to_byte_array(),Vector3i(26,20,44))
+	var batch := PackedInt32Array([done,passes,0,0,a.x,a.y,a.z,generation,h.x,h.y,h.z,
+		int(generation>1)]).to_byte_array()
+	if sun_field.is_valid():
+		bindings.append(_uniform(3,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,sun_field))
+		batch.append_array(sun_params)
+	_dispatch(0,bindings,batch,Vector3i(26,20,44))
 	done += 1
 	first_frame = frames+1
 
@@ -231,10 +249,15 @@ func _render_callback(_stage: int, render_data: RenderData) -> void:
 			var scene := render_data.get_render_scene_data()
 			var projection := scene.get_cam_projection()
 			_camera(scene.get_cam_transform(),Vector2(1.0/absf(projection.x.x),1.0/absf(projection.y.y)))
-		_dispatch(1,[_uniform(0,RenderingDevice.UNIFORM_TYPE_IMAGE,buffers.get_color_layer(0)),
+		var bindings: Array[RDUniform] = [_uniform(0,RenderingDevice.UNIFORM_TYPE_IMAGE,buffers.get_color_layer(0)),
 			_uniform(1,RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE,buffers.get_depth_layer(0)),
 			_uniform(2,RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE,buffers.get_texture("forward_clustered","normal_roughness")),
-			_uniform(3,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,field)],params,
+			_uniform(3,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,field)]
+		if sun_field.is_valid():
+			bindings.append(_uniform(4,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,sun_field))
+			bindings.append(_uniform(5,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,samples))
+			bindings.append(_uniform(6,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,grid))
+		_dispatch(1,bindings,params,
 			Vector3i(ceili(size.x/8.0),ceili(size.y/8.0),1))
 		frames += 1
 
@@ -283,6 +306,6 @@ func read_field() -> void:
 
 func release() -> void:
 	if rd:
-		for rid in [grid,field,history,nearest,atlas]+shaders:
+		for rid in [grid,field,history,nearest,atlas,sun_field,samples]+shaders:
 			if rid.is_valid():
 				rd.free_rid(rid)

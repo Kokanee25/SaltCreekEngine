@@ -5,6 +5,13 @@ mod study;
 
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "sun-reference") {
+        if let Err(e) = render::calibration::sun::run(&args[1..]) {
+            eprintln!("Sun reference failed: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if args.first().is_some_and(|a| a == "calibrate") {
         if let Err(e) = render::calibration::run(&args[1..]) {
             eprintln!("Calibration failed: {e}");
