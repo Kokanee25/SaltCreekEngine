@@ -39,6 +39,43 @@ var sample_bytes := 0
 var mode := 0
 var temporal := false
 var adaptive := false
+# Lighting 11 only. The comparison shaders and readbacks never run in the gate.
+var gate := false
+var gate_index := -1
+var gate_update
+var gate_mode := -1
+var gate_cpu := {}
+var gate_probes := {}
+
+func _gate_upload() -> void:
+	var next = gate_update
+	var carry := true
+	for key in next.geometry:
+		if geometry.get(key)!=next.geometry[key]:
+			carry = false
+	dirty.fill(0)
+	var lost := 0
+	for key in geometry:
+		if not next.geometry.has(key):
+			var bit: int = key.hash() & 1023
+			dirty[bit>>3] |= 1<<(bit&7)
+			lost += 1
+	gate_mode = 2 if carry and lost<=16 else 0
+	var a: PackedByteArray = next.solid_data.to_byte_array()
+	var b: PackedByteArray = next.bin_data.to_byte_array()
+	if a.size()>solid_capacity or b.size()>bin_capacity:
+		error = "Unexpected increase in geometry"
+		return
+	for pair in [[solids,a],[bins,b],[grid,next.upload],[removed,dirty]]:
+		if rd.buffer_update(pair[0],0,pair[1].size(),pair[1])!=OK:
+			error = "Board upload failed"
+			return
+	geometry = next.geometry
+	gate_update = null
+	done = 0
+
+var solid_capacity := 0
+var bin_capacity := 0
 var member_bits := false
 var cold_only := false
 var member_tags := {}
@@ -180,6 +217,9 @@ func temporal_pass(control := false) -> void:
 			items.append(_uniform(items.size(),RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,resource))
 		if temporal_frames==0 and not seed_light.is_empty():
 			mode_id = 2
+	if gate_mode>=0:
+		mode_id = gate_mode
+		gate_mode = -1
 	var push := (params if mode_id==0 else previous_camera).slice(0,80)
 	push.append_array(PackedInt32Array([sample_size.x,sample_size.y,mode_id,2]).to_byte_array())
 	var dims := Vector3i((sample_size.x+7)>>3,(sample_size.y+7)>>3,1)
@@ -395,6 +435,8 @@ func _setup() -> void:
 				removed = rd.storage_buffer_create(mask_stride(),dirty)
 				control_samples = rd.storage_buffer_create(sample_bytes)
 	if gather:
+		solid_capacity = solid_data.size()*4
+		bin_capacity = bin_data.size()*4
 		solids = rd.storage_buffer_create(solid_data.size()*4,solid_data.to_byte_array())
 		bins = rd.storage_buffer_create(bin_data.size()*4,bin_data.to_byte_array())
 		solid_data.clear()
@@ -459,9 +501,28 @@ func _render_callback(_stage: int, render_data: RenderData) -> void:
 	var size := buffers.get_internal_size()
 	if size == Vector2i.ZERO:
 		return
+	var stamp := gate and gate_index>=0
+	var tag := "solar-%d-"%gate_index
+	if gate:
+		collect()
+	if stamp:
+		rd.capture_timestamp(tag+"total-start")
+		if gate_update!=null:
+			var begin := Time.get_ticks_usec()
+			rd.capture_timestamp(tag+"upload-start")
+			_gate_upload()
+			rd.capture_timestamp(tag+"upload-end")
+			gate_cpu[gate_index] = (Time.get_ticks_usec()-begin)*.001
+			if error!="":
+				return
 	if done < passes:
+		if stamp:
+			gate_probes[gate_index] = done+1
+			rd.capture_timestamp(tag+"probes-start")
 		_trace_pass()
-	if done == passes:
+		if stamp:
+			rd.capture_timestamp(tag+"probes-end")
+	if done == passes or gate:
 		if material_field:
 			frames += 1
 			return
@@ -478,15 +539,29 @@ func _render_callback(_stage: int, render_data: RenderData) -> void:
 			bindings.append(_uniform(5,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,samples))
 			bindings.append(_uniform(6,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,grid))
 		if temporal:
+			if stamp:
+				rd.capture_timestamp(tag+"extract-start")
 			var extract := params.duplicate()
 			extract.encode_float(84,5.)
 			_dispatch(1,bindings,extract,Vector3i(ceili(size.x/8.0),ceili(size.y/8.0),1))
-			if adaptive:
+			if stamp:
+				rd.capture_timestamp(tag+"extract-end")
+				rd.capture_timestamp(tag+"trace-start")
+			if adaptive and not gate:
 				_compare()
 			else:
 				temporal_pass()
+			if stamp:
+				rd.capture_timestamp(tag+"trace-end")
+		if stamp:
+			rd.capture_timestamp(tag+"resolve-start")
+		if gate:
+			params.encode_float(88,float(passes)/float(done))
 		_dispatch(1,bindings,params,
 			Vector3i(ceili(size.x/8.0),ceili(size.y/8.0),1))
+		if stamp:
+			rd.capture_timestamp(tag+"resolve-end")
+			rd.capture_timestamp(tag+"total-end")
 		frames += 1
 
 func read_field() -> void:
