@@ -45,6 +45,7 @@ jobs:
           done
           /usr/bin/python3 -m unittest discover -s tools/occidental/daylight
           /usr/bin/python3 -m unittest discover -s tools/occidental/glass
+          /usr/bin/python3 -m unittest discover -s tools/occidental/counter
       - name: Test, package and smoke test the extracted build
         shell: bash
         run: |

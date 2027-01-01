@@ -93,6 +93,8 @@ The separate [Godot bar study](../tools/occidental/daylight/SURFACES.md) tests t
 
 The [glass lab](../tools/occidental/glass/README.md) exercises the Blender-to-Godot asset path with a whiskey bottle and tumbler. The room optics prototype adds a cached six-face reflection map, liquid absorption and two tabletop receivers. Its matched camera arcs cover one pair and one lighting state. Interactive liquids, transparent overlaps, refresh after damage, reliable occlusion and cost at bar scale remain open. The native renderer is separate.
 
+The [Godot counter study](../tools/occidental/counter/README.md) pairs a rounded slab with a scanned finish, wear at physical scale and an isolated planar reflection. The inspection area spans the bar width. The test leaves structural data and collisions untouched. Sharing maps across furnishings, streaming the finish and handling moving occluders remain open.
+
 Import glTF, scanned assets and Blender outputs with stable IDs, scale, tangent spaces and material assignments. Connect visual surfaces to physical species and thickness. Add texture compression, streaming, instancing, distance detail, decals and shader warm-up. Record provenance and licences.
 
 **Exit test.** Reimport a modified wall and verify that materials, damage and collisions follow surviving IDs. Inspect one square metre of the bar up close and at distance. Measure texture residency, upload spikes and first-use stalls.
