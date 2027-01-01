@@ -37,6 +37,11 @@ var sun_field: RID
 var samples: RID
 var sample_bytes := 0
 var mode := 0
+var temporal := false
+var temporal_frames := 0
+var previous_camera := PackedByteArray()
+var light_buffers: Array[RID] = []
+var sample_size := Vector2i.ZERO
 var gather := false
 var solid_data := PackedFloat32Array()
 var bin_data := PackedInt32Array()
@@ -83,13 +88,26 @@ func _pack_bins(buckets: Dictionary) -> void:
 			bin_data[pos] = id
 			pos += 1
 
-func gather_slice(first: int, count: int, voxel: bool, batches: int) -> void:
+func gather_slice(first: int, count: int, voxel: bool, batches: int, pipeline := 2) -> void:
 	var bindings: Array[RDUniform] = []
 	for resource in [samples,solids,bins,grid]:
 		bindings.append(_uniform(bindings.size(),RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,resource))
 	var push := sun_params.duplicate()
 	push.append_array(PackedInt32Array([first,sample_bytes>>6,int(voxel),batches]).to_byte_array())
-	_dispatch(2,bindings,push,Vector3i(count,1,1))
+	_dispatch(pipeline,bindings,push,Vector3i(count,1,1))
+
+func temporal_pass() -> void:
+	gather_slice(0,sample_bytes>>6,false,temporal_frames,3)
+	var old := temporal_frames%2
+	var items: Array[RDUniform] = [_uniform(0,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,samples),
+		_uniform(1,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,light_buffers[old]),
+		_uniform(2,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,light_buffers[1-old])]
+	for spatial in 2:
+		var push := (params if temporal_frames==0 else previous_camera).slice(0,80)
+		push.append_array(PackedInt32Array([sample_size.x,sample_size.y,int(temporal_frames>0),spatial]).to_byte_array())
+		_dispatch(4,items,push,Vector3i((sample_size.x+7)>>3,(sample_size.y+7)>>3,1))
+	previous_camera = params
+	temporal_frames += 1
 
 func _init() -> void:
 	effect_callback_type = EFFECT_CALLBACK_TYPE_POST_OPAQUE
@@ -111,7 +129,12 @@ func prepare(path: String, building: Node3D, camera: Camera3D, size: Vector2i) -
 			resolve = resolve.replace("#version 450","#version 450\n#define SUN_RETURN 1")
 		sources.append(resolve)
 	if gather:
-		sources.append(FileAccess.get_file_as_string(path.path_join("gather.glsl")))
+		var rays := FileAccess.get_file_as_string(path.path_join("gather.glsl"))
+		sources.append(rays)
+		if temporal:
+			sample_size = Vector2i(size.x>>3,size.y>>3)
+			sources.append(rays.replace("#version 450","#version 450\n#define TEMPORAL_RAYS 1"))
+			sources.append(FileAccess.get_file_as_string(path.path_join("temporal.glsl")))
 	var buckets := {}
 	var then := Time.get_ticks_usec()
 	var cells := PackedInt32Array()
@@ -151,7 +174,7 @@ func prepare(path: String, building: Node3D, camera: Camera3D, size: Vector2i) -
 	_camera(camera.global_transform,Vector2(k*float(size.x)/size.y,k))
 	generation = 1 if moving else 0
 	return {"skipped":skipped,"solid_cells":painted,"stamp_ms":(Time.get_ticks_usec()-then)*0.001,
-		"buffer_bytes":upload.size()+4*(solid_data.size()+bin_data.size())+PROBES*48+(PROBES*16 if moving else 16)
+		"buffer_bytes":upload.size()+(2*sample_bytes if temporal else 0)+4*(solid_data.size()+bin_data.size())+PROBES*48+(PROBES*16 if moving else 16)
 			+ (PROBES*96+sample_bytes if sample_bytes else 0),"probes":PROBES}
 
 func _camera(pose: Transform3D, scale: Vector2) -> void:
@@ -239,6 +262,9 @@ func _setup() -> void:
 	if sample_bytes>0:
 		sun_field = rd.storage_buffer_create(PROBES*96)
 		samples = rd.storage_buffer_create(sample_bytes)
+		if temporal:
+			for i in 2:
+				light_buffers.append(rd.storage_buffer_create(sample_bytes))
 	if gather:
 		solids = rd.storage_buffer_create(solid_data.size()*4,solid_data.to_byte_array())
 		bins = rd.storage_buffer_create(bin_data.size()*4,bin_data.to_byte_array())
@@ -322,6 +348,11 @@ func _render_callback(_stage: int, render_data: RenderData) -> void:
 			bindings.append(_uniform(4,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,sun_field))
 			bindings.append(_uniform(5,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,samples))
 			bindings.append(_uniform(6,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,grid))
+		if temporal:
+			var extract := params.duplicate()
+			extract.encode_float(84,5.)
+			_dispatch(1,bindings,extract,Vector3i(ceili(size.x/8.0),ceili(size.y/8.0),1))
+			temporal_pass()
 		_dispatch(1,bindings,params,
 			Vector3i(ceili(size.x/8.0),ceili(size.y/8.0),1))
 		frames += 1
@@ -371,6 +402,6 @@ func read_field() -> void:
 
 func release() -> void:
 	if rd:
-		for rid in [grid,field,history,nearest,atlas,sun_field,samples,solids,bins]+shaders:
+		for rid in [grid,field,history,nearest,atlas,sun_field,samples,solids,bins]+light_buffers+shaders:
 			if rid.is_valid():
 				rd.free_rid(rid)

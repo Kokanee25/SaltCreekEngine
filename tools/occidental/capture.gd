@@ -321,6 +321,14 @@ func _daylight() -> void:
 			quit(16)
 			return
 		var fixture = sun_study.new()
+		if OS.get_environment("OCC_TEMPORAL")=="1":
+			var walking := GDScript.new()
+			walking.source_code = FileAccess.get_file_as_string(path.get_base_dir().path_join("sun/walk.gd"))
+			if walking.reload()!=OK:
+				quit(27)
+				return
+			await walking.new().run(self,program,path,attrs,fixture)
+			return
 		await fixture.run(self,program,path,attrs)
 		return
 	if not OS.get_environment("OCC_BARWARE").is_empty():

@@ -79,7 +79,8 @@ void main() {
 #ifdef SUN_RETURN
     int mode=int(camera.detail.y);
     if(mode==0) return;
-    bool record=mode==2 && all(equal(at%8,ivec2(4)));
+    bool record=(mode==2 || mode==5) && all(equal(at%8,ivec2(4)));
+    if(mode==5 && !record) return;
     int index=at.x/8+size.x/8*(at.y/8);
     if(record) samples[index]=Sample(vec4(0),vec4(0),vec4(0),vec4(0));
     vec3 sun=vec3(0.);
@@ -96,6 +97,13 @@ void main() {
     vec3 vn=texelFetch(normals,at,0).xyz*2.-1.;
     if(dot(vn,vn)<.1) return;
     vec3 n=normalize(mat3(camera.local_from_eye)*vn);
+#ifdef SUN_RETURN
+    // Receiver extraction only. Run before tracing, without touching HDR.
+    if(mode==5){
+        samples[index]=Sample(vec4(x,1.),vec4(n,0.),vec4(0.),vec4(0.));
+        return;
+    }
+#endif
     vec3 coord=(x+.16*n)*2.-.5, f=fract(coord);
     ivec3 p=ivec3(floor(coord));
     vec3 light=vec3(0);

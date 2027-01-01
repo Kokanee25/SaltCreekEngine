@@ -25,10 +25,15 @@ def main():
     labs.add_argument("--calibrated", type=Path, help="Compare Lighting 04 against the fitted diffuse gains with the Counter 01 kit")
     labs.add_argument("--sun", type=Path, help="Lighting 06 with the locally built saltcreek-engine reference executable")
     labs.add_argument("--gather", type=Path, help="Lighting 07 surface gather and Rust reference executable")
+    labs.add_argument("--temporal", type=Path, help="Lighting 08 walkthrough and Rust reference executable")
     modes = ap.add_mutually_exclusive_group()
     modes.add_argument("--quick", action="store_true", help="Low resolution diagnostic pass")
     modes.add_argument("--software", action="store_true", help="Full-size visual checks with short sampling for CPU rendering")
     args = ap.parse_args()
+    if args.temporal:
+        if args.quick:
+            ap.error("The walkthrough requires full resolution")
+        args.sun = args.temporal
     if args.gather:
         args.sun = args.gather
     if args.calibrated:
@@ -55,6 +60,7 @@ def main():
         env["OCC_DAYLIGHT"] = str(HERE / "daylight") if args.daylight else ""
         env["OCC_MOTION"] = "1" if args.motion else "0"
         env["OCC_GATHER"] = "1" if args.gather else "0"
+        env["OCC_TEMPORAL"] = "1" if args.temporal else "0"
         env["OCC_SUN"] = str(args.sun.resolve(strict=True)) if args.sun else ""
         env["OCC_SURFACES"] = "1" if args.surfaces else "0"
         env["OCC_BARWARE"] = str(kit.resolve(strict=True)) if kit else ""
@@ -92,6 +98,10 @@ def main():
             script = HERE / study / "review.py"
         if args.calibrated:
             script = HERE / "calibration" / "review.py"
+        if args.temporal:
+            subprocess.run([sys.executable, str(HERE/"sun"/"walk.py"),str(dest),
+                            str(args.temporal.resolve())],check=True)
+            return
         if args.sun:
             script = HERE / "sun" / "review.py"
         subprocess.run([sys.executable, str(script), str(dest)], check=True)
