@@ -314,6 +314,9 @@ func _daylight() -> void:
 	if attrs:
 		attrs.auto_exposure_enabled = false
 	report["exposure"] = [env.tonemap_exposure,attrs.exposure_multiplier if attrs else 1.0]
+	if OS.get_environment("OCC_SURFACES")=="1":
+		await _surfaces(program,path,attrs)
+		return
 	if OS.get_environment("OCC_MOTION")=="1":
 		await _motion(program,path)
 		return
@@ -483,6 +486,62 @@ func _motion(program: GDScript, path: String) -> void:
 			cam.compositor = live
 			await _draw(2)
 			RenderingServer.call_on_render_thread(check.release)
+		FileAccess.open(out.path_join("metrics.json"),FileAccess.WRITE).store_string(JSON.stringify(report,"  "))
+	cam.compositor = null
+	await _draw(3)
+	RenderingServer.call_on_render_thread(effect.release)
+	await _draw(3)
+	print("OCC COMPLETE")
+	load("res://src/main/game_quit.gd").quit(self)
+
+# Lab 03. The same Lab 02 field and paused world serve all five captures.
+func _surfaces(program: GDScript, path: String, attrs: CameraAttributes) -> void:
+	var study := GDScript.new()
+	study.source_code = FileAccess.get_file_as_string(path.path_join("surfaces.gd"))
+	if study.reload()!=OK:
+		quit(5)
+		return
+	var surface = study.new()
+	report.method = "surfaces-v1"
+	_frame(BAR)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	await _draw(18)
+	paused = true
+	for actor in get_nodes_in_group("people"):
+		if actor is Node3D:
+			_edit(actor,"visible",false)
+	await _draw(10)
+	var effect = program.new()
+	effect.moving = true
+	report["initial"] = effect.prepare(path,b,cam,vp.size)
+	var live := Compositor.new()
+	live.compositor_effects = [effect]
+	cam.compositor = live
+	await _draw(11)
+	if effect.error!="" or effect.frames<1:
+		push_error("Lab 02 compositor unavailable")
+		quit(6)
+		return
+	var mark := undo.size()
+	for mode in ["lab2","materials","both","lighting","reset"]:
+		var changes := {}
+		if mode in ["materials","both"]:
+			changes = surface.materials(self)
+		if mode in ["lighting","both"]:
+			changes.merge(surface.lighting(self))
+		await _draw(8 if quick else 14)
+		await _capture("bar",mode,12.0)
+		var row: Dictionary = shots.back()
+		row["changes"] = changes
+		row["exposure"] = [env.tonemap_exposure,attrs.exposure_multiplier if attrs else 1.0]
+		row["automatic"] = attrs.auto_exposure_enabled if attrs else false
+		row["frame"] = effect.frames
+		row["generation"] = effect.generation
+		print("OCC surface ",mode," ",changes)
+		for lamp in added:
+			lamp.free()
+		added.clear()
+		_restore(mark)
 		FileAccess.open(out.path_join("metrics.json"),FileAccess.WRITE).store_string(JSON.stringify(report,"  "))
 	cam.compositor = null
 	await _draw(3)

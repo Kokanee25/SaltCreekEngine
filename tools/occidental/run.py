@@ -17,11 +17,12 @@ def main():
     labs = ap.add_mutually_exclusive_group()
     labs.add_argument("--daylight", action="store_true", help="Run the geometry-driven daylight lab")
     labs.add_argument("--motion", action="store_true", help="Run the camera and incremental lighting checks")
+    labs.add_argument("--surfaces", action="store_true", help="Compare the same bar with material and light changes isolated")
     modes = ap.add_mutually_exclusive_group()
     modes.add_argument("--quick", action="store_true", help="Low resolution diagnostic pass")
     modes.add_argument("--software", action="store_true", help="Full-size visual checks with short sampling for CPU rendering")
     args = ap.parse_args()
-    args.daylight = args.daylight or args.motion
+    args.daylight = args.daylight or args.motion or args.surfaces
     if args.daylight and args.software:
         ap.error("Daylight requires a Forward+ device. Use --quick for a short run.")
     if args.daylight:
@@ -39,6 +40,7 @@ def main():
                    OCC_QUICK="1" if args.quick else "0", OCC_SOFTWARE="1" if args.software else "0")
         env["OCC_DAYLIGHT"] = str(HERE / "daylight") if args.daylight else ""
         env["OCC_MOTION"] = "1" if args.motion else "0"
+        env["OCC_SURFACES"] = "1" if args.surfaces else "0"
         cmd = [str(exe), "--main-pack", str(pack), "--script", str(HERE / "capture.gd"),
                "--log-file", str(dest / "godot.log"), "--windowed", "--resolution", "640x360",
                "--rendering-driver", "vulkan", "--audio-driver", "Dummy", "--disable-vsync",
@@ -58,7 +60,7 @@ def main():
         if args.daylight and ("ERROR:" in shutdown or "WARNING:" in shutdown):
             print("Shutdown diagnostics after the last capture are recorded in run.log")
     if args.daylight:
-        reviewer = "motion.py" if args.motion else "review.py"
+        reviewer = "surfaces.py" if args.surfaces else "motion.py" if args.motion else "review.py"
         subprocess.run([sys.executable, str(HERE / "daylight" / reviewer), str(dest)], check=True)
     elif not args.quick:
         subprocess.run([sys.executable, str(HERE / "report.py"), str(dest)], check=True)

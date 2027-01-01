@@ -1,5 +1,7 @@
 # Occidental daylight lab
 
+[Lab 03 · Materials and light at the bar](SURFACES.md) · [Lab 02 · Camera motion and wall changes](#moving-daylight)
+
 The first question is whether changing the geometry changes the light received by the room. This is an opt-in Godot Forward+ experiment in the furnished Occidental from [Western 9079](https://github.com/Kokanee25/Western/releases/tag/build-9079). It runs inside the existing [capture harness](../capture.gd). It leaves Western's source, saves, native plugin and the [earlier spotlight study](../README.md) alone.
 
 ## Run locally
