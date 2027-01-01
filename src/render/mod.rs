@@ -1,5 +1,6 @@
 //! Offline Vulkan renderer. Coordinates are metres, +Y up, +Z into the lot.
 mod building;
+pub(crate) mod calibration;
 mod environment;
 mod gpu;
 pub(crate) mod live;

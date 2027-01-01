@@ -15,9 +15,9 @@ pub(super) struct Item {
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 pub(super) struct Node {
-    low: [f32; 3],
+    pub(super) low: [f32; 3],
     pub skip: u32,
-    high: [f32; 3],
+    pub(super) high: [f32; 3],
     pub leaf: u32,
 }
 #[derive(Default)]
