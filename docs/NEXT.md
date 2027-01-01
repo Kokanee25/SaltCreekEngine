@@ -16,7 +16,7 @@ Work down the list in order on one active branch. Check a box only with a linked
 
 ## Native runtime foundations
 
-Scope during the hold is the host, keyboard and mouse input, simulation clock and replay. [Build and run](../README.md#native-runtime-check) · [Tested changes and checks in PR #36](https://github.com/Kokanee25/SaltCreekEngine/pull/36/checks).
+Scope during the hold is the host, keyboard and mouse input, simulation clock and replay. [Build and run](../README.md#native-runtime-check) · [Runtime revision c76bb1d](https://github.com/Kokanee25/SaltCreekEngine/commit/c76bb1da75b288cda8c810c278ca9af2f127ebcc) · [Current PR checks](https://github.com/Kokanee25/SaltCreekEngine/pull/36/checks). The [first Ubuntu run](https://github.com/Kokanee25/SaltCreekEngine/actions/runs/53060930897/job/164305484699) passed headless and exposed a missing X11 keyboard library. The [package job](../.github/workflows/build.yml) installs it before running the hidden window.
 
 - [x] Connect a native window to the Rust member simulation. The [clock tests](../src/runtime/mod.rs) compare the same two shots at seven simulated wake rates from 24 to 240 Hz. They also cover a long stall, pause, reset, aiming and a second trigger while a round is in flight.
 - [x] Compare the [scripted desktop keys](../src/runtime/desktop.rs) with the [headless commands](../src/runtime/range.rs). Windows diagnostic run on the N100, no graphics. Both moved 1 m in the first 30 ticks. The board split into two pieces at tick 31. The backstop registered on ticks 32 and 62. No other member failed in 120 ticks. [Package check](../tools/package.py) repeats this from the extracted binary in CI.

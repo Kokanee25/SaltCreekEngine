@@ -14,7 +14,7 @@ cargo run --release --locked -- runtime --window-smoke
 cargo run --release --locked -- runtime
 ```
 
-The first command checks scripted input. The second creates a hidden native window and feeds the equivalent key presses to its bindings on the live clock. Both print JSON and fail on a different result. The third opens an interactive diagnostic window. Linux needs X11 or XWayland for windowed runs. For the extracted Windows package use `.\saltcreek-engine.exe runtime` from a terminal.
+The first command checks scripted input. The second creates a hidden native window and feeds the equivalent key presses to its bindings on the live clock. Both print JSON and fail on a different result. The third opens an interactive diagnostic window. Linux windowed runs need X11 or XWayland and the X11 keyboard library (`libxkbcommon-x11-0` on Ubuntu). For the extracted Windows package use `.\saltcreek-engine.exe runtime` from a terminal.
 
 Read the window title for position, aim, shots, hits and fragment count. The console lists each impact. From the starting position press Space once to split the board and hit the iron backstop. Fire again through the gap. Only the backstop should register. Press R to restore the board. WASD moves the camera, arrows aim, left click also fires, P pauses and Esc exits. Focus loss clears held controls.
 
