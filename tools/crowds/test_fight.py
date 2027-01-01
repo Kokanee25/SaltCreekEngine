@@ -68,6 +68,17 @@ class FightChecks(unittest.TestCase):
         fight = dict(style="cover", seed=1, perf={"worst": frames}, track=track)
         self.assertEqual(positions([fight]), [[2, 3]])
 
+    def test_shutdown_diagnostics(self):
+        profile = 'FIGHT_PROFILE {"t":1}\n'
+        ack = '[bridge] {"cmd":"quit","ok":true,"t":2}\n'
+        leak = 'ERROR: 13 resources still in use at exit'
+        with self.assertWarnsRegex(RuntimeWarning, "resources still in use"):
+            samples(profile + ack + leak)
+        with self.assertRaisesRegex(ValueError, "resources still in use"):
+            samples(profile + leak)
+        with self.assertRaisesRegex(ValueError, "SCRIPT ERROR"):
+            samples(profile + ack + "SCRIPT ERROR: failed")
+
     def test_nested(self):
         source = ["\tfirst()\n", "\tsecond()\n"]
         code = instrument(source.copy(), {"outer": (1, 2), "inner": (2, 2)})

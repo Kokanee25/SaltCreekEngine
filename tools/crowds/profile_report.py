@@ -5,11 +5,19 @@ import json
 from pathlib import Path
 from statistics import median
 import runpy
+import re
+import warnings
 
 
 def samples(log):
     rows, pairs = [], defaultdict(list)
+    quit_ack = False
     for line in log.splitlines():
+        if line.startswith('[bridge] {"cmd":"quit","ok":true,'):
+            quit_ack = True
+        if quit_ack and re.match(r"(ERROR: \d+ resources still in use at exit|WARNING: \d+ ObjectDB instances were leaked at exit)", line):
+            warnings.warn(line, RuntimeWarning)
+            continue
         if line.startswith(("SCRIPT ERROR:", "ERROR:")):
             raise ValueError(line[:150])
         if line.startswith("FIGHT_PROFILE "):
@@ -38,7 +46,9 @@ def paired(group, pairs):
         print("routes", sum(p["legs"] > 0 for p in pairs),
               "calls per arm", sum(p["calls"][0] for p in pairs),
               "overlap reads", [sum(p["reads"][a] for p in pairs) for a in (0, 1)])
-    print("slowest Western case, same input (us)", pairs[max(range(len(best)), key=lambda i: best[i][0])]["us"])
+    print("candidate faster", sum(b < a for a, b in best))
+    slowest = max(range(len(best)), key=lambda i: best[i][0])
+    print("slowest Western case, same input (us)", pairs[slowest]["us"])
     for arm, label in enumerate(("Western", "Rust" if group == "surface" else "reuse")):
         print(label, "median best ms", median(t[arm] for t in best),
               "total best ms", round(sum(t[arm] for t in best), 3),
@@ -58,6 +68,12 @@ def summary(folder, required, game_ms=None):
                 raise ValueError(f"Missing {name} pairs")
         for group, pairs in groups.items():
             paired(group, pairs)
+            if group == "reconstructed":
+                blocked = [p for p in pairs if not p["legs"]]
+                if blocked:
+                    counts = [p["calls"][0] for p in blocked]
+                    print("blocked searches, checks per arm", min(counts), "to", max(counts))
+                    paired("blocked", blocked)
         if "surface" in groups or "live" in groups:
             print("Extra calls inside measured frames. Excluding fight timings.")
             continue
