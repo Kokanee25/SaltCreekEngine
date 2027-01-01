@@ -47,16 +47,20 @@ func compare(data: Array, index: int) -> bool:
 			printerr("Voxel setup mismatch")
 			return false
 	var times := [[], []]
+	var cpu := [[], []]
 	var output: Array
 	for attempt in 3:
 		for step in 2:
 			var arm := (index + attempt + step) % 2
+			var before: int = native.thread_usec()
 			var start := Time.get_ticks_usec()
 			if arm == 0:
 				output = _cut_surface(arrays, fmt, xf, boxes, cell, size, masks, voxel, layer)
 			else:
 				output = native.cut(arrays, fmt, xf, boxes, cell, size, masks, voxel, layer)
-			times[arm].append(Time.get_ticks_usec() - start)
+			var elapsed := Time.get_ticks_usec() - start
+			cpu[arm].append(native.thread_usec() - before)
+			times[arm].append(elapsed)
 			if var_to_bytes(output) != gold:
 				printerr("Mismatch arm ", arm, " attempt ", attempt)
 				var reference: Array = bytes_to_var(gold)
@@ -70,7 +74,7 @@ func compare(data: Array, index: int) -> bool:
 				return false
 			output = []
 	var expected: Array = bytes_to_var(gold)
-	print("CUT ", JSON.stringify({"us": times, "hits": maxi(0, history.size() - 1), "layer": layer,
+	print("CUT ", JSON.stringify({"us": times, "cpu": cpu, "hits": maxi(0, history.size() - 1), "layer": layer,
 			"in": arrays[Mesh.ARRAY_VERTEX].size(), "bytes": gold.size(),
 			"out": 0 if expected.is_empty() else expected[Mesh.ARRAY_VERTEX].size()}))
 	return true

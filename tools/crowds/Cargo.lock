@@ -6,7 +6,9 @@ version = 4
 name = "crowd-lab"
 version = "0.1.0"
 dependencies = [
+ "glam 0.29.3",
  "godot",
+ "libc",
 ]
 
 [[package]]
@@ -14,6 +16,12 @@ name = "gdextension-api"
 version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a3763f374bb52743d5786f0da05fe73702bd0d324ca19a9ff1100e4f754038b0"
+
+[[package]]
+name = "glam"
+version = "0.29.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8babf46d4c1c9d92deac9f7be466f76dfc4482b6452fc5024b5e8daf6ffeb3ee"
 
 [[package]]
 name = "glam"
@@ -65,7 +73,7 @@ version = "0.5.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40ab630dbc7ce797f09eda29025ebadab1b700778c988ad19c47bddc51874a90"
 dependencies = [
- "glam",
+ "glam 0.32.1",
  "godot-bindings",
  "godot-cell",
  "godot-codegen",

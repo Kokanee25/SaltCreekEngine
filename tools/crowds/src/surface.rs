@@ -171,42 +171,6 @@ fn faces(masks: VarDictionary) -> Result<Vec<Face>, &'static str> {
         .collect()
 }
 
-// Delegate the off-face solid test to the same VoxelMember instance. No
-// precomputed occupancy answers or substitutes are passed to the candidate.
-fn wood(
-    member: &mut Gd<Object>,
-    method: &StringName,
-    center: Point,
-    normal: Point,
-    h: f32,
-    overlay: bool,
-) -> bool {
-    let g = vector(center);
-    let n = vector(normal);
-    let mut runs = |origin: Vector3, dir: Vector3| {
-        member
-            .call(
-                method,
-                &[origin.to_variant(), dir.to_variant(), (2. * h).to_variant()],
-            )
-            .to::<PackedFloat32Array>()
-    };
-    if overlay {
-        [n, -n].into_iter().any(|d| {
-            let r = runs(g, d);
-            r.len() >= 2 && f64::from(r.as_slice()[0]) <= f64::from(h) * 1.9
-        })
-    } else {
-        let depth = f64::from(h) * 1.4;
-        runs(g + n * h, -n)
-            .as_slice()
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .any(|r| f64::from(r[0]) <= depth && depth <= f64::from(r[1]))
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 pub fn cut(
     arrays: VarArray,
@@ -216,7 +180,7 @@ pub fn cut(
     cell: Vector3,
     size: Vector3,
     masks: VarDictionary,
-    mut voxels: Option<Gd<Object>>,
+    voxels: Option<Gd<Object>>,
     layer: bool,
 ) -> Result<VarArray, &'static str> {
     let (mut mesh, layout) = read(&arrays, format, xf)?;
@@ -237,11 +201,6 @@ pub fn cut(
         return Err("invalid cell size");
     }
     mesh.split(&region.planes())?;
-    let method = StringName::from("runs");
-    let used = region.compact(&mut mesh, |g, n, h, overlay| {
-        voxels
-            .as_mut()
-            .is_none_or(|v| wood(v, &method, g, n, h, overlay))
-    });
+    let used = crate::member::compact(&mut mesh, &region, voxels);
     Ok(write(mesh, layout, &used))
 }

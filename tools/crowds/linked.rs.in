@@ -1,0 +1,36 @@
+// In the private replay build this adapter lives inside Western's member
+// module. Borrow the same live volume once for the whole cut.
+pub(crate) fn compact(
+    mesh: &mut crate::planes::Surface,
+    region: &crate::cut::Region,
+    voxels: Option<Gd<Object>>,
+) -> Vec<usize> {
+    let owner = voxels.map(|v| v.cast::<VoxelMember>());
+    let member = owner.as_ref().map(|v| v.bind());
+    let volume = member.as_ref().and_then(|m| m.vol.as_deref());
+    region.compact(mesh, |g, normal, h, overlay| {
+        let Some(volume) = volume else { return true; };
+        let p = Vec3::from_array(g);
+        let n = Vec3::from_array(normal);
+        let test = |origin: Vec3, direction: Vec3| {
+            let direction = direction.normalize_or_zero();
+            if direction == Vec3::ZERO {
+                return false;
+            }
+            let intervals = volume.runs(origin, direction, h * 2.0);
+            if overlay {
+                intervals.first().is_some_and(|&(start, _)| f64::from(start) <= 1.9 * f64::from(h))
+            } else {
+                let depth = 1.4 * f64::from(h);
+                intervals.iter().any(|&(start, end)| {
+                    f64::from(start) <= depth && depth <= f64::from(end)
+                })
+            }
+        };
+        if overlay {
+            test(p, n) || test(p, -n)
+        } else {
+            test(p + n * h, -n)
+        }
+    })
+}

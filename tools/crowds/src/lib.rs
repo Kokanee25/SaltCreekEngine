@@ -91,6 +91,7 @@ impl SightBatch {
 }
 
 mod cut;
+mod member;
 mod planes;
 mod surface;
 
@@ -100,6 +101,22 @@ struct FightPlanes;
 
 #[godot_api]
 impl FightPlanes {
+    /// Additional diagnostic for the Linux replay. Wall time remains the budget clock.
+    #[cfg(target_os = "linux")]
+    #[func]
+    fn thread_usec(&self) -> i64 {
+        let mut now = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        // SAFETY: now is valid writable storage for one timespec.
+        if unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut now) } != 0 {
+            godot_error!("Could not read thread CPU clock");
+            return -1;
+        }
+        now.tv_sec * 1_000_000 + now.tv_nsec / 1_000
+    }
+
     #[func]
     #[allow(clippy::too_many_arguments)]
     fn cut(

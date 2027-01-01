@@ -16,7 +16,7 @@ class CutChecks(unittest.TestCase):
 
     def test_budget_is_strict_and_per_surface(self):
         def row(times):
-            return {"us": [[4000, 5000, 6000], times], "out": 400, "layer": False, "hits": 1}
+            return {"cpu": [[3000, 3000, 3000], [700, 700, 700]], "us": [[4000, 5000, 6000], times], "out": 400, "layer": False, "hits": 1}
         with contextlib.redirect_stdout(io.StringIO()):
             fast = row([3010, 2999, 3000])
             self.assertTrue(report([fast], 1))
