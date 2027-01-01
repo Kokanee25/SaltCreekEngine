@@ -44,6 +44,7 @@ jobs:
             glslangValidator -V -S comp "$shader" -o "$RUNNER_TEMP/$(basename "$shader").spv"
           done
           /usr/bin/python3 -m unittest discover -s tools/occidental/daylight
+          /usr/bin/python3 -m unittest discover -s tools/occidental/glass
       - name: Test, package and smoke test the extracted build
         shell: bash
         run: |

@@ -314,6 +314,9 @@ func _daylight() -> void:
 	if attrs:
 		attrs.auto_exposure_enabled = false
 	report["exposure"] = [env.tonemap_exposure,attrs.exposure_multiplier if attrs else 1.0]
+	if not OS.get_environment("OCC_BARWARE").is_empty():
+		await _barware(program,path,attrs)
+		return
 	if OS.get_environment("OCC_SURFACES")=="1":
 		await _surfaces(program,path,attrs)
 		return
@@ -547,5 +550,123 @@ func _surfaces(program: GDScript, path: String, attrs: CameraAttributes) -> void
 	await _draw(3)
 	RenderingServer.call_on_render_thread(effect.release)
 	await _draw(3)
+	print("OCC COMPLETE")
+	load("res://src/main/game_quit.gd").quit(self)
+
+# Compare the same counter with the released pair and the new assets.
+func _barware(program: GDScript, path: String, attrs: CameraAttributes) -> void:
+	var folder := OS.get_environment("OCC_BARWARE")
+	var setup := GDScript.new()
+	setup.source_code = FileAccess.get_file_as_string(path.path_join("surfaces.gd"))
+	var kit := GDScript.new()
+	kit.source_code = FileAccess.get_file_as_string(folder.path_join("barware.gd"))
+	if setup.reload()!=OK or kit.reload()!=OK:
+		quit(5)
+		return
+	var bottle := b.find_child("LiquorQuart7",true,false) as Node3D
+	var shot := b.find_child("ShotGlass7",true,false) as Node3D
+	if not bottle or not shot:
+		push_error("Expected original props on the Occidental counter")
+		quit(6)
+		return
+	report.method = "barware-v1"
+	var pair := [Vector3(3.22,2.31,8.90),Vector3(2.65,2.182,8.73),36.0]
+	var close := [Vector3(3.015,2.195,8.55),Vector3(2.686,2.084,8.699),27.0]
+	_frame(pair)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	await _draw(15)
+	paused = true
+	for actor in get_nodes_in_group("people"):
+		if actor is Node3D:
+			_edit(actor,"visible",false)
+	var surface = setup.new()
+	report["materials"] = surface.materials(self)
+	report["lights"] = surface.lighting(self)
+	var lens := CameraAttributesPractical.new()
+	lens.exposure_multiplier = attrs.exposure_multiplier if attrs else 1.0
+	lens.dof_blur_far_enabled = true
+	lens.dof_blur_far_transition = .65
+	lens.dof_blur_amount = .055
+	cam.attributes = lens
+	var effect = program.new()
+	effect.moving = true
+	report["initial"] = effect.prepare(path,b,cam,vp.size)
+	var live := Compositor.new()
+	live.compositor_effects = [effect]
+	cam.compositor = live
+	# Move the original glass beside the bottle so both fit the close lens.
+	var anchor := Vector3(2.60,2.045,8.80)
+	var cup := Vector3(2.732,2.045,8.676)
+	# The exported bottle's opaque parts live in shared batches, separately
+	# from its transparent shell. Save only the overlapping liquor instances.
+	var attachments := []
+	var dressing := b.find_child("DressingBatch",true,false)
+	for node in dressing.find_children("*","MultiMeshInstance3D",true,false):
+		var mm: MultiMesh = node.multimesh
+		var mat = mm.mesh.surface_get_material(0)
+		if node.material_override:
+			mat = node.material_override
+		if not mat or mat.resource_name not in ["pbr_booze_bottles","pbr_booze_labels"]:
+			continue
+		var local: Transform3D = b.global_transform.affine_inverse()*node.global_transform
+		for i in mm.instance_count:
+			var pose := mm.get_instance_transform(i)
+			var centre: Vector3 = local*pose*mm.mesh.get_aabb().get_center()-anchor
+			if absf(centre.x)<.06 and absf(centre.z)<.06 and centre.y>=0 and centre.y<.30:
+				attachments.append([mm,i,pose])
+				print("OCC attachment ",node.name," ",centre)
+	report["attachments"] = attachments.size()
+	# Matched inspection lights. Keep the meter and background unchanged.
+	_pool(Vector3(3.48,2.97,8.15),anchor+Vector3(.06,.1,0),Color(.85,.92,1.),.87,2.8,45.)
+	_pool(Vector3(2.24,2.74,9.42),anchor+Vector3(.04,.07,0),Color(1.,.72,.42),.67,2.4,42.)
+	for light in added:
+		light.light_volumetric_fog_energy = 0.
+		light.light_size = .042
+		light.light_specular = .026
+	print("OCC original ",b.to_local(bottle.global_position)," ",b.to_local(shot.global_position))
+	shot.global_position = b.to_global(cup)
+	var tiers := []
+	for i in 3:
+		var item = kit.new()
+		b.add_child(item)
+		item.visible = false
+		if not item.populate(folder,i):
+			push_error("Cannot open barware tier "+str(i))
+			quit(7)
+			return
+		item.position = anchor
+		item.get_node("Tumbler").position = cup-anchor
+		tiers.append(item)
+	for view in ["pair","detail"]:
+		_frame(pair if view=="pair" else close)
+		lens.dof_blur_far_distance = .75 if view=="pair" else .50
+		for mode in (["original","hero","medium","far","reset"] if view=="pair" else ["original","hero"]):
+			var index := ["hero","medium","far"].find(mode)
+			bottle.visible = index<0
+			shot.visible = index<0
+			for part in attachments:
+				var pose: Transform3D = part[2]
+				if index>=0:
+					pose.origin.y -= 50.
+				part[0].set_instance_transform(part[1],pose)
+			for i in 3:
+				tiers[i].visible = i==index
+			await _draw(8 if quick else 16)
+			if effect.error!="" or effect.frames<1:
+				push_error("Missing daylight field")
+				quit(8)
+				return
+			await _capture(view,mode,12.0)
+			var row: Dictionary = shots.back()
+			row["focus"] = lens.dof_blur_far_distance
+			row["exposure"] = [env.tonemap_exposure,lens.exposure_multiplier]
+			row["generation"] = effect.generation
+			row["triangles"] = 0 if index<0 else tiers[index].triangles
+			row["render_frame"] = effect.frames
+			FileAccess.open(out.path_join("metrics.json"),FileAccess.WRITE).store_string(JSON.stringify(report,"  "))
+	cam.compositor = null
+	await _draw(3)
+	RenderingServer.call_on_render_thread(effect.release)
+	await _draw(2)
 	print("OCC COMPLETE")
 	load("res://src/main/game_quit.gd").quit(self)

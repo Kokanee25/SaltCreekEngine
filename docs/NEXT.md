@@ -2,7 +2,7 @@
 
 [20-phase engine roadmap](ROADMAP.md) · [Native runtime](#native-runtime-foundations) · [Session handoff](#session-handoff)
 
-**Next action · Review the [fixed bar comparison](../tools/occidental/daylight/SURFACES.md).** Check the post, oak chairs and stove against Lab 02. Inspect the coarse grain in motion and the bright patch on the left wall. Separate the existing direct light from the daylight contribution at matched exposure. Keep the native renderer, floor support and balcony work parked. The original six stages describe the standalone experiment.
+**Next action · Review [one bottle and one tumbler](../tools/occidental/glass/README.md).** Check glass thickness, the whiskey surface, contact at the base and label legibility. Test moving reflections and overlapping glass under the room lights without the inspection lights before multiplying the props. Keep the native renderer, floor support and balcony work parked.
 
 **Western hold · Verify uncapped collapse.** The native solver has merged. [#2326](https://github.com/Kokanee25/Western/issues/2326) remains to be verified. At [5dbe85a](https://github.com/Kokanee25/Western/commit/5dbe85af143d13b327aa33111399ef4730c94497), both the [queued](https://github.com/Kokanee25/Western/blob/5dbe85af143d13b327aa33111399ef4730c94497/src/structures/settle_queue.gd#L232) and [immediate](https://github.com/Kokanee25/Western/blob/5dbe85af143d13b327aa33111399ef4730c94497/src/structures/structure.gd#L2961) paths still stop at 64 rounds. Original Step 5 is on hold until Sean confirms both changes. Wait for that confirmation before exporting or replaying the three buildings.
 
@@ -27,7 +27,8 @@ Work in SaltCreekEngine against the existing Godot export. Keep Western unchange
 - [x] **05a · Forced release.** [Local updates](../tools/occidental/daylight/README.md#motion-and-damage-results) on [PR #36](https://github.com/Kokanee25/SaltCreekEngine/pull/36) matched full rebuilds byte for byte after one siding board and a wider opening. Sky visibility beside the wall went from 2.72% to 2.72% to 14.47%.
 - [ ] **05b · Live damage.** Measure a real shot with continuous rendering, row upload cost, first visible change, settling and stale light after reset. Include moving debris.
 - [ ] **06 · Shadows.** The [screen-space visibility test](../tools/occidental/daylight/resolve.glsl) attenuates added light at contacts. Measure contact and penumbra width at the stove, chairs, stairs and window frames against a reference.
-- [ ] **07 · Reflections.** Compare the bar mirror, bottles and varnish under camera motion and check off-screen light sources.
+- [x] **07a · Barware prototype.** [Glass lab](../tools/occidental/glass/README.md) on [PR #36](https://github.com/Kokanee25/SaltCreekEngine/pull/36) exports a closed bottle, pressed tumbler and two whiskey volumes. A scratch Godot project loaded the three levels at 24,816, 8,000 and 2,572 triangles per pair.
+- [ ] **07b · Reflections.** Compare the bar mirror, bottles and varnish under camera motion. Check off-screen sources, highlights that follow the prop, overlapping glass, the foot of the tumbler and the contact shadow. Profile a single loaded level before scaling up.
 - [ ] **08 · Atmosphere.** Test shafts, haze and dust across damage while holding exposure and scattering parameters constant.
 - [ ] **09 · Stability.** Compare low and high sample counts in motion. Reject lighting history on damage and verify noise, trails and flicker on repeatable paths.
 - [ ] **10 · Decision.** Measure per-pass GPU time, total frame cost and memory on a gaming GPU. Compare daylight and oil lamps to Western, a matched path trace and Unreal when available. Submit findings for review before proposing any Western changes.

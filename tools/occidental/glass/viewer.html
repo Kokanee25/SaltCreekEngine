@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Occidental · Barware</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#f4eadd;background:#161513;font:16px/1.45 system-ui,sans-serif}
+main{max-width:1336px;margin:auto;padding:clamp(14px,3vw,28px)}
+header,nav,.row{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+header,.row{justify-content:space-between}
+header{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#d5b586}
+h1{font:400 clamp(30px,4vw,54px)/1.1 Georgia,serif;margin:10px 0 20px}
+h2{margin:0 12px 0 0;font-size:13px;font-weight:500;color:#c7baa6}
+nav{margin:10px 0}
+button{color:inherit;background:#25241f;border:1px solid #504a3e;padding:10px 15px;cursor:pointer;min-height:44px;border-radius:6px;font:500 14px system-ui,sans-serif}
+button[aria-pressed=true]{color:#24190e;background:#ebc48c;border-color:#ebc48c}
+figure{position:relative;margin:15px 0 6px;aspect-ratio:16/9;overflow:hidden;background:#080807;touch-action:pan-y;cursor:ew-resize}
+.layer,img{display:block;position:absolute;inset:0;width:100%;height:100%}
+img{transform-origin:var(--origin,50% 50%);transform:scale(var(--zoom,1));user-select:none;pointer-events:none}
+#left{clip-path:inset(0 calc(100% - var(--wipe)) 0 0)}
+#seam{position:absolute;inset:0 auto 0 var(--wipe);height:100%;width:2px;background:#fffc}
+.row{font-size:14px;color:#ecd0a3}
+input{margin:0;width:100%;height:36px;accent-color:#ebc48c}
+footer{color:#c7baa6;margin-top:22px;padding-top:12px;border-top:1px solid #524c40;font-size:14px}
+@media(max-width:620px){header{font-size:10px}button{flex:auto;padding:8px;font-size:13px}nav{gap:4px}h2{width:100%}figure{margin-inline:-14px}}
+</style>
+<main>
+<header><span>Salt Creek &nbsp; / &nbsp; Glass lab 01</span><span>Godot · __SIZE__</span></header>
+<h1>Old Rye at the Occidental</h1>
+<nav id="conditions" aria-label="View">
+<button data-id="pair-hero">Bottle and glass</button>
+<button data-id="detail-hero">Close up</button>
+<button data-id="pair-medium">Medium</button>
+<button data-id="pair-far">Distant</button>
+<button data-id="pair-reset">Reset</button>
+</nav>
+<figure id="view" style="--wipe:0%" aria-label="Drag to compare">
+<div class="layer"><img id="after" alt="Selected treatment"></div>
+<div class="layer" id="left"><img id="before" alt="Original"></div>
+<div id="seam"></div>
+</figure>
+<div class="row"><span>Original</span><span id="label"></span></div>
+<input id="slider" type="range" min="0" max="100" value="0" aria-label="Percentage of Original on the left">
+<nav id="positions" aria-label="View">
+<button data-pos="100">Before</button><button data-pos="50">Split</button><button data-pos="0">After</button>
+</nav>
+<footer>Western 9079 · Noon · Two inspection lights and the same exposure on both sides. Drag the slider to compare. The original shot glass was moved beside the bottle. Medium and distant meshes are shown at the same distance to reveal detail loss. Reset restores both original props.</footer>
+</main>
+<script>
+const shots=__IMAGES__,el=id=>document.getElementById(id);
+const view=el("view"),slider=el("slider");
+
+function wipe(v){
+ slider.value=Math.round(v);
+ view.style.setProperty("--wipe",slider.value+"%");
+ for(const node of el("positions").children)node.setAttribute("aria-pressed",node.dataset.pos===slider.value);
+}
+function choose(id,callback){
+ const buttons=el(id).querySelectorAll("button");
+ for(const btn of buttons)btn.onclick=()=>{
+  for(const b of buttons)b.setAttribute("aria-pressed",b===btn);
+  callback(btn);
+ };
+ buttons[0].click();
+}
+choose("conditions",btn=>{
+ const id=btn.dataset.id;
+ const name=id.endsWith("hero")?"New pair":btn.textContent;
+ el("before").src=shots[id.split("-")[0]+"-original"];
+ el("label").textContent=name;
+ el("after").alt=name;
+ el("after").src=shots[id];
+ wipe(0);
+});
+for(const b of el("positions").children)b.onclick=()=>wipe(b.dataset.pos);
+slider.oninput=()=>wipe(slider.value);
+function drag(e){const r=view.getBoundingClientRect();wipe(100*(e.clientX-r.left)/r.width)}
+view.onpointerdown=e=>{view.setPointerCapture(e.pointerId);drag(e)};
+view.onpointermove=e=>{if(view.hasPointerCapture(e.pointerId))drag(e)};
+</script>
+</html>
