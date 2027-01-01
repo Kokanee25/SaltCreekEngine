@@ -16,6 +16,9 @@ var timings := {}
 var board: Dictionary
 var report := {}
 var solar := PackedByteArray()
+var gather := false
+var receivers := PackedByteArray()
+var target := Vector2i(640,360)
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -26,12 +29,13 @@ func vec(a: Array) -> Vector3:
 func make(passes: int):
 	var f = program.new()
 	f.moving = true
+	f.gather = gather
 	f.sun_params = solar
 	f.material_field = passes==8 and solar.is_empty()
 	f.passes = passes
-	var stats: Dictionary = f.prepare(daylight,room,camera,Vector2i(640,360))
+	var stats: Dictionary = f.prepare(daylight,room,camera,target)
 	print("Stamp ",stats)
-	report["remaining" if board.broken else "solid"] = stats.solid_cells
+	report["remaining" if board.get("broken",false) else "solid"] = stats.solid_cells
 	RenderingServer.call_on_render_thread(f._setup)
 	await frames(3)
 	return f
@@ -44,7 +48,10 @@ func frames(n: int) -> void:
 func trace(f, tag: String) -> void:
 	print("Trace ",tag)
 	f.rd.capture_timestamp(tag+"-start")
-	f._trace_pass()
+	if gather:
+		f.gather_slice(0,receivers.size()>>6,tag.begins_with("voxel"),2)
+	else:
+		f._trace_pass()
 	f.rd.capture_timestamp(tag+"-end")
 
 func collect() -> void:
@@ -80,9 +87,36 @@ func snapshot(f) -> void:
 	if not solar.is_empty():
 		f.snapshot.append_array(f.rd.buffer_get_data(f.sun_field))
 
+func seed(f) -> void:
+	f.rd.buffer_update(f.samples,0,receivers.size(),receivers)
+
+func save_result(f, name: String) -> void:
+	var values: PackedByteArray = f.rd.buffer_get_data(f.samples)
+	FileAccess.open(output.path_join(name+".bin"),FileAccess.WRITE).store_buffer(values)
+
+func replay_gather() -> void:
+	var field = await make(1)
+	if field.error!="" or field.sample_bytes!=receivers.size():
+		quit(7)
+		return
+	for key in ["voxel","gather"]:
+		RenderingServer.call_on_render_thread(seed.bind(field))
+		await frames(2)
+		for i in 4:
+			await measure(field,key+str(i))
+		RenderingServer.call_on_render_thread(save_result.bind(field,key))
+		await frames(3)
+	RenderingServer.call_on_render_thread(field.release)
+	await frames(3)
+	report["gpu_ms"] = timings
+	FileAccess.open(output.path_join("gather-replay.json"),FileAccess.WRITE).store_string(JSON.stringify(report,"  "))
+	print("Gather ",timings)
+	quit(0 if timings.size()==8 else 8)
+
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	var sun := args.size()==3 and args[2]=="--sun"
+	gather = args.size()==3 and args[2]=="--gather"
+	var sun := gather or (args.size()==3 and args[2]=="--sun")
 	if (args.size()!=2 and not sun) or not DirAccess.dir_exists_absolute(args[1]):
 		quit(2)
 		return
@@ -97,7 +131,7 @@ func _run() -> void:
 	if sun:
 		var d := vec(input.direction)
 		var e := vec(input.radiance)
-		if not d.is_normalized() or d.y<=0 or e[e.min_axis_index()]<=0 or not input.missing.is_empty():
+		if not d.is_normalized() or d.y<=0 or e[e.min_axis_index()]<=0 or (not gather and not input.missing.is_empty()):
 			quit(6)
 			return
 		solar = PackedFloat32Array([d.x,d.y,d.z,0.,e.x,e.y,e.z,0.]).to_byte_array()
@@ -119,7 +153,7 @@ func _run() -> void:
 		room.rows.append(m)
 		if row.id==BOARD:
 			board = m
-	if (rows.size()!=7025 and not sun) or board.is_empty() or board.broken:
+	if rows.is_empty() or (rows.size()!=7025 and not sun) or (not gather and (board.is_empty() or board.broken)):
 		quit(4)
 		return
 	report["device"] = RenderingServer.get_rendering_device().get_device_name()
@@ -127,6 +161,11 @@ func _run() -> void:
 	report["members"] = rows.size()
 	report["window"] = [root.size.x,root.size.y]
 	report["changes"] = []
+	if gather:
+		target = Vector2i(int(input.width),int(input.height))
+		receivers = FileAccess.get_file_as_bytes(args[0].get_base_dir().path_join("samples.bin"))
+		await replay_gather()
+		return
 	var atlas = await make(8)
 	for i in 8:
 		await measure(atlas,"atlas%d"%i)

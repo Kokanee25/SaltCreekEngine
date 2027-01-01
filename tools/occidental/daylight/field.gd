@@ -37,6 +37,59 @@ var sun_field: RID
 var samples: RID
 var sample_bytes := 0
 var mode := 0
+var gather := false
+var solid_data := PackedFloat32Array()
+var bin_data := PackedInt32Array()
+var solids: RID
+var bins: RID
+const BIN_SIZE := Vector3i(57,48,84)
+
+# Index the real oriented members. The conservative bounds only select
+# candidates. The shader intersects the original boxes in member space.
+func _index_member(m, box: AABB, pigment: int, buckets: Dictionary) -> void:
+	var t: Transform3D = m.transform
+	var q := t.basis.get_rotation_quaternion().normalized()
+	var p := t.origin
+	var h: Vector3 = m.size*0.5
+	# Three vec4s per solid.
+	var id := int(solid_data.size()/12.0)
+	solid_data.append_array([p.x,p.y,p.z,0.,h.x,h.y,h.z,float(pigment),q.x,q.y,q.z,q.w])
+	var lo := Vector3i(((box.position+Vector3.ONE*2.9999)*3.).floor())
+	var hi := Vector3i(((box.end+Vector3.ONE*3.0001)*3.).ceil())
+	if lo!=lo.max(Vector3i.ZERO) or hi!=hi.min(BIN_SIZE):
+		error = "Member exceeds Lighting 07 index"
+		return
+	for z in range(lo.z,hi.z):
+		for y in range(lo.y,hi.y):
+			var start := BIN_SIZE.x*(y+BIN_SIZE.y*z)
+			for x in range(lo.x,hi.x):
+				if not buckets.has(start+x):
+					buckets[start+x] = []
+				buckets[start+x].append(id)
+
+func _pack_bins(buckets: Dictionary) -> void:
+	var count := BIN_SIZE.x*BIN_SIZE.y*BIN_SIZE.z
+	bin_data.resize(count+1)
+	var cursor := count+1
+	for i in count:
+		bin_data[i] = cursor
+		if buckets.has(i):
+			cursor += buckets[i].size()
+	bin_data[count] = cursor
+	bin_data.resize(cursor)
+	for cell in buckets:
+		var pos := bin_data[cell]
+		for id in buckets[cell]:
+			bin_data[pos] = id
+			pos += 1
+
+func gather_slice(first: int, count: int, voxel: bool, batches: int) -> void:
+	var bindings: Array[RDUniform] = []
+	for resource in [samples,solids,bins,grid]:
+		bindings.append(_uniform(bindings.size(),RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,resource))
+	var push := sun_params.duplicate()
+	push.append_array(PackedInt32Array([first,sample_bytes>>6,int(voxel),batches]).to_byte_array())
+	_dispatch(2,bindings,push,Vector3i(count,1,1))
 
 func _init() -> void:
 	effect_callback_type = EFFECT_CALLBACK_TYPE_POST_OPAQUE
@@ -57,6 +110,9 @@ func prepare(path: String, building: Node3D, camera: Camera3D, size: Vector2i) -
 		if not sun_params.is_empty():
 			resolve = resolve.replace("#version 450","#version 450\n#define SUN_RETURN 1")
 		sources.append(resolve)
+	if gather:
+		sources.append(FileAccess.get_file_as_string(path.path_join("gather.glsl")))
+	var buckets := {}
 	var then := Time.get_ticks_usec()
 	var cells := PackedInt32Array()
 	cells.resize(GRID.x*GRID.y*GRID.z)
@@ -75,6 +131,8 @@ func prepare(path: String, building: Node3D, camera: Camera3D, size: Vector2i) -
 			"dark_trim","iron": pigment = 3
 			"stone": pigment = 4
 			"saloon_red","painted_rust": pigment = 5
+		if gather:
+			_index_member(m,bounds,pigment,buckets)
 		if moving and lo.x < hi.x and lo.y < hi.y and lo.z < hi.z:
 			members.append([m.member_id,lo,hi,pigment])
 		for z in range(lo.z,hi.z):
@@ -84,6 +142,8 @@ func prepare(path: String, building: Node3D, camera: Camera3D, size: Vector2i) -
 					if cells[row+x] == 0:
 						painted += 1
 					cells[row+x] = pigment
+	if gather:
+		_pack_bins(buckets)
 	upload = cells.to_byte_array()
 	local_from_world = building.global_transform.affine_inverse()
 	lens_range = Vector2(camera.near,camera.far)
@@ -91,7 +151,7 @@ func prepare(path: String, building: Node3D, camera: Camera3D, size: Vector2i) -
 	_camera(camera.global_transform,Vector2(k*float(size.x)/size.y,k))
 	generation = 1 if moving else 0
 	return {"skipped":skipped,"solid_cells":painted,"stamp_ms":(Time.get_ticks_usec()-then)*0.001,
-		"buffer_bytes":upload.size()+PROBES*48+(PROBES*16 if moving else 16)
+		"buffer_bytes":upload.size()+4*(solid_data.size()+bin_data.size())+PROBES*48+(PROBES*16 if moving else 16)
 			+ (PROBES*96+sample_bytes if sample_bytes else 0),"probes":PROBES}
 
 func _camera(pose: Transform3D, scale: Vector2) -> void:
@@ -179,6 +239,11 @@ func _setup() -> void:
 	if sample_bytes>0:
 		sun_field = rd.storage_buffer_create(PROBES*96)
 		samples = rd.storage_buffer_create(sample_bytes)
+	if gather:
+		solids = rd.storage_buffer_create(solid_data.size()*4,solid_data.to_byte_array())
+		bins = rd.storage_buffer_create(bin_data.size()*4,bin_data.to_byte_array())
+		solid_data.clear()
+		bin_data.clear()
 	if material_field:
 		var fmt := RDTextureFormat.new()
 		fmt.width = 26
@@ -306,6 +371,6 @@ func read_field() -> void:
 
 func release() -> void:
 	if rd:
-		for rid in [grid,field,history,nearest,atlas,sun_field,samples]+shaders:
+		for rid in [grid,field,history,nearest,atlas,sun_field,samples,solids,bins]+shaders:
 			if rid.is_valid():
 				rd.free_rid(rid)

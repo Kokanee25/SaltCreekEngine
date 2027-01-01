@@ -18,16 +18,21 @@ OUTER = "valley_saloon/side/siding/c24_0"
 INNER = "valley_saloon/side/in_ground/board/012_0"
 
 
+GATHER_MODES = ("western","sky","sun","gather","trace","reset")
+
+
 def verify(data):
     quick = data["quick"]
+    gather = data["method"]=="sun-v2"
+    modes = GATHER_MODES if gather else MODES
     size = [768,432] if quick else [1280,720]
-    if (data["size"]!=size or data["method"]!="sun-v1" or data["members"]!=7025
+    if (data["size"]!=size or data["method"] not in ("sun-v1","sun-v2") or data["members"]!=7025
             or data["build"]!=9079 or data["software"] or set(data["scenes"])!=set(CASES)):
         raise ValueError("Wrong build or scenario")
     if len(data["exposure"])!=2 or not all(np.isfinite(x) and x>0 for x in data["exposure"]):
         raise ValueError("Expected fixed positive exposure")
     rows = {(r["case"],r["mode"]):r for r in data["shots"]}
-    if len(rows)!=len(data["shots"]) or set(rows)!={(k,m) for k in CASES for m in MODES}:
+    if len(rows)!=len(data["shots"]) or set(rows)!={(k,m) for k in CASES for m in modes}:
         raise ValueError("Missing or duplicated frame")
     for name,hour in CASES.items():
         case = data["scenes"][name]
@@ -38,7 +43,7 @@ def verify(data):
                 if not np.allclose(case[key],data["scenes"]["late"][key],atol=1e-5):
                     raise ValueError("Sun changed across releases")
         start = rows[name,"western"]
-        for mode,num in zip(MODES,(0,1,2,3,0)):
+        for mode,num in zip(modes,(0,1,2,4,3,0) if gather else (0,1,2,3,0)):
             r = rows[name,mode]
             if (r["mode_id"]!=num or r["pools"] or r["hour"]!=hour
                     or not np.allclose(r["exposure"],data["exposure"])
@@ -85,7 +90,7 @@ def aperture(scene):
     return float(clear.mean())
 
 
-def read_samples(folder, size):
+def read_samples(folder, size, trial=None):
     shape = (size[1]//8,size[0]//8,16)
     samples, traced = (np.fromfile(folder/file,"<f4").reshape(shape)
                        for file in ("samples.bin","traced.bin"))
@@ -96,6 +101,13 @@ def read_samples(folder, size):
             or not np.allclose(np.linalg.norm(traced[valid,4:7],axis=1),1,atol=.001)):
         raise ValueError("Invalid or mismatched path samples")
     gpu = traced[:,:,8:11]@LUMA
+    if trial is not None:
+        data = np.fromfile(folder/(trial+".bin"),"<f4").reshape(shape)
+        if (not np.array_equal(data[:,:,:12],samples[:,:,:12]) or not np.isfinite(data).all()
+                or np.any(data[~valid]) or np.any(data[:,:,12:15]<0)
+                or np.any(data[valid,15]!=128)):
+            raise ValueError("Stale gather result or wrong path count")
+        gpu = data[:,:,12:15]@LUMA
     cpu = traced[:,:,12:15]@LUMA
     delta = gpu[valid]-cpu[valid]
     stats = dict(count=int(valid.sum()),coverage=float(valid.mean()),
@@ -113,6 +125,36 @@ def read_samples(folder, size):
             stats["regions"][name] = dict(count=int(mask.sum()), gpu=float(gpu[mask].mean()),
                 reference=float(cpu[mask].mean()),mae=float(abs(gpu[mask]-cpu[mask]).mean()))
     return stats, (gpu,cpu,valid)
+
+
+def restore(late, scene):
+    intact = {m["id"]:m for m in late["members"]}
+    current = {m["id"] for m in scene["members"]} | set(scene["missing"])
+    if current - intact.keys():
+        raise ValueError("Extra members in afternoon snapshot")
+    extra = [m for key,m in intact.items() if key not in current]
+    for m in extra:
+        # Only allow whole boxes beyond the street side of the voxel volume.
+        t = m["transform"]
+        if t["p"][2]+abs(rotation(t["q"])[2])@np.array(m["size"])*.5>=0:
+            raise ValueError("Unexplained change inside the building")
+    return dict(scene,members=scene["members"]+extra),len(extra)
+
+
+def check_restored(folder, restored):
+    # Exterior drift never passes on ID location alone. Require a separate
+    # replay on identical receivers with all omitted members reinstated.
+    control = folder/"restored"
+    if not (control/"scene.json").exists():
+        raise ValueError("Missing exterior control. Run restore.py before review.")
+    if json.loads((control/"scene.json").read_text()) != restored:
+        raise ValueError("Wrong restored scene")
+    for key in ("samples","traced","voxel","gather"):
+        a,b = [np.fromfile(path/(key+".bin"),"<f4").reshape(-1,16)
+               for path in (folder,control)]
+        if (not a.size or a.shape!=b.shape or not np.array_equal(a[:,:12],b[:,:12])
+                or not np.allclose(a,b,rtol=0,atol=1e-7)):
+            raise ValueError("Restored members changed "+key)
 
 
 def damage(name, scene, intact):
@@ -149,8 +191,11 @@ def generate(root):
     report = json.loads((root/"metrics.json").read_text())
     rows = verify(report)
     size = report["size"]
+    gather = report["method"]=="sun-v2"
+    modes = GATHER_MODES if gather else MODES
     results, photos = {}, {}
-    intact = {m["id"] for m in json.loads((root/"late"/"scene.json").read_text())["members"]}
+    late = json.loads((root/"late"/"scene.json").read_text())
+    intact = {m["id"] for m in late["members"]}
     for name in CASES:
         folder = root/name
         scene = json.loads((folder/"scene.json").read_text())
@@ -162,17 +207,29 @@ def generate(root):
                 or len(scene["members"])!=info["remaining"] or len(scene["missing"])!=info["broken"]
                 or info["grid"]["probes"]!=22880 or info["offline_ms"]<=0):
             raise ValueError("Unmatched path scene")
-        damage(name,scene,intact)
+        control,count = (restore(late,scene) if gather and name in ("board","slot","breach")
+                         else (scene,0))
+        damage(name,control,intact)
+        if count:
+            check_restored(folder,control)
         stats, (gpu,cpu,valid) = read_samples(folder,size)
         photos[name+"-gpu"] = map_uri(gpu,valid)
         photos[name+"-cpu"] = map_uri(cpu,valid)
+        trials = {}
+        if gather:
+            for trial in ("voxel","gather"):
+                stats07, (values,_,_) = read_samples(folder,size,trial)
+                trials[trial] = stats07
+                photos[name+"-"+trial+"Map"] = map_uri(values,valid)
         tiles, times = {}, {}
-        for mode in MODES:
+        for mode in modes:
             base = name+"-"+mode
             tiles[mode] = measure(root/(base+".png"),size)[0]
             times[mode] = float(np.median(rows[name,mode]["gpu_ms"]))
             photos[base] = "data:image/jpeg;base64,"+base64.b64encode((root/(base+".jpg")).read_bytes()).decode()
         display = {m:compare(tiles["trace"],tiles[m]) for m in ("western","sky","sun")}
+        if gather:
+            display["gather"] = compare(tiles["trace"],tiles["gather"])
         display["drift"] = compare(tiles["western"],tiles["reset"])
         display["effect"] = compare(tiles["sky"],tiles["sun"])
         if display["drift"]["mae"]>.015:
@@ -180,13 +237,18 @@ def generate(root):
         opening = aperture(scene) if CASES[name]==16.75 else None
         results[name] = dict(solar=stats,display=display,median_gpu_ms=times,open=opening,
                              removed=info["broken"],remaining=info["remaining"])
-        print(name,stats["count"],"sites, sky / sun MAE (stops)",
-              *(round(display[m]["mae"],5) for m in ("sky","sun")),"aperture",opening)
+        if gather:
+            results[name].update(trials,restored_exterior=count)
+        print(name,stats["count"],"sites, display MAE (stops)",
+              {k:round(display[k]["mae"],5) for k in ("sky","sun","gather") if k in display},
+              "aperture",opening)
     if (results["late"]["open"] or results["board"]["open"] or not results["slot"]["open"]
             or results["breach"]["open"]<=results["slot"]["open"]
             or min(results["breach"]["solar"][x] for x in ("gpu","reference"))<=0):
         raise ValueError("Wall controls failed")
-    data = {k:report[k] for k in ("build","device","quick","size","engine","window","exposure")}
+    if gather and min(results["breach"][t]["gpu"] for t in ("voxel","gather"))<=0:
+        raise ValueError("Gather did not respond to wall opening")
+    data = {k:report[k] for k in ("build","device","quick","size","engine","window","exposure","method")}
     data["cases"] = results
     payload = json.dumps(data,indent=2,allow_nan=False)
     (root/"comparison.json").write_text(payload,encoding="utf8")

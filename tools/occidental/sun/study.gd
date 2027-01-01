@@ -42,7 +42,11 @@ func shot(h,outer: bool) -> bool:
 	print("OCC ray ",target.member_id)
 	return true
 
-func read(f) -> void:
+func read(f,freeze := false) -> void:
+	# Stop the resolve pass from recording the next subpixel phase before
+	# taking the CPU copy. Keep that exact GPU buffer for both trials.
+	if freeze:
+		f.mode = 4
 	samples = f.rd.buffer_get_data(f.samples)
 
 func upload(f,data: PackedByteArray) -> void:
@@ -65,7 +69,9 @@ func snapshot(h,dir: String,to_sun: Vector3,energy: Vector3) -> Dictionary:
 	return {"remaining":members.size(),"broken":missing.size(),"outer":missing.has(OUTER),"inner":missing.has(INNER)}
 
 func run(h,program: GDScript,path: String,attrs) -> void:
-	h.report.method = "sun-v1"
+	var gather := OS.get_environment("OCC_GATHER")=="1"
+	var modes := ["western","sky","sun","gather","trace","reset"] if gather else MODES
+	h.report.method = "sun-v2" if gather else "sun-v1"
 	h.report["scenes"] = {}
 	var ss = h.shafts_api.find(h)
 	for person in h.get_nodes_in_group("people"):
@@ -111,6 +117,7 @@ func run(h,program: GDScript,path: String,attrs) -> void:
 		var field = program.new()
 		field.passes = 2 if h.quick else 8
 		field.moving = true
+		field.gather = gather
 		field.sun_params = PackedFloat32Array([direction.x,direction.y,direction.z,0.,energy.x,energy.y,energy.z,0.]).to_byte_array()
 		info["grid"] = field.prepare(path,h.b,h.cam,h.vp.size)
 		info["direction"] = arr(direction)
@@ -123,14 +130,13 @@ func run(h,program: GDScript,path: String,attrs) -> void:
 		h.cam.compositor = live
 		await h._draw(field.passes+9)
 		if field.error!="" or field.done!=field.passes:
-			push_error("Lighting 06 field failed "+field.error)
+			push_error("Sunlight field failed "+field.error)
 			h.quit(18)
 			return
-		for index in MODES.size():
-			var mode: String = MODES[index]
-			var pass_id := 0 if mode=="reset" else index
+		for mode in modes:
+			var pass_id := int({"western":0,"sky":1,"sun":2,"trace":3,"gather":4,"reset":0}[mode])
 			RenderingServer.call_on_render_thread(field.set.bind("mode",pass_id))
-			await h._draw(14)
+			await h._draw(6 if gather and not h.quick else 14)
 			await h._capture(key,mode,hour)
 			var row: Dictionary = h.shots.back()
 			row["exposure"] = [h.env.tonemap_exposure,attrs.exposure_multiplier if attrs else 1.]
@@ -138,12 +144,21 @@ func run(h,program: GDScript,path: String,attrs) -> void:
 			row["phase"] = field.frames%8
 			if mode=="sun":
 				samples.clear()
-				RenderingServer.call_on_render_thread(read.bind(field))
+				RenderingServer.call_on_render_thread(read.bind(field,gather))
 				await h._draw(4)
 				if samples.size()!=field.sample_bytes:
 					h.quit(19)
 					return
 				FileAccess.open(dir.path_join("samples.bin"),FileAccess.WRITE).store_buffer(samples)
+				if gather:
+					# Freeze the receiver buffer. The two trials overwrite the fourth
+					# vec4 only. The CPU reference has not been generated yet.
+					for trial in ["voxel","gather"]:
+						RenderingServer.call_on_render_thread(field.gather_slice.bind(0,field.sample_bytes>>6,trial=="voxel",2))
+						RenderingServer.call_on_render_thread(read.bind(field))
+						await h._draw(2)
+						FileAccess.open(dir.path_join(trial+".bin"),FileAccess.WRITE).store_buffer(samples)
+			if (mode=="sun" and not gather) or mode=="gather":
 				var lines := []
 				var then := Time.get_ticks_msec()
 				var status := OS.execute(OS.get_environment("OCC_SUN"),["sun-reference",dir],lines,true,false)
@@ -159,7 +174,7 @@ func run(h,program: GDScript,path: String,attrs) -> void:
 				uploaded = false
 				RenderingServer.call_on_render_thread(field.set.bind("mode",3))
 				RenderingServer.call_on_render_thread(upload.bind(field,data))
-				await h._draw(4)
+				await h._draw(8 if gather else 4)
 				if not uploaded:
 					h.quit(22)
 					return
