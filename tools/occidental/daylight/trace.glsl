@@ -1,0 +1,96 @@
+#version 450
+// One workgroup per room probe. One invocation traces a sky path with
+// up to one diffuse reflection. Coordinates are in 10 cm building cells.
+layout(local_size_x=64) in;
+layout(set=0,binding=0,std430) readonly buffer Grid { uint cells[]; };
+struct Probe { vec4 sky; vec4 bounce; vec4 moment; };
+layout(set=0,binding=1,std430) buffer Field { Probe probes[]; };
+layout(push_constant,std430) uniform Batch { int pass; int passes; } batch;
+const ivec3 size=ivec3(130,100,220);
+int index3(ivec3 p) { return p.x+130*(p.y+100*p.z); }
+bool outside(ivec3 p) { return any(lessThan(p,ivec3(0))) || any(greaterThanEqual(p,size)); }
+const vec3 paint[6]=vec3[](vec3(0),vec3(.46,.265,.14),vec3(.37,.22,.12),
+    vec3(.20,.11,.065),vec3(.32,.29,.26),vec3(.39,.085,.05));
+
+// Walk from face to face, retaining the entry normal and empty side of a hit.
+uint trace_grid(vec3 o, vec3 d, out vec3 hit, out vec3 n) {
+    ivec3 p=ivec3(floor(o));
+    vec3 inv=1.0/max(abs(d),vec3(1e-7));
+    vec3 edge=mix(fract(o),1.0-fract(o),step(vec3(0),d))*inv;
+    ivec3 advance=ivec3(sign(d));
+    for(int i=0;i<452;i++) {
+        int k=edge.x<edge.y ? 0:1;
+        k=edge.z<edge[k] ? 2:k;
+        float t=edge[k];
+        p[k]+=advance[k];
+        if(outside(p)) return 0u;
+        uint m=cells[index3(p)];
+        if(m!=0u) {
+            n=vec3(0);
+            n[k]=-float(advance[k]);
+            hit=o+t*d+n*.002;
+            return m;
+        }
+        edge[k]+=inv[k];
+    }
+    // The sum of the grid dimensions bounds a ray. Fail closed on overflow.
+    hit=o;
+    n=-d;
+    return 3u;
+}
+vec3 exterior(vec3 d) {
+    // Sky and ground proxies, no solar disk. Godot retains the actual sun.
+    return mix(vec3(.32,.24,.17),vec3(.77,.88,1.0),smoothstep(-.25,.22,d.y))*(.85+.45*max(d.y,0.));
+}
+vec3 sphere(float v,float u) {
+    float y=2.*v-1.;
+    float r=sqrt(max(0.,1.-y*y)), a=6.2831853*u;
+    return vec3(cos(a)*r,y,sin(a)*r);
+}
+shared vec4 incoming[64], reflected[64], direction[64];
+void main() {
+    ivec3 p=ivec3(gl_WorkGroupID);
+    int id=p.x+26*(p.y+20*p.z);
+    int lane=int(gl_LocalInvocationID.x);
+    ivec3 cell=p*5+ivec3(2);
+    if(cells[index3(cell)]!=0u) {
+        if(lane==0) probes[id]=Probe(vec4(0),vec4(0),vec4(0));
+        return;
+    }
+    int j=batch.pass*64+lane;
+    float total=float(64*batch.passes);
+    float rotation=fract(float((id*7919)%65521)/65521.);
+    vec3 d=sphere((float(j)+.5)/total,fract(rotation+.61803399*float(j)));
+    vec3 hit,n,unused0,unused1;
+    uint m=trace_grid(vec3(cell)+.5,d,hit,n);
+    vec3 sky=vec3(0), indirect=vec3(0);
+    if(m==0u) sky=exterior(d);
+    else {
+        // Adding a uniform sphere direction to the face normal gives a
+        // cosine-weighted hemisphere direction after normalization.
+        vec3 u=sphere(fract(.5+rotation+.75487766*float(j)),fract(.37+rotation+.56984029*float(j)));
+        vec3 r=normalize(n+u);
+        if(trace_grid(hit,r,unused0,unused1)==0u) indirect=paint[m]*exterior(r);
+    }
+    incoming[lane]=vec4(sky,1.);
+    reflected[lane]=vec4(indirect,m==0u ? 1.:0.);
+    direction[lane]=vec4(d,1.)*dot(sky+indirect,vec3(.2126,.7152,.0722));
+    barrier();
+    for(int s=32;s>=1;s/=2) {
+        if(lane<s) {
+            incoming[lane]+=incoming[lane+s];
+            reflected[lane]+=reflected[lane+s];
+            direction[lane]+=direction[lane+s];
+        }
+        barrier();
+    }
+    if(lane==0) {
+        Probe q=Probe(incoming[0]/total,reflected[0]/total,direction[0]/total);
+        if(batch.pass>0) {
+            q.sky+=probes[id].sky;
+            q.bounce+=probes[id].bounce;
+            q.moment+=probes[id].moment;
+        }
+        probes[id]=q;
+    }
+}

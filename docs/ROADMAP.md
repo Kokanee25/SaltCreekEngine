@@ -2,7 +2,7 @@
 
 [Active development checklist](NEXT.md) · [Salt Creek system inventory](SYSTEMS.md) · [Collapse evidence](COLLAPSE.md)
 
-**Current work · 01 and 04, native runtime foundations.** The [window and headless hosts](NEXT.md#native-runtime-foundations) now drive the same 60 Hz Rust simulation. Phase 02 remains open. The [last comparison](COLLAPSE.md#collapse-investigation) left three differences to resolve. The next Western replay is on hold. Salt Creek remains in Godot.
+**Current work · Godot lighting lab.** Salt Creek stays in Godot. The [daylight lab](../tools/occidental/daylight/README.md) tests phase 06 ideas against the existing Western export. The standalone engine plan below is preserved. Its rendering and structural comparison gates remain in place. The [last collapse comparison](COLLAPSE.md#collapse-investigation) left three differences to resolve.
 
 The first playable milestone is a single continuous action. Walk into the Occidental, shoot a real board and watch the opening change collision, shadows, reflected light and the load on its neighbours. A replay must explain which members fell and why.
 
@@ -12,6 +12,7 @@ The 20 phases describe the engine we might need. The [six-stage checklist](NEXT.
 
 | Active stage | Roadmap phases involved |
 | --- | --- |
+| [Godot lighting lab](NEXT.md#godot-lighting-lab) | Separate Godot study of 06 and 18 |
 | [Host work during the hold](NEXT.md#native-runtime-foundations) | 01, the non-graphics portion of 04 and level walking from 12 |
 | [1 · Match Western](NEXT.md#collapse-comes-first) | 01, 02 and the shot tests in 13 |
 | [2 · Test 50 buildings](NEXT.md#scale-test) | 03 and 18 |
@@ -77,6 +78,8 @@ Use a compute path tracer for the first native view. Start with one camera path 
 ### 06 Lighting, shadows, reflections and denoising
 
 **Prototype** · Uses 05 and basic materials from 07 · [Lighting sequence and papers](NEXT.md#lighting-checklist)
+
+The separate [Godot experiment](../tools/occidental/daylight/README.md) runs a GPU probe field on frozen building snapshots. It checks lighting changes through an opening, reset drift and sampling error. The native phase still requires the live renderer, motion tests and an independent reference.
 
 Add motion reprojection and history rejection, then direct and indirect sample reuse, variance-guided filtering and temporal upscaling. Preserve the raw one-sample path. Include sun, moon, lamps, interior bounce, glass, mirrors, haze and light shafts.
 

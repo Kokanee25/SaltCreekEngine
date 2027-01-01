@@ -82,6 +82,9 @@ func _run() -> void:
 	report = {"device": RenderingServer.get_video_adapter_name(), "engine": Engine.get_version_info().string,
 		"size":[vp.size.x,vp.size.y], "members": b.get_members().size(), "software":software, "shots":shots}
 	print("OCC ready ",report)
+	if not OS.get_environment("OCC_DAYLIGHT").is_empty():
+		await _daylight()
+		return
 	for scene in CASES:
 		var key: String = scene[0]
 		var h: float = scene[1]
@@ -281,5 +284,88 @@ func _capture(key: String, mode: String, h: float) -> void:
 	var name := key + "-" + mode
 	if img.save_png(out.path_join(name+".png")) != OK:
 		quit(4)
+	if report.has("method") and img.save_jpg(out.path_join(name+".jpg"),0.91) != OK:
+		quit(4)
 	shots.append(row)
 	print("OCC shot ",name," ",row.draws," draws ",samples)
+
+# Separate from the original spotlight study. No lamp placement or material edits.
+func _daylight() -> void:
+	var path := OS.get_environment("OCC_DAYLIGHT")
+	var program := GDScript.new()
+	program.source_code = FileAccess.get_file_as_string(path.path_join("field.gd"))
+	if program.reload()!=OK:
+		quit(5)
+		return
+	report["build"] = 9079
+	report["window"] = [640,360]
+	report["method"] = "daylight-v1"
+	report["quick"] = quick
+	clock.set_time(12.0)
+	rl.redo()
+	var ss = shafts_api.find(self)
+	if ss:
+		ss.redo()
+	await _ticks(120)
+	await room_api.settle(self)
+	var attrs: CameraAttributes = valley.find_child("WorldEnvironment",true,false).camera_attributes
+	if attrs:
+		attrs.auto_exposure_enabled = false
+	report["exposure"] = [env.tonemap_exposure,attrs.exposure_multiplier if attrs else 1.0]
+	for key in (["bar"] if quick else ["bar","wall","breach"]):
+		_frame(BAR if key=="bar" else SIDE)
+		if key == "breach":
+			vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			# The snap also triggers Western's hearing and audio space queries.
+			# Enter a physics tick before asking the building to release timber.
+			await physics_frame
+			if not _break_wall():
+				quit(3)
+				return
+			await _ticks(180)
+			if ss:
+				ss.redo()
+			await _ticks(75)
+			await room_api.settle(self)
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		await _draw(6 if quick else 18)
+		paused = true
+		var settle := 4 if quick else 9
+		var mark := undo.size()
+		for actor in get_nodes_in_group("people"):
+			if actor is Node3D:
+				_edit(actor,"visible",false)
+		await _draw(settle+6)
+		await _capture(key,"A",12.0)
+		for mode in (["B"] if quick else ["B","dense"]):
+			var effect = program.new()
+			effect.passes = 1 if mode=="B" else 8
+			var info: Dictionary = effect.prepare(path,b,cam,vp.size)
+			var compositor := Compositor.new()
+			compositor.compositor_effects = [effect]
+			print("OCC daylight ",key," ",mode," ",info)
+			var start := Time.get_ticks_usec()
+			cam.compositor = compositor
+			await _draw(effect.passes+settle)
+			info["warmup_ms"] = (Time.get_ticks_usec()-start)*0.001
+			if effect.error!="" or effect.frames<1:
+				push_error("Daylight pass did not execute: "+effect.error)
+				quit(6)
+				return
+			await _capture(key,mode,12.0)
+			RenderingServer.call_on_render_thread(effect.read_field)
+			await _draw(2)
+			info.merge(effect.reading)
+			info["samples"] = effect.passes*64
+			shots.back()["field"] = info
+			print("OCC field ",info)
+			cam.compositor = null
+			await _draw(2)
+			RenderingServer.call_on_render_thread(effect.release)
+		await _draw(settle)
+		await _capture(key,"reset",12.0)
+		_restore(mark)
+		paused = false
+		FileAccess.open(out.path_join("metrics.json"), FileAccess.WRITE).store_string(JSON.stringify(report,"  "))
+	print("OCC COMPLETE")
+	load("res://src/main/game_quit.gd").quit(self)

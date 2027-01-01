@@ -2,7 +2,9 @@
 
 **[20-phase engine roadmap](docs/ROADMAP.md)** · **[Active development checklist](docs/NEXT.md)** · [Game systems](docs/SYSTEMS.md) · [Test results](docs/COLLAPSE.md)
 
-An experiment with a native Rust runtime, a playable WebGL 2 saloon and two offline still studies. Salt Creek remains in Godot. The native window currently runs a synthetic shooting test with no 3D view.
+**[Godot daylight lab](tools/occidental/daylight/README.md)** · The active experiment measures sky visibility and one diffuse bounce in the furnished Occidental from Western 9079. Compare Western, 64 rays per probe, 512 rays per probe and a reset at the same camera and exposure. The lab runs locally against the game export. It makes no changes to Western.
+
+The repository also contains a native Rust runtime, a playable WebGL 2 saloon and two offline still studies. Salt Creek remains in Godot. The native window currently runs a synthetic shooting test with no 3D view.
 
 ## Native runtime check
 

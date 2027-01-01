@@ -2,11 +2,11 @@
 
 [20-phase engine roadmap](ROADMAP.md) · [Native runtime](#native-runtime-foundations) · [Session handoff](#session-handoff)
 
-**Next action · Check what supports the player.** Extend the level walking test to a synthetic floor member. Verify standing, losing support and landing on a lower surface in the [local recorder](../README.md#record-a-local-session). Keep the six milestone stages in order. Rendering, the real balcony and the Western comparison stay parked.
+**Next action · Test the [Godot lighting lab](#godot-lighting-lab) in motion.** The active work is a light-transport experiment for the existing game. Keep the native renderer, floor support and balcony work parked. The original six stages describe the standalone experiment.
 
 **Western hold · Verify uncapped collapse.** The native solver has merged. [#2326](https://github.com/Kokanee25/Western/issues/2326) remains to be verified. At [5dbe85a](https://github.com/Kokanee25/Western/commit/5dbe85af143d13b327aa33111399ef4730c94497), both the [queued](https://github.com/Kokanee25/Western/blob/5dbe85af143d13b327aa33111399ef4730c94497/src/structures/settle_queue.gd#L232) and [immediate](https://github.com/Kokanee25/Western/blob/5dbe85af143d13b327aa33111399ef4730c94497/src/structures/structure.gd#L2961) paths still stop at 64 rounds. Original Step 5 is on hold until Sean confirms both changes. Wait for that confirmation before exporting or replaying the three buildings.
 
-**Current milestone · Match all 12 structural cases.** The [archived comparison](COLLAPSE.csv) matched 9 of 12 failure sets and 7 of 12 sequences including timing. The fixes in [#36](https://github.com/Kokanee25/SaltCreekEngine/pull/36) still need the full comparison. Salt Creek stays in Godot.
+**Parked native milestone · Match all 12 structural cases.** The [archived comparison](COLLAPSE.csv) matched 9 of 12 failure sets and 7 of 12 sequences including timing. The fixes in [#36](https://github.com/Kokanee25/SaltCreekEngine/pull/36) still need the full comparison. Salt Creek stays in Godot.
 
 [1 · Collapse](#collapse-comes-first) → [2 · Scale](#scale-test) → [3 · One balcony](#balcony-sag-and-progressive-failure) → [4 · Playable Occidental](#native-window-and-path-tracing) → [5 · Lighting](#lighting-checklist) → [6 · Decision](#engine-decision)
 
@@ -14,9 +14,24 @@
 
 Work down the list in order on one active branch. Check a box only with a linked result and tested revision. A failed test stays open with its first disagreement and next action. The [game inventory](SYSTEMS.md) stays separate from this plan. Pause unrelated experiments, art and dressing.
 
+## Godot lighting lab
+
+Work in SaltCreekEngine against the existing Godot export. Keep Western unchanged. A successful lab result needs a reproducible comparison, a cost measurement, documented failure cases and a review before anyone considers game integration. Preserve [the previous lighting study](../tools/occidental/README.md) as its own control.
+
+- [x] **01 · Baseline.** Capture the furnished Occidental at noon with fixed camera and exposure. [Local results](../tools/occidental/daylight/README.md#first-full-local-run) on [PR #36](https://github.com/Kokanee25/SaltCreekEngine/pull/36) show 0.438 stops of bar change against 0.009 reset drift and a rise from 2.28% to 13.87% sky visibility near the opened wall in the dense control. Independent photographic and matched offline reference checks remain open.
+- [ ] **02 · Daylight.** Check the sun and sky through a moving doorway-to-bar camera, keeping the probe volume fixed in building space. Test bright exterior edges and shadow detail under the gallery. Calibrate direct and indirect contributions separately.
+- [ ] **03 · Indirect light.** The [one-bounce prototype](../tools/occidental/daylight/trace.glsl) uses proxy albedos. Compare its colour return with a matched independent reference. Isolate the indirect term from direct lights and emissive surfaces in the receiver.
+- [ ] **04 · Occlusion.** Verify a closed partition, a narrow opening and a deep interior corner. Quantify leaks through the 10 cm grid. Compare intact and removed occluders.
+- [ ] **05 · Damage.** The first test rebuilds after a settled breach. Update changed cells during play. Measure the first changed frame, settling time, stale light after reset and the cost of one shot.
+- [ ] **06 · Shadows.** Test contact and penumbra width at the stove, chairs, stairs and window frames.
+- [ ] **07 · Reflections.** Compare the bar mirror, bottles and varnish under camera motion and check off-screen light sources.
+- [ ] **08 · Atmosphere.** Test shafts, haze and dust across damage while holding exposure and scattering parameters constant.
+- [ ] **09 · Stability.** Compare low and high sample counts in motion. Reject lighting history on damage and verify noise, trails and flicker on repeatable paths.
+- [ ] **10 · Decision.** Measure per-pass GPU time, total frame cost and memory on a gaming GPU. Compare daylight and oil lamps to Western, a matched path trace and Unreal when available. Submit findings for review before proposing any Western changes.
+
 ## Native runtime foundations
 
-Scope during the hold is the host, input, simulation clock, replay and basic walking collision. [Build and run](../README.md#native-runtime-check) · [Runtime revision c76bb1d](https://github.com/Kokanee25/SaltCreekEngine/commit/c76bb1da75b288cda8c810c278ca9af2f127ebcc) · [Current PR checks](https://github.com/Kokanee25/SaltCreekEngine/pull/36/checks). The [first Ubuntu run](https://github.com/Kokanee25/SaltCreekEngine/actions/runs/53060930897/job/164305484699) passed headless and exposed a missing X11 keyboard library. The [package job](../.github/workflows/build.yml) installs it before running the hidden window.
+Parked work covers the host, input, simulation clock, replay and basic walking collision. [Build and run](../README.md#native-runtime-check) · [Runtime revision c76bb1d](https://github.com/Kokanee25/SaltCreekEngine/commit/c76bb1da75b288cda8c810c278ca9af2f127ebcc) · [Current PR checks](https://github.com/Kokanee25/SaltCreekEngine/pull/36/checks). The [first Ubuntu run](https://github.com/Kokanee25/SaltCreekEngine/actions/runs/53060930897/job/164305484699) passed headless and exposed a missing X11 keyboard library. The [package job](../.github/workflows/build.yml) installs it before running the hidden window.
 
 - [x] Connect a native window to the Rust member simulation. The [clock tests](../src/runtime/mod.rs) compare the same two shots at seven simulated wake rates from 24 to 240 Hz. They also cover a long stall, pause, reset, aiming and a second trigger while a round is in flight.
 - [x] Compare the [scripted desktop keys](../src/runtime/desktop.rs) with the [headless commands](../src/runtime/range.rs). Windows diagnostic run on the N100, no graphics. Both moved 1 m in the first 30 ticks. The board split into two pieces at tick 31. The backstop registered on ticks 32 and 62. No other member failed in 120 ticks. [Package check](../tools/package.py) repeats this from the extracted binary in CI.
