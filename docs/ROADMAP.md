@@ -157,6 +157,8 @@ Track individual rounds, loading, recoil, travel, penetration, ricochet and cove
 
 **Planned** · Uses 01, 03, 08 and 12–13
 
+The separate [crowd lab](../tools/crowds/README.md) has measured batched visual memory against Western using synthetic sight lines. Live sight, hearing, event callbacks and the whole-person budget still need verification.
+
 Connect sight and hearing to light, walls and openings. Update routes for doors, debris, crowds and horses. Model needs, routines, the calendar, fear, intoxication, group tactics, relationships, knowledge sources, witnesses, news and law enforcement.
 
 **Exit test.** Stage a disturbance with a witness, a listener behind a wall and an absent deputy. Check who saw, heard or learned each fact, how a blocked exit changes routes and whether a report can reach the deputy without an impossible observation.
