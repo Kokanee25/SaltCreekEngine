@@ -102,4 +102,14 @@ None starts until Sean says so. When a running lab finishes or pauses, the next 
 11. **Ropes and reins.**
 12. **Water.**
 
+### Speed experiments
+
+Added 1 January 2027. They come after the two running labs, and Sean picks when. They sit beside the numbered list and have no fixed place in its order.
+
+- **A. Drawing many boards as a few batches** ([Western #2220](https://github.com/Kokanee25/Western/issues/2220), part B). Western's Claude session does part A (occluders, materials, lamp shadows) in Godot itself. The lab prototypes only part B's hard piece: thousands of boards drawn as a few batches per room and material, and one shot board taken out of its batch in the same frame without waking its neighbours. For MultiMesh, swap the last instance into its slot and lower the visible count. For merged meshes, collapse its vertex range. Shadows too. Measured against Western's batches, then handed to part B.
+- **B. First-time hitches.** Stalls the first time something happens: the outlaws' first move in the valley gunfight (about 120 ms, [Western #926](https://github.com/Kokanee25/Western/issues/926)), the first shot through a person in saloon B's fight, and shaders compiling when something is first drawn. Find the cause of each in Western's own traces and prototype the fix: warming up before play without a loading screen, and spreading one-off searches over frames.
+- **C. The engine's own share.** About 1.1 ms of every frame in saloon B is Godot's own work that no Western timer covers ([Western #2159](https://github.com/Kokanee25/Western/issues/2159)). Find what it is (node callbacks, transform updates, signals across tens of thousands of nodes) and what would cut it.
+
+**Not for the lab:** the render thread. Sean tests that himself by launching Western with `--render-thread separate` on the Shadow PC ([Western #1783](https://github.com/Kokanee25/Western/issues/1783)). The lighting lab is not a speed experiment: it costs time rather than saving it.
+
 **Parked until Sean says:** the standalone engine and native runtime (kept at 10%), the Vulkan path tracer and CPU renderer (references for the lighting lab only), the glass, whiskey and counter studies, and balcony PR #35 until lab 2 starts.
