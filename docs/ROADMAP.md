@@ -58,7 +58,7 @@ Separate immutable building definitions from per-instance damage. Stream spatial
 
 ### 04 Native engine runtime and game window
 
-**Partial** · [Window and keyboard input](../src/runtime/desktop.rs) and [local session playback](../README.md#record-a-local-session) use 01. Automated tests cover focus, resize, pause and reset at the host layer. The [playable test](NEXT.md#native-window-and-path-tracing) still needs 02–03 and the first compute pass from 05.
+**Partial** · [Window and keyboard input](../src/runtime/desktop.rs) and [local session playback](../README.md#record-a-local-session) use 01. A [Windows event test](NEXT.md#native-runtime-foundations) verified keyboard and mouse messages, focus, resize, pause and reset through the native window. Character collision and physical device checks remain open. The [playable test](NEXT.md#native-window-and-path-tracing) still needs 02–03 and the first compute pass from 05.
 
 Open a native window with input, camera, pause, resize, device capability checks and frame pacing. Drive the same Rust state used in headless tests. Support keyboard, mouse, controller, rebinding and accessible settings. Start with a minimal walk and shot.
 
