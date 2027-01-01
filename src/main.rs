@@ -1,9 +1,17 @@
 use saltcreek_engine::{Building, MEMBERS};
 mod render;
+mod runtime;
 mod study;
 
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "runtime") {
+        if let Err(e) = runtime::run(&args[1..]) {
+            eprintln!("Runtime failed: {e}");
+            std::process::exit(1)
+        }
+        return;
+    }
     if args.first().is_some_and(|a| a == "live") {
         if let Err(e) = render::live::export(&args[1..]) {
             eprintln!("Live export failed: {e}");

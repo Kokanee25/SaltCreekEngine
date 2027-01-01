@@ -1,5 +1,7 @@
 """Run on the target OS. Package only the expected outputs and test the archived copy."""
 from pathlib import Path
+import json
+import os
 import sys
 import tempfile
 import subprocess
@@ -41,5 +43,20 @@ with ZipFile(archive) as z:
         smoke = subprocess.check_output([str(binary)], cwd=tmp, timeout=30)
         if smoke.replace(b"\r\n", b"\n") != report:
             raise ValueError("Packaged benchmark output changed")
+        # The binary checks the exact hit and failure sequence before exiting.
+        def runtime(mode, prefix=()):
+            raw = subprocess.check_output(
+                [*prefix, str(binary), "runtime", mode], cwd=tmp, timeout=20
+            )
+            print(mode, raw.decode("utf8").strip(), flush=True)
+            return json.loads(raw)
+
+        result = runtime("--headless")
+        if result["scene"] != "synthetic-range" or result["ticks"] != 120:
+            raise ValueError("Missing native runtime replay")
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            prefix = [] if os_name == "Windows" else ["xvfb-run", "-a"]
+            if runtime("--window-smoke", prefix) != result:
+                raise ValueError("Window and headless replays diverged")
 print(report.decode("utf8"))
 print(f"Verified {archive}")

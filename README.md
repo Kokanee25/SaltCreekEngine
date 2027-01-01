@@ -2,7 +2,23 @@
 
 **[20-phase engine roadmap](docs/ROADMAP.md)** · **[Active development checklist](docs/NEXT.md)** · [Game systems](docs/SYSTEMS.md) · [Test results](docs/COLLAPSE.md)
 
-An experiment with one playable WebGL 2 saloon, a headless Rust replay and two offline still studies. Salt Creek remains in Godot. A native playable build is outstanding.
+An experiment with a native Rust runtime, a playable WebGL 2 saloon and two offline still studies. Salt Creek remains in Godot. The native window currently runs a synthetic shooting test with no 3D view.
+
+## Native runtime check
+
+Use the build from [PR #36](https://github.com/Kokanee25/SaltCreekEngine/pull/36) or build this revision locally. The default command still runs the storage trial.
+
+```sh
+cargo run --release --locked -- runtime --headless
+cargo run --release --locked -- runtime --window-smoke
+cargo run --release --locked -- runtime
+```
+
+The first command checks scripted input. The second creates a hidden native window and feeds the equivalent key presses to its bindings on the live clock. Both print JSON and fail on a different result. The third opens an interactive diagnostic window. Linux needs X11 or XWayland for windowed runs. For the extracted Windows package use `.\saltcreek-engine.exe runtime` from a terminal.
+
+Read the window title for position, aim, shots, hits and fragment count. The console lists each impact. From the starting position press Space once to split the board and hit the iron backstop. Fire again through the gap. Only the backstop should register. Press R to restore the board. WASD moves the camera, arrows aim, left click also fires, P pauses and Esc exits. Focus loss clears held controls.
+
+The [120-tick check](src/runtime/range.rs) moves forward one metre and fires on ticks 31 and 61. Expected hits are board 31, backstop 32 and backstop 62. The [simulation](simulation/src/western/mod.rs) records one failed member and launches two fragments. This test uses a synthetic split threshold, a free camera and one projectile at a time. The host records fragment launches and leaves subsequent motion to a future integration. The clock runs at 60 simulation ticks per second. No graphics or frame timing is involved.
 
 ## Collapse through stability
 

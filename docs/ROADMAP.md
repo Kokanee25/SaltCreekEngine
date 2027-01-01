@@ -2,7 +2,7 @@
 
 [Active development checklist](NEXT.md) · [Salt Creek system inventory](SYSTEMS.md) · [Collapse evidence](COLLAPSE.md)
 
-**Current phase · 02, structural physics and destruction.** The question is whether Rust and Western agree on every failure in three real buildings. The [last comparison](COLLAPSE.md#collapse-investigation) left three differences to resolve. The next replay is on hold. Salt Creek remains in Godot.
+**Current work · 01 and 04, native runtime foundations.** The [window and headless hosts](NEXT.md#native-runtime-foundations) now drive the same 60 Hz Rust simulation. Phase 02 remains open. The [last comparison](COLLAPSE.md#collapse-investigation) left three differences to resolve. The next Western replay is on hold. Salt Creek remains in Godot.
 
 The first playable milestone is a single continuous action. Walk into the Occidental, shoot a real board and watch the opening change collision, shadows, reflected light and the load on its neighbours. A replay must explain which members fell and why.
 
@@ -12,6 +12,7 @@ The 20 phases describe the engine we might need. The [six-stage checklist](NEXT.
 
 | Active stage | Roadmap phases involved |
 | --- | --- |
+| [Host work during the hold](NEXT.md#native-runtime-foundations) | 01 and the non-graphics portion of 04 |
 | [1 · Match Western](NEXT.md#collapse-comes-first) | 01, 02 and the shot tests in 13 |
 | [2 · Test 50 buildings](NEXT.md#scale-test) | 03 and 18 |
 | [3 · Finish one real balcony](NEXT.md#balcony-sag-and-progressive-failure) | 02 with movement probes from 12 |
@@ -29,7 +30,7 @@ The 20 phases describe the engine we might need. The [six-stage checklist](NEXT.
 
 ### 01 Core architecture and simulation
 
-**Partial** · [Rust simulation](../simulation/src/lib.rs) · [Replay tests](../simulation/tests/replay.rs)
+**Partial** · [Rust simulation](../simulation/src/lib.rs) · [Clock and input replay](../src/runtime/mod.rs) · [Replay tests](../simulation/tests/replay.rs)
 
 Build on the 60 Hz simulation with stable entity and member IDs, seeded random streams, ordered events and deterministic job completion. Separate rendering from simulation. Define resource ownership, scripting boundaries, headless operation, profiling and safe reload points.
 
@@ -37,7 +38,7 @@ Build on the 60 Hz simulation with stable entity and member IDs, seeded random s
 
 ### 02 Structural physics and destruction
 
-**Active** · Uses 01 · [Rust members](../simulation/src/western/mod.rs) · [Jolt contacts](CONTACTS.md)
+**Partial** · Western comparison on hold · Uses 01 · [Rust members](../simulation/src/western/mod.rs) · [Jolt contacts](CONTACTS.md)
 
 Western merged the [native load solver](https://github.com/Kokanee25/Western/pull/2327). Verification of the complete collapse still depends on [removing the round limit](https://github.com/Kokanee25/Western/issues/2326). Follow the [reference checks](NEXT.md#collapse-comes-first) before scoring a building. The [two-slab control](COLLAPSE.md#two-slabs-under-one-falling-block) exposed contact ordering differences across repeated Godot runs. Check reference repeatability before attributing a changed target to the structural solver.
 
@@ -55,7 +56,7 @@ Separate immutable building definitions from per-instance damage. Stream spatial
 
 ### 04 Native engine runtime and game window
 
-**Planned** · Uses 01–03 and the first compute pass from 05 · [Interactive test](NEXT.md#native-window-and-path-tracing)
+**Partial** · [Window and keyboard input](../src/runtime/desktop.rs) use 01. The [playable test](NEXT.md#native-window-and-path-tracing) still needs 02–03 and the first compute pass from 05.
 
 Open a native window with input, camera, pause, resize, device capability checks and frame pacing. Drive the same Rust state used in headless tests. Support keyboard, mouse, controller, rebinding and accessible settings. Start with a minimal walk and shot.
 

@@ -1,10 +1,10 @@
 # SaltCreekEngine active development checklist
 
-[20-phase engine roadmap](ROADMAP.md) · [Current phase 02](ROADMAP.md#02-structural-physics-and-destruction) · [Session handoff](#session-handoff)
+[20-phase engine roadmap](ROADMAP.md) · [Native runtime](#native-runtime-foundations) · [Session handoff](#session-handoff)
 
-These six stages cover the first playable milestone and the decision on further development. Use the roadmap for long-term scope. The stage numbers below are local to this checklist.
+**Next action · Record and replay a live input session.** While the Western comparison waits, continue the [native host](#native-runtime-foundations) in phases 01 and 04. Keep the six milestone stages in order. Rendering and the real balcony stay parked.
 
-**Next action · Verify Western’s uncapped collapse.** The native solver has merged. [#2326](https://github.com/Kokanee25/Western/issues/2326) is still open. At [5dbe85a](https://github.com/Kokanee25/Western/commit/5dbe85af143d13b327aa33111399ef4730c94497), both the [queued](https://github.com/Kokanee25/Western/blob/5dbe85af143d13b327aa33111399ef4730c94497/src/structures/settle_queue.gd#L232) and [immediate](https://github.com/Kokanee25/Western/blob/5dbe85af143d13b327aa33111399ef4730c94497/src/structures/structure.gd#L2961) paths still stop at 64 rounds. Original Step 5 is on hold until Sean confirms both changes. Wait for that confirmation before exporting or replaying the three buildings.
+**Western hold · Verify uncapped collapse.** The native solver has merged. [#2326](https://github.com/Kokanee25/Western/issues/2326) remains to be verified. At [5dbe85a](https://github.com/Kokanee25/Western/commit/5dbe85af143d13b327aa33111399ef4730c94497), both the [queued](https://github.com/Kokanee25/Western/blob/5dbe85af143d13b327aa33111399ef4730c94497/src/structures/settle_queue.gd#L232) and [immediate](https://github.com/Kokanee25/Western/blob/5dbe85af143d13b327aa33111399ef4730c94497/src/structures/structure.gd#L2961) paths still stop at 64 rounds. Original Step 5 is on hold until Sean confirms both changes. Wait for that confirmation before exporting or replaying the three buildings.
 
 **Current milestone · Match all 12 structural cases.** The [archived comparison](COLLAPSE.csv) matched 9 of 12 failure sets and 7 of 12 sequences including timing. The fixes in [#36](https://github.com/Kokanee25/SaltCreekEngine/pull/36) still need the full comparison. Salt Creek stays in Godot.
 
@@ -13,6 +13,15 @@ These six stages cover the first playable milestone and the decision on further 
 [Earlier tests](#timber-and-damage-work) · [Archived results](#current-evidence)
 
 Work down the list in order on one active branch. Check a box only with a linked result and tested revision. A failed test stays open with its first disagreement and next action. The [game inventory](SYSTEMS.md) stays separate from this plan. Pause unrelated experiments, art and dressing.
+
+## Native runtime foundations
+
+Scope during the hold is the host, keyboard and mouse input, simulation clock and replay. [Build and run](../README.md#native-runtime-check) · [Tested changes and checks in PR #36](https://github.com/Kokanee25/SaltCreekEngine/pull/36/checks).
+
+- [x] Connect a native window to the Rust member simulation. The [clock tests](../src/runtime/mod.rs) compare the same two shots at seven simulated wake rates from 24 to 240 Hz. They also cover a long stall, pause, reset, aiming and a second trigger while a round is in flight.
+- [x] Compare the [scripted desktop keys](../src/runtime/desktop.rs) with the [headless commands](../src/runtime/range.rs). Windows diagnostic run on the N100, no graphics. Both moved 1 m in the first 30 ticks. The board split into two pieces at tick 31. The backstop registered on ticks 32 and 62. No other member failed in 120 ticks. [Package check](../tools/package.py) repeats this from the extracted binary in CI.
+- [ ] Capture live controls as per-tick commands, replay them headlessly and report the first divergent tick, member or camera position. Exercise pause, focus loss, resize and reset during capture. Keep user recordings local.
+- [ ] Verify interactive controls on a desktop. The automated window test injects keys at the binding layer. Physical input, character collision, settling fragments and rendered output remain untested in this host.
 
 ## Collapse comes first
 
@@ -137,6 +146,7 @@ cargo test --release --locked -p saltcreek-sim --example western_scale -- --igno
 | JavaScript walk, board shots, damage lighting, collapse | Browser prototype only |
 | CPU and Vulkan studies | Offline still images only |
 | Native Rust simulation | [Headless structural replay and Jolt contacts](COLLAPSE.md) |
+| Native desktop host | [Synthetic range](../README.md#native-runtime-check) with title and console feedback |
 | Performance evidence | [Browser trials](BENCHMARKS.md) and [historical headless trials](FOUNDATIONS.md) |
 | Shadow PC and gaming desktop | Unmeasured |
 | Native playable Occidental | Outstanding |
