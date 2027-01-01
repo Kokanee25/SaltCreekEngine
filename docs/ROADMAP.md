@@ -83,6 +83,8 @@ The separate [Godot experiment](../tools/occidental/daylight/README.md#moving-da
 
 The [directional light test](../tools/occidental/irradiance/README.md) separates incoming skylight and one diffuse bounce on seven bar surfaces and their reflected appearance. The [calibration](../tools/occidental/calibration/README.md) compares incident light on oak and paper against paths traced over the intact member solids. Its local gains still require tests for ambient overlap, thin-wall leaks, per-pixel detail and moving occluders. Establish the matched Unreal scene and gaming GPU baseline early. Evaluate temporal stability before adding further bounces. The independent damage replay only times a single compute update.
 
+[Lighting 06](../tools/occidental/sun/README.md) isolates reflected sunlight in the furnished Godot room. Preserve the paired raw samples and the closed, lined and open wall controls when changing the gather. Check both near-wall and deeper-room error against the same oriented geometry. The reference shares direct light and sky with the live frame. Full scene parity, motion stability and the gaming GPU budget remain open.
+
 Add motion reprojection and history rejection, then direct and indirect sample reuse, variance-guided filtering and temporal upscaling. Preserve the raw one-sample path. Include sun, moon, lamps, interior bounce, glass, mirrors, haze and light shafts.
 
 **Exit test.** Shoot a wall while moving from the doorway to the bar. Measure the first changed frame, ghosting, light leaks and time to settle. Publish matched offline comparisons, fixed-exposure error and the incremental GPU cost of each stage.

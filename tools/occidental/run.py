@@ -23,6 +23,7 @@ def main():
     labs.add_argument("--counter", type=Path, help="Compare the rebuilt counter with the original below the Glass 02 pair")
     labs.add_argument("--irradiance", type=Path, help="Test direction and bounced daylight with the Counter 01 kit")
     labs.add_argument("--calibrated", type=Path, help="Compare Lighting 04 against the fitted diffuse gains with the Counter 01 kit")
+    labs.add_argument("--sun", type=Path, help="Lighting 06 with the locally built saltcreek-engine reference executable")
     modes = ap.add_mutually_exclusive_group()
     modes.add_argument("--quick", action="store_true", help="Low resolution diagnostic pass")
     modes.add_argument("--software", action="store_true", help="Full-size visual checks with short sampling for CPU rendering")
@@ -32,7 +33,7 @@ def main():
             ap.error("Calibration is for the 512-path field only")
         args.irradiance = args.calibrated
     kit = args.barware or args.optics or args.counter or args.irradiance
-    args.daylight = args.daylight or args.motion or args.surfaces or bool(kit)
+    args.daylight = args.daylight or args.motion or args.surfaces or bool(kit or args.sun)
     if args.daylight and args.software:
         ap.error("Daylight requires a Forward+ device. Use --quick for a short run.")
     if args.daylight:
@@ -50,6 +51,7 @@ def main():
                    OCC_QUICK="1" if args.quick else "0", OCC_SOFTWARE="1" if args.software else "0")
         env["OCC_DAYLIGHT"] = str(HERE / "daylight") if args.daylight else ""
         env["OCC_MOTION"] = "1" if args.motion else "0"
+        env["OCC_SUN"] = str(args.sun.resolve(strict=True)) if args.sun else ""
         env["OCC_SURFACES"] = "1" if args.surfaces else "0"
         env["OCC_BARWARE"] = str(kit.resolve(strict=True)) if kit else ""
         study = "irradiance" if args.irradiance else "counter" if args.counter else "glass"
@@ -59,7 +61,7 @@ def main():
         cmd = [str(exe), "--main-pack", str(pack), "--script", str(HERE / "capture.gd"),
                "--log-file", str(dest / "godot.log"), "--windowed", "--resolution", "640x360",
                "--rendering-driver", "vulkan", "--audio-driver", "Dummy", "--disable-vsync",
-               "--fixed-fps", "60", "--quit-after", "4000", "--", "--deterministic", "--region=saloon,30"]
+               "--fixed-fps", "60", "--quit-after", "8000" if args.sun else "4000", "--", "--deterministic", "--region=saloon,30"]
         with (dest / "run.log").open("w", encoding="utf-8") as log:
             with subprocess.Popen(cmd, cwd=exe.parent, env=env, stdout=subprocess.PIPE,
                                   stderr=subprocess.STDOUT, text=True, errors="replace") as process:
@@ -83,6 +85,8 @@ def main():
             script = HERE / study / "review.py"
         if args.calibrated:
             script = HERE / "calibration" / "review.py"
+        if args.sun:
+            script = HERE / "sun" / "review.py"
         subprocess.run([sys.executable, str(script), str(dest)], check=True)
     elif not args.quick:
         subprocess.run([sys.executable, str(HERE / "report.py"), str(dest)], check=True)

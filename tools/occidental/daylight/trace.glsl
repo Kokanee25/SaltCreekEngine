@@ -6,6 +6,12 @@ layout(set=0,binding=0,std430) readonly buffer Grid { uint cells[]; };
 struct Probe { vec4 sky; vec4 bounce; vec4 moment; };
 layout(set=0,binding=1,std430) buffer Field { Probe probes[]; };
 layout(set=0,binding=2,std430) buffer Paths { uvec4 visited[]; };
+#ifdef SUN_RETURN
+// Six clamped cosine lobes. The receiver interpolates along its normal.
+struct Sun { vec4 face[6]; };
+layout(set=0,binding=3,std430) buffer Solar { Sun sunField[]; };
+shared vec3 solar[6][64];
+#endif
 #ifdef MATERIAL_RECEIVERS
 // Four planes, each containing 44 stacked XY slices in building space.
 layout(set=0,binding=3,rgba16f) uniform image2D atlas;
@@ -15,6 +21,10 @@ layout(push_constant,std430) uniform Batch {
     int pass; int passes; ivec2 pad;
     ivec4 lo; // w = generation, zero disables tracking
     ivec4 hi; // exclusive, w = incremental
+#ifdef SUN_RETURN
+    vec4 toSun;
+    vec4 sunlight;
+#endif
 } batch;
 // Both segments are monotone on each axis. Their endpoints and the
 // origin bound all cells consulted, including the terminating occluder.
@@ -94,6 +104,9 @@ void main() {
     }
     if(cells[index3(cell)]!=0u) {
         if(lane==0) probes[id]=Probe(vec4(0),vec4(0),vec4(0));
+#ifdef SUN_RETURN
+        if(lane==0) for(int k=0;k<6;k++) sunField[id].face[k]=vec4(0);
+#endif
 #ifdef MATERIAL_RECEIVERS
         if(lane==0) for(int i=0;i<4;i++) imageStore(atlas,ivec2(p.x,p.y+20*p.z+880*i),vec4(0));
 #endif
@@ -108,6 +121,9 @@ void main() {
     vec3 hit,n,unused0,unused1;
     uint m=trace_grid(vec3(cell)+.5,d,hit,n);
     vec3 sky=vec3(0), indirect=vec3(0);
+#ifdef SUN_RETURN
+    vec3 reflectedSun=vec3(0);
+#endif
     if(m==0u) sky=exterior(d);
     else {
         // Adding a uniform sphere direction to the face normal gives a
@@ -116,7 +132,20 @@ void main() {
         vec3 r=normalize(n+u);
         visit(ivec3(floor(hit)));
         if(trace_grid(hit,r,unused0,unused1)==0u) indirect=paint[m]*exterior(r);
+#ifdef SUN_RETURN
+        // Only a hit can return solar radiance. Direct sun stays in Godot.
+        float cosine=dot(n,batch.toSun.xyz);
+        if(cosine>0. && trace_grid(hit,batch.toSun.xyz,unused0,unused1)==0u)
+            reflectedSun=paint[m]*batch.sunlight.rgb*cosine;
+#endif
     }
+#ifdef SUN_RETURN
+    // Uniform sphere pdf = 1/(4 pi). Diffuse response divides by pi.
+    for(int axis=0;axis<3;axis++){
+        solar[2*axis][lane]=reflectedSun*(4.*max(0.,d[axis]));
+        solar[2*axis+1][lane]=reflectedSun*(4.*max(0.,-d[axis]));
+    }
+#endif
     incoming[lane]=vec4(sky,1.);
     reflected[lane]=vec4(indirect,m==0u ? 1.:0.);
 #ifdef MATERIAL_RECEIVERS
@@ -132,6 +161,9 @@ void main() {
             directMoment[lane]+=directMoment[lane+s];
 #endif
             direction[lane]+=direction[lane+s];
+#ifdef SUN_RETURN
+            for(int k=0;k<6;k++) solar[k][lane]+=solar[k][lane+s];
+#endif
         }
         barrier();
     }
@@ -143,6 +175,13 @@ void main() {
             q.moment+=probes[id].moment;
         }
         probes[id]=q;
+#ifdef SUN_RETURN
+        for(int k=0;k<6;k++){
+            vec4 v=vec4(solar[k][0]/total,0.);
+            if(batch.pass>0) v+=sunField[id].face[k];
+            sunField[id].face[k]=v;
+        }
+#endif
 #ifdef MATERIAL_RECEIVERS
         ivec2 uv=ivec2(p.x,p.y+20*p.z);
         vec4 skyMoment=directMoment[0]/total;

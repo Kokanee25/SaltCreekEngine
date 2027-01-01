@@ -44,6 +44,10 @@ jobs:
             glslangValidator -V -S comp "$shader" -o "$RUNNER_TEMP/$(basename "$shader").spv"
           done
           glslangValidator -V -S comp -DMATERIAL_RECEIVERS=1 tools/occidental/daylight/trace.glsl -o "$RUNNER_TEMP/material.spv"
+          for shader in tools/occidental/daylight/{trace,resolve}.glsl; do
+            glslangValidator -V -S comp -DSUN_RETURN=1 "$shader" -o "$RUNNER_TEMP/sun-$(basename "$shader").spv"
+          done
+          /usr/bin/python3 -m unittest discover -s tools/occidental/sun
           /usr/bin/python3 -m unittest discover -s tools/occidental/daylight
           /usr/bin/python3 -m unittest discover -s tools/occidental/glass
           /usr/bin/python3 -m unittest discover -s tools/occidental/counter

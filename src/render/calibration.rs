@@ -1,6 +1,7 @@
 //! Independent CPU diffuse paths over the offline renderer's oriented-solid BVH.
 //! The measurement is irradiance/pi in linear RGB before receiver materials.
 //! Neither the voxel occupancy nor the probe atlas is an input.
+pub(crate) mod sun;
 use super::scene::{Node, Scene};
 use glam::{vec3, Quat, Vec3};
 use serde::Deserialize;

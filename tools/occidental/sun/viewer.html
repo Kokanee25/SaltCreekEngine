@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Occidental · Sun study</title>
+<style>
+*{box-sizing:border-box}
+body{background:#151413;color:#e3dbce;max-width:1100px;margin:auto;font:16px/1.45 system-ui,sans-serif;padding:18px}
+header,nav,.row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+header,.row{justify-content:space-between}
+h1{font:normal clamp(26px,5vw,42px) Georgia;margin:0}
+small,#unit{color:#dbae74;font-size:12px;letter-spacing:.12em;text-transform:uppercase}
+p{margin:8px 0 16px;color:#c3bcb2}
+nav{margin:12px 0}
+button{font:inherit;font-size:14px;cursor:pointer;min-height:40px;padding:7px 12px;background:#252320;color:#ebdfcc;border:1px solid #484139;border-radius:6px}
+button[aria-pressed=true]{color:#211609;background:#edbf83;border-color:#edbf83}
+button:hover{border-color:#f6c486}
+figure{--wipe:50%;position:relative;overflow:hidden;margin:0;aspect-ratio:16/9;background:#0b0b0b;touch-action:pan-y;cursor:ew-resize}
+img{display:block;position:absolute;inset:0;width:100%;user-select:none;pointer-events:none}
+.zoom img{width:200%;left:-50%;top:-50%}
+#cover{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--wipe)) 0 0)}
+figure:after{content:"";position:absolute;top:0;bottom:0;left:var(--wipe);border-left:1px solid #fff8dc}
+#labels{font-size:14px;color:#f5dbae;padding:5px 0}
+input{width:100%;margin:5px 0;height:25px;accent-color:#ecb476}
+#numbers{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+#numbers div{background:#24221f;padding:12px;border-radius:6px;font-size:13px;color:#c6bbae}
+b{display:block;font-size:clamp(18px,4vw,26px);font-weight:500;color:#fff1dd;font-variant-numeric:tabular-nums}
+details{font-size:14px;margin-top:15px;padding:14px 0;border-top:1px solid #4d443b}
+summary{cursor:pointer;color:#efbc7a}
+#unit{margin-top:20px}
+@media(max-width:600px){body{padding:10px}nav button{flex:auto;padding:5px 8px}#numbers div{padding:8px}#positions{margin:4px 0}p{font-size:14px}}
+</style>
+<header><h1>The Occidental</h1><small>Lighting 06 · Sunlight</small></header>
+<nav id="views" aria-label="Room and time"></nav>
+<nav id="changes" aria-label="Compare lighting"></nav>
+<div class="row" id="labels"><span id="a"></span><span id="b"></span></div>
+<figure id="fig"><img id="right" alt=""><div id="cover"><img id="left" alt=""></div></figure>
+<input aria-label="Reveal left image" type="range" id="slider" value="50" min="0" max="100">
+<div class="row"><nav id="positions" aria-label="Wipe position">
+<button data-pos="100">Left</button><button data-pos="50">Split</button><button data-pos="0">Right</button>
+</nav><button id="zoom" aria-pressed="false">2× centre</button></div>
+<p id="note"></p>
+<div id="unit"></div>
+<div id="numbers"></div>
+<p id="meaning"></p>
+<div id="region" hidden><small>Where the light lands</small><p id="distribution"></p></div>
+<details><summary>What the reference measures</summary>
+<p>All frames use Western’s camera, direct sun, ambient and exposure for that scene. The sky pass uses the earlier room lighting model. Only the new one-bounce sunlight changes between the live estimate and the reference. The rest of the picture is shared.</p>
+<p>Godot’s compute pass gathers sunlight from a 50 cm probe grid. Rust independently traces from the same visible points against oriented building parts, then Godot reconstructs that light between samples. Both use simplified material colours. Neither includes loose debris or surrounding buildings in the bounce calculation.</p>
+<p id="spec"></p>
+<p>The scores use the lossless captures. They average the absolute luminance difference from the reference over 144 tiles in stops. Smaller is closer. The reset measures how much two Western frames differ with the lab disabled. Differences this small can be capture variation.</p>
+<p>The rays through the wall cover a fixed 24 × 100 cm patch. They measure a direct opening, a different quantity from reflected energy. The damage controls use forced releases in the game after a ray selects each board.</p>
+</details>
+<script>
+const data=__DATA__, photos=__PHOTOS__;
+const el=id=>document.getElementById(id),fig=el('fig'),slider=el('slider');
+const views={
+ morning:['08:00 · Windows','The sun faces the yard. Check the wall and beams around the front windows.'],
+ noon:['12:00 · Bar','Check the shaded bar and the ceiling at noon.'],
+ late:['16:45 · Stairs','Look at the wall beside the stairs and the underside of the treads.'],
+ board:['One board','The exterior siding is gone. The inner lining is still in place.'],
+ slot:['Extra · Lining out','The second release opens a narrow path through both layers.'],
+ breach:['Wall down','The long diagonal debris also appears in the Western control. Loose boards are visible but do not block the calculated bounce.']
+};
+const pairs={
+ solar:['Sky → Sun','sky','sun'],trace:['Sun → Reference','sun','trace'],
+ maps:['Bounce only','gpu','cpu'],base:['Western → Sun','western','sun'],
+ wall:['Intact → Damage','sun','sun'],drift:['Reset check','western','reset']
+};
+const labels={western:'Western',sky:'With skylight',sun:'With sun bounce',trace:'Path-traced bounce',reset:'Western repeated',gpu:'Probe estimate',cpu:'Traced samples'};
+let view='breach',mode='wall';
+function pick(id,options,fn){
+ for(const [k,v] of Object.entries(options)){
+  const b=document.createElement('button'); b.textContent=v[0]; b.dataset.key=k;
+  b.onclick=()=>{fn(k);show()};el(id).append(b);
+ }
+}
+function wipe(v){
+ slider.value=v;
+ fig.style.setProperty('--wipe',slider.value+'%');
+ for(const b of el('positions').children)b.setAttribute('aria-pressed',b.dataset.pos===slider.value);
+}
+function show(){
+ const damage=['board','slot','breach'].includes(view);
+ el('changes').querySelector('[data-key=wall]').hidden=!damage;
+ if(!damage && mode==='wall') mode='trace';
+ const row=data.cases[view],d=row.display,s=row.solar,[,l,r]=pairs[mode];
+ for(const id of ['views','changes'])for(const b of el(id).children)b.setAttribute('aria-pressed',b.dataset.key===(id==='views'?view:mode));
+ for(const [id,key,label] of [['left',l,'a'],['right',r,'b']]){
+  const scene=mode==='wall' && id==='left'?'late':view;
+  el(id).src=photos[scene+'-'+key];el(id).alt=views[scene][0]+' · '+labels[key];
+  el(label).textContent=mode==='wall'?(id==='left'?'Intact · Sun':views[view][0]+' · Sun'):labels[key];
+ }
+ el('note').textContent=(mode==='wall'?'Both sides include direct and bounced light. ':'')+views[view][1]+(row.open===null?'':' '+(row.open*100).toFixed(1)+'% of the test patch sees the sun. '+row.removed+' broken members.');
+ const maps=mode==='maps';
+ el('unit').textContent=maps?'Linear sun bounce · mean over '+s.count+' points':'Error against reference · stops';
+ el('region').hidden=!maps||row.open===null;
+ if(!el('region').hidden){
+  const w=s.regions.near_wall,m=s.regions.room;
+  const ratio=t=>t.reference>0?(t.gpu/t.reference).toFixed(2)+'×':'unavailable';
+  el('distribution').textContent='Mean probe light relative to the trace is '+ratio(w)+' near the window wall and '+ratio(m)+' farther into the room. Equal means would read 1.00×.';
+ }
+ const scores=maps?{'Probe':s.gpu,'Reference':s.reference,'Mean error':s.mae}:{'Skylight':d.sky.mae,'Sun bounce':d.sun.mae,'Reset drift':d.drift.mae};
+ el('numbers').replaceChildren();
+ for(const [title,n] of Object.entries(scores)){
+  const div=document.createElement('div'),b=document.createElement('b');div.append(title,b);b.textContent=n.toFixed(maps?6:4);el('numbers').append(div);
+ }
+ el('meaning').textContent=maps?'Black to ivory shows 0 to 0.06 on a shared square-root scale. Slate marks unsampled areas. Only the added sunlight is shown.':'Lower error is closer. The reference traces the solar bounce only. Use “Bounce only” to see where the light lands.';
+ wipe(50);
+}
+pick('views',views,k=>view=k);pick('changes',pairs,k=>mode=k);
+slider.oninput=()=>wipe(slider.value);
+for(const b of el('positions').children)b.onclick=()=>wipe(b.dataset.pos);
+el('zoom').onclick=()=>el('zoom').setAttribute('aria-pressed',fig.classList.toggle('zoom'));
+function drag(e){const box=fig.getBoundingClientRect();wipe(100*(e.clientX-box.left)/box.width)}
+fig.onpointerdown=e=>{fig.setPointerCapture(e.pointerId);drag(e)};
+fig.onpointermove=e=>{if(fig.hasPointerCapture(e.pointerId))drag(e)};
+el('spec').textContent='Western '+data.build+' · Godot '+data.engine+' · '+data.device+' · '+data.size.join(' × ')+' · '+(data.quick?'Pilot, 64':'512')+' paths per reference point, one point per 8 × 8 pixels. Static views only.';
+show();
+</script>
+</html>
