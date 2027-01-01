@@ -30,7 +30,7 @@ summary{cursor:pointer;color:#efbc7a}
 #unit{margin-top:20px}
 @media(max-width:600px){body{padding:10px}nav button{flex:auto;padding:5px 8px}#numbers div{padding:8px}#positions{margin:4px 0}p{font-size:14px}}
 </style>
-<header><h1>The Occidental</h1><small>Lighting 06 · Sunlight</small></header>
+<header><h1>The Occidental</h1><small id="edition">Lighting 06 · Sunlight</small></header>
 <nav id="views" aria-label="Room and time"></nav>
 <nav id="changes" aria-label="Compare lighting"></nav>
 <div class="row" id="labels"><span id="a"></span><span id="b"></span></div>
@@ -46,7 +46,7 @@ summary{cursor:pointer;color:#efbc7a}
 <div id="region" hidden><small>Where the light lands</small><p id="distribution"></p></div>
 <details><summary>What the reference measures</summary>
 <p>All frames use Western’s camera, direct sun, ambient and exposure for that scene. The sky pass uses the earlier room lighting model. Only the new one-bounce sunlight changes between the live estimate and the reference. The rest of the picture is shared.</p>
-<p>Godot’s compute pass gathers sunlight from a 50 cm probe grid. Rust independently traces from the same visible points against oriented building parts, then Godot reconstructs that light between samples. Both use simplified material colours. Neither includes loose debris or surrounding buildings in the bounce calculation.</p>
+<p id="transport">Godot’s compute pass gathers sunlight from a 50 cm probe grid. Rust independently traces from the same visible points against oriented building parts, then Godot reconstructs that light between samples. Both use simplified material colours. Neither includes loose debris or surrounding buildings in the bounce calculation.</p>
 <p id="spec"></p>
 <p>The scores use the lossless captures. They average the absolute luminance difference from the reference over 144 tiles in stops. Smaller is closer. The reset measures how much two Western frames differ with the lab disabled. Differences this small can be capture variation.</p>
 <p>The rays through the wall cover a fixed 24 × 100 cm patch. They measure a direct opening, a different quantity from reflected energy. The damage controls use forced releases in the game after a ray selects each board.</p>
@@ -62,13 +62,23 @@ const views={
  slot:['Extra · Lining out','The second release opens a narrow path through both layers.'],
  breach:['Wall down','The long diagonal debris also appears in the Western control. Loose boards are visible but do not block the calculated bounce.']
 };
-const pairs={
+const improved=data.method==='sun-v2';
+if(improved){
+ el('edition').textContent='Lighting 07 · Sunlight';
+ el('transport').textContent='Lighting 06 uses the 50 cm probe grid. Lighting 07 sends 128 paths from each sampled surface into oriented boards. The voxel control sends those same paths through the old 10 cm grid. The independent Rust reference uses separate directions. All three share simplified colours and exclude loose debris and nearby buildings. The 07 gather runs once per fixed view.';
+}
+const pairs=improved?{
+ upgrade:['06 → 07','sun','gather'],trace:['07 → Reference','gather','trace'],
+ maps:['Bounce only','gatherMap','cpu'],shift:['Bounce 06 → 07','gpu','gatherMap'],
+ voxel:['Voxel → Boards','voxelMap','gatherMap'],base:['Western → 07','western','gather'],
+ wall:['Intact → Damage','gather','gather'],drift:['Reset check','western','reset']
+}:{
  solar:['Sky → Sun','sky','sun'],trace:['Sun → Reference','sun','trace'],
  maps:['Bounce only','gpu','cpu'],base:['Western → Sun','western','sun'],
  wall:['Intact → Damage','sun','sun'],drift:['Reset check','western','reset']
 };
-const labels={western:'Western',sky:'With skylight',sun:'With sun bounce',trace:'Path-traced bounce',reset:'Western repeated',gpu:'Probe estimate',cpu:'Traced samples'};
-let view='breach',mode='wall';
+const labels={gather:'07 · Surface rays',gatherMap:'07 · Board rays',voxelMap:'Voxel control',western:'Western',sky:'With skylight',sun:improved?'06 · Probes':'With sun bounce',trace:'Path-traced bounce',reset:'Western repeated',gpu:'Probe estimate',cpu:'Traced samples'};
+let view=improved?'late':'breach',mode=improved?'upgrade':'wall';
 function pick(id,options,fn){
  for(const [k,v] of Object.entries(options)){
   const b=document.createElement('button'); b.textContent=v[0]; b.dataset.key=k;
@@ -92,20 +102,24 @@ function show(){
   el(label).textContent=mode==='wall'?(id==='left'?'Intact · Sun':views[view][0]+' · Sun'):labels[key];
  }
  el('note').textContent=(mode==='wall'?'Both sides include direct and bounced light. ':'')+views[view][1]+(row.open===null?'':' '+(row.open*100).toFixed(1)+'% of the test patch sees the sun. '+row.removed+' broken members.');
- const maps=mode==='maps';
+ const maps=['maps','shift','voxel'].includes(mode);
  el('unit').textContent=maps?'Linear sun bounce · mean over '+s.count+' points':'Error against reference · stops';
  el('region').hidden=!maps||row.open===null;
  if(!el('region').hidden){
   const w=s.regions.near_wall,m=s.regions.room;
   const ratio=t=>t.reference>0?(t.gpu/t.reference).toFixed(2)+'×':'unavailable';
-  el('distribution').textContent='Mean probe light relative to the trace is '+ratio(w)+' near the window wall and '+ratio(m)+' farther into the room. Equal means would read 1.00×.';
+  if(improved){
+   const next=row.gather.regions;
+   el('distribution').textContent='Mean bounce relative to the reference, 06 to 07. Near the windows '+ratio(w)+' → '+ratio(next.near_wall)+'. Deeper in the room '+ratio(m)+' → '+ratio(next.room)+'. Equal means read 1.00×.';
+  }else el('distribution').textContent='Mean probe light relative to the trace is '+ratio(w)+' near the window wall and '+ratio(m)+' farther into the room. Equal means would read 1.00×.';
  }
- const scores=maps?{'Probe':s.gpu,'Reference':s.reference,'Mean error':s.mae}:{'Skylight':d.sky.mae,'Sun bounce':d.sun.mae,'Reset drift':d.drift.mae};
+ const scores=improved?(maps?{[mode==='voxel'?'Voxel':'Lighting 06']:mode==='voxel'?row.voxel.gpu:s.gpu,'Lighting 07':row.gather.gpu,'Reference':s.reference}:{'Lighting 06':d.sun.mae,'Lighting 07':d.gather.mae,'Reset drift':d.drift.mae}):maps?{'Probe':s.gpu,'Reference':s.reference,'Mean error':s.mae}:{'Skylight':d.sky.mae,'Sun bounce':d.sun.mae,'Reset drift':d.drift.mae};
  el('numbers').replaceChildren();
  for(const [title,n] of Object.entries(scores)){
   const div=document.createElement('div'),b=document.createElement('b');div.append(title,b);b.textContent=n.toFixed(maps?6:4);el('numbers').append(div);
  }
  el('meaning').textContent=maps?'Black to ivory shows 0 to 0.06 on a shared square-root scale. Slate marks unsampled areas. Only the added sunlight is shown.':'Lower error is closer. The reference traces the solar bounce only. Use “Bounce only” to see where the light lands.';
+ if(improved && maps) el('meaning').textContent+=' Mean absolute error per point for 06, the voxel control and 07 is '+[s,row.voxel,row.gather].map(t=>t.mae.toFixed(6)).join(' / ')+'.';
  wipe(50);
 }
 pick('views',views,k=>view=k);pick('changes',pairs,k=>mode=k);

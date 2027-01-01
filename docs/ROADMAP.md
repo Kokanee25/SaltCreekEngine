@@ -85,6 +85,8 @@ The [directional light test](../tools/occidental/irradiance/README.md) separates
 
 [Lighting 06](../tools/occidental/sun/README.md) isolates reflected sunlight in the furnished Godot room. Preserve the paired raw samples and the closed, lined and open wall controls when changing the gather. Check both near-wall and deeper-room error against the same oriented geometry. The reference shares direct light and sky with the live frame. Full scene parity, motion stability and the gaming GPU budget remain open.
 
+[Lighting 07](../tools/occidental/sun/GATHER.md) tests a sparse gather using actual oriented members. Keep the voxel trial as an intermediate control. Compare spatial errors before shading as well as final frame error. The frozen-view result cannot meet the moving-camera exit test on its own. Recheck response to single boards, thin edges and moving debris when reducing path counts or reusing prior frames.
+
 Add motion reprojection and history rejection, then direct and indirect sample reuse, variance-guided filtering and temporal upscaling. Preserve the raw one-sample path. Include sun, moon, lamps, interior bounce, glass, mirrors, haze and light shafts.
 
 **Exit test.** Shoot a wall while moving from the doorway to the bar. Measure the first changed frame, ghosting, light leaks and time to settle. Publish matched offline comparisons, fixed-exposure error and the incremental GPU cost of each stage.

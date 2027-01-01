@@ -24,10 +24,13 @@ def main():
     labs.add_argument("--irradiance", type=Path, help="Test direction and bounced daylight with the Counter 01 kit")
     labs.add_argument("--calibrated", type=Path, help="Compare Lighting 04 against the fitted diffuse gains with the Counter 01 kit")
     labs.add_argument("--sun", type=Path, help="Lighting 06 with the locally built saltcreek-engine reference executable")
+    labs.add_argument("--gather", type=Path, help="Lighting 07 surface gather and Rust reference executable")
     modes = ap.add_mutually_exclusive_group()
     modes.add_argument("--quick", action="store_true", help="Low resolution diagnostic pass")
     modes.add_argument("--software", action="store_true", help="Full-size visual checks with short sampling for CPU rendering")
     args = ap.parse_args()
+    if args.gather:
+        args.sun = args.gather
     if args.calibrated:
         if args.quick:
             ap.error("Calibration is for the 512-path field only")
@@ -51,6 +54,7 @@ def main():
                    OCC_QUICK="1" if args.quick else "0", OCC_SOFTWARE="1" if args.software else "0")
         env["OCC_DAYLIGHT"] = str(HERE / "daylight") if args.daylight else ""
         env["OCC_MOTION"] = "1" if args.motion else "0"
+        env["OCC_GATHER"] = "1" if args.gather else "0"
         env["OCC_SUN"] = str(args.sun.resolve(strict=True)) if args.sun else ""
         env["OCC_SURFACES"] = "1" if args.surfaces else "0"
         env["OCC_BARWARE"] = str(kit.resolve(strict=True)) if kit else ""
@@ -76,6 +80,9 @@ def main():
             raise SystemExit("Godot reported an error. Inspect run.log before using the results.")
         if args.daylight and ("ERROR:" in shutdown or "WARNING:" in shutdown):
             print("Shutdown diagnostics after the last capture are recorded in run.log")
+        if args.gather:
+            subprocess.run([sys.executable, str(HERE/"sun"/"restore.py"),str(exe),
+                            str(args.gather.resolve()),str(dest)],check=True,env=env)
     if args.daylight:
         reviewer = "surfaces.py" if args.surfaces else "motion.py" if args.motion else "review.py"
         script = HERE / "glass" / "compare.py" if args.barware else HERE / "daylight" / reviewer

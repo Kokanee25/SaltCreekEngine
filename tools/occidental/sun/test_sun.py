@@ -46,6 +46,73 @@ class Solar(unittest.TestCase):
         with self.assertRaises(ValueError):
             lab.verify(d)
 
+    def test_exterior_control(self):
+        a = plank("post")
+        scene = dict(members=[],missing=[])
+        late = dict(members=[a])
+        with self.assertRaises(ValueError):
+            lab.restore(late,scene)
+        a["transform"]["p"][2] = -2.
+        restored,n = lab.restore(late,scene)
+        self.assertEqual(n,1)
+        self.assertEqual(restored["members"],[a])
+        self.assertEqual(scene["members"],[])
+        with tempfile.TemporaryDirectory() as path:
+            folder = Path(path)
+            dest = folder/"restored"
+            with self.assertRaises(ValueError):
+                lab.check_restored(folder,restored)
+            dest.mkdir()
+            (dest/"scene.json").write_text(lab.json.dumps(restored))
+            v = np.zeros(16,dtype="<f4")
+            for k in ("samples","traced","voxel","gather"):
+                for d in (folder,dest):
+                    v.tofile(d/(k+".bin"))
+            lab.check_restored(folder,restored)
+            v[12] = .001
+            v.tofile(dest/"gather.bin")
+            with self.assertRaises(ValueError):
+                lab.check_restored(folder,restored)
+
+    def test_gather_frames(self):
+        d = fixture()
+        d["method"] = "sun-v2"
+        with self.assertRaises(ValueError):
+            lab.verify(d)
+        d["shots"].extend([dict(row,mode="gather",mode_id=4)
+                           for row in d["shots"] if row["mode"]=="sun"])
+        self.assertEqual(len(lab.verify(d)),36)
+        d["shots"][-1]["phase"] = 5
+        with self.assertRaises(ValueError):
+            lab.verify(d)
+
+    def test_gather_buffer(self):
+        with tempfile.TemporaryDirectory() as path:
+            folder = Path(path)
+            a = np.zeros((3,16),dtype="<f4")
+            a[:2,3] = a[:2,5] = 1
+            a[0,0] = 12.5
+            a[:2,8:11] = .1
+            a.tofile(folder/"samples.bin")
+            a[:2,12:15] = .03
+            a.tofile(folder/"traced.bin")
+            a[0,12:15] = .04
+            a[1,12:15] = .02
+            a[:2,15] = 128
+            for mode in ("voxel","gather"):
+                a.tofile(folder/(mode+".bin"))
+                s,_ = lab.read_samples(folder,[24,8],mode)
+                self.assertAlmostEqual(s["bias"],0)
+                self.assertAlmostEqual(s["mae"],.01)
+                self.assertAlmostEqual(s["regions"]["near_wall"]["gpu"],.04)
+                self.assertAlmostEqual(s["regions"]["room"]["gpu"],.02)
+            for col,value in ((0,1),(15,0),(15,64),(13,np.nan),(14,-.1)):
+                bad = a.copy()
+                bad[0,col] = value
+                bad.tofile(folder/"gather.bin")
+                with self.assertRaises(ValueError):
+                    lab.read_samples(folder,[24,8],"gather")
+
     def test_opening_and_ids(self):
         inner = plank(lab.INNER)
         s = dict(direction=[.8,.6,0], members=[inner], missing=[lab.OUTER])

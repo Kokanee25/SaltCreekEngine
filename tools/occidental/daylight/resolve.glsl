@@ -128,7 +128,7 @@ void main() {
 #ifdef SUN_RETURN
     sun/=max(sw,.05);
     if(record) samples[index]=Sample(vec4(x,1.),vec4(n,sw),vec4(sun,0.),vec4(0.));
-    if(mode==3) sun=reference(at,size/8,x,n);
+    if(mode==3 || mode==4) sun=reference(at,size/8,x,n);
     if(weight<.0001) weight=.0001;
 #else
     if(weight<.0001) return;
