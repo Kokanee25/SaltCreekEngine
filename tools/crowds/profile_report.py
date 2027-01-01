@@ -4,6 +4,7 @@ from collections import defaultdict
 import json
 from pathlib import Path
 from statistics import median
+import runpy
 
 
 def samples(log):
@@ -44,7 +45,7 @@ def paired(group, pairs):
               "peak best ms", max(t[arm] for t in best))
 
 
-def summary(folder, required):
+def summary(folder, required, game_ms=None):
     paths = sorted((folder / "logs").glob("*.log"))
     if not paths:
         raise ValueError("Missing logs")
@@ -60,6 +61,11 @@ def summary(folder, required):
         if "surface" in groups or "live" in groups:
             print("Extra calls inside measured frames. Excluding fight timings.")
             continue
+        if game_ms:
+            worst = max(result["perf"]["worst"], key=game_ms)
+            yard = json.loads((folder / "yardstick" / (path.stem + ".json")).read_text())
+            print("yardstick", yard["ms"], "worst game ms", round(game_ms(worst), 2),
+                  "at", worst["t"], "top timers", worst["top"])
         for group in ("player", "ballistics", "voxels"):
             peak = max(rows, key=lambda r: r.get(group, 0))
             print(group, {k: round(v, 3) for k, v in peak.items() if v >= 0.05 or k == "t"})
@@ -73,6 +79,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folders", nargs="+", type=Path)
     parser.add_argument("--require", action="append", default=[], choices=["surface", "live", "reconstructed"])
+    parser.add_argument("--western", type=Path, help="Use the trusted checkout's frame scoring function")
     args = parser.parse_args()
+    scoring = None
+    if args.western:
+        scoring = runpy.run_path(str(args.western / "experiments/gunfight_lab/gate.py"))["game_ms"]
     for root in args.folders:
-        summary(root, args.require)
+        summary(root, args.require, scoring)

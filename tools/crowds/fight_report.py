@@ -32,6 +32,21 @@ def read_run(archive):
     return manifest["source"], fights, yards
 
 
+def cluster(records):
+    """Post-hoc footprint of cover 1 player overruns, using the nearest track sample."""
+    seeds = [point for tag, name, point in records if name == "cover s1" and tag == "player"]
+    if not seeds:
+        return
+    xs, zs = zip(*seeds)
+    counts = Counter()
+    for tag, _, (x, z) in records:
+        inside = min(xs) <= x <= max(xs) and min(zs) <= z <= max(zs)
+        counts[tag, inside] += 1
+    print("Cover 1 player footprint (metres)", round(max(xs) - min(xs), 2),
+          "by", round(max(zs) - min(zs), 2))
+    print("Nearest positions by frame class and inside footprint", counts)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("western", type=Path, help="Trusted local checkout providing gate.py")
@@ -42,6 +57,7 @@ def main():
     config = json.loads((lab / "gate.json").read_text())
     leaders, styles, totals, failures = Counter(), Counter(), Counter(), Counter()
     hidden = 0
+    records = []
     recorded = Counter()
     peaks = Counter()
     for archive in args.archives:
@@ -58,9 +74,13 @@ def main():
             seen = set()
             for w in fight["perf"]["worst"]:
                 cost = gate["game_ms"](w)
+                top = max(w["top"], key=w["top"].get)
+                if fight.get("track"):
+                    point = min(fight["track"], key=lambda s: abs(s["t"] - w["t"]))["you"][:2]
+                    tag = "within" if cost <= limit else "player" if top == "player" else "other"
+                    records.append((tag, name, point))
                 if cost <= limit:
                     continue
-                top = max(w["top"], key=w["top"].get)
                 for timer in ("people_body", "player", "senses", "people_skeleton", "faces",
                               "ballistics", "voxels", "step"):
                     source = w.get("parts", {}) if timer == "step" else w["top"]
@@ -73,6 +93,7 @@ def main():
                 totals[top] += (cost - limit) / result["scale"]
                 print(f"  {name} {w['t']:.2f}s game {cost:.2f} ms top {top} {w['top'][top]:.2f} ms")
             failures.update(seen)
+    cluster(records)
     print("Hidden only", hidden)
     print("Leader, frames, fights, normalized excess ms (association only)")
     for key, count in leaders.most_common():
