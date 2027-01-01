@@ -58,9 +58,9 @@ On the better run the largest of the three instrumented spikes came from cutting
 
 **Hold the contact change.** All 37 route comparisons matched, including the chosen side and last contact normal. Reuse cut the reconstructed overlap reads from 11,899 to 6,118 per pass, while the number of movement checks stayed the same. Only four reconstructed searches found a path. The other 32 needed 282–459 movement checks each, with a 55.012 ms baseline median. Reuse reduced that median to 51.199 ms but the worst best time rose from 74.293 to 106.297 ms. In the one live search, 15 checks found a path and saving six overlap reads did not help. There is no reliable win here.
 
-**Next test.** Instrument a live cover run that actually reaches the west wall and count the sweeps on its failed searches. Test distributing long searches over ticks, invalidating on movement or world changes and rechecking a route before use. Check for delayed reactions and changed routes. Separately run all 12 fights without probes or paired calls on both sides of the mesh switch. Repeat whole matrices on the same revision and machine. Keep the 9/12 gate unchanged. No score improvement or 4 ms people budget has been established.
+**Hold.** Western owns the west-wall fix. Resume movement work only on a request in [#2334](https://github.com/Kokanee25/Western/issues/2334). The [surface work](CUTS.md) also waits for that issue. This profile established neither a score improvement nor a 4 ms people budget.
 
-The two control processes reached Western's five-second shutdown watchdog. The paired run acknowledged quit, then Godot reported 237 leaked ObjectDB instances and 13 resources still in use. Their origin is unresolved. The reader surfaces these exit diagnostics as warnings only after a successful quit acknowledgement. It rejects earlier errors and any script errors.
+The two control processes reached Western's five-second shutdown watchdog. The paired run acknowledged quit, then Godot reported 237 leaked ObjectDB instances and 13 resources still in use. See the later [shutdown checks](HEARING.md#shutdown) in the private fight fixture. The reader surfaces these exit diagnostics as warnings only after a successful quit acknowledgement. It rejects earlier errors and any script errors.
 
 ## Reproduce the local profile
 

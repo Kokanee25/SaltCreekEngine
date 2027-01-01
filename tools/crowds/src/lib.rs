@@ -1,5 +1,7 @@
-//! Godot adapters for observer memory and fight damage geometry.
+//! Godot adapters for sight, noise, reactions and fight damage geometry.
 use godot::prelude::*;
+mod hearing;
+mod listeners;
 mod memory;
 
 struct CrowdLab;

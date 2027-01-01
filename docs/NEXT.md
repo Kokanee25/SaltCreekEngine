@@ -22,7 +22,9 @@ Separate branch `chatgpt/crowd-senses`. Keep Western read-only and the lighting 
 - [x] **Profile saloon B.** [Seven nights and local probes](../tools/crowds/FIGHTS.md) cover 84 fights. Player led 22 of 36 measured overruns. In two local runs of Western 8cafb09, mesh cutting took 69.5 and 137.1 ms in the worst voxel updates.
 - [x] **Compare on the same hits.** [Lab 1bb430d](../tools/crowds/FIGHTS.md#paired-results-and-handoff) matched 16/16 cut surfaces. The slowest surface fell from 58.701 to 17.495 ms best of three. Reusing overlaps gave no reliable improvement in player searches.
 - [x] **Complete Rust cuts.** [Lab 61089e0](../tools/crowds/CUTS.md#results) matched the original 16 split batches and 14 new full cuts from cover 1 and 3. All 42 best-of-three results passed 3 ms. Of 126 individual Rust calls, 122 passed, with a 5.283 ms peak.
-- [ ] **Next crowd test.** Leave movement with [Western #2334](https://github.com/Kokanee25/Western/issues/2334). Measure the Rust surface batch across whole nightly matrices without probes. Hold hearing and reactions. Check the 9/12 fight goal and measure the full people budget separately. [Western #1784](https://github.com/Kokanee25/Western/issues/1784) remains open.
+- [x] **Hearing and reactions.** [Saloon B trace, 12 and 60 listeners, combined handoff](../tools/crowds/HEARING.md). Matched 736 heard events and all 20 starts in order on the same ticks. The EPYC replay cost Rust an extra 0.005 ms at 12 and 0.027 ms at 60 on median noise ticks. Verbose full fight and replay quit cleanly.
+- [ ] **Western integration check.** Test the pair under one switch, verify live callbacks and clean shutdown, then measure people against 4 ms and the full fight gate against 9/12 ([Western #1784](https://github.com/Kokanee25/Western/issues/1784)).
+- [ ] **Hold.** Leave movement to [Western #2334](https://github.com/Kokanee25/Western/issues/2334) unless it requests Rust. Resume cuts only if that issue favors the port over a Western fix. The target is a few milliseconds at worst per damaged surface.
 
 ## Godot lighting lab
 

@@ -19,3 +19,7 @@ path = "../tools/crowds/src/memory.rs"
 [[test]]
 name = "fight_planes"
 path = "../tools/crowds/geometry_tests.rs"
+
+[[test]]
+name = "crowd_hearing"
+path = "../tools/crowds/src/hearing.rs"

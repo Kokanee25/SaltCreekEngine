@@ -1,0 +1,151 @@
+extends RefCounted
+# Host doubles for the pinned methods appended by hear.py.
+class HumanBody extends Node3D:
+	var inside := true
+	var awake := true
+	var deaf := 0
+	var wakes := 0
+	var pose := &""
+	var physiology: HumanBody:
+		get: return self
+	func wake(): wakes += 1
+	func set_pose(p): pose = p
+	func is_conscious() -> bool: return awake
+	func deaf_ears() -> int: return deaf
+
+class Player extends Node3D:
+	pass
+
+class CivilianBrain:
+	enum Mood { CALM, ALARMED }
+	var mood := Mood.CALM
+	var dials := {}
+
+class Crew:
+	var friends := []
+	func standing(_time): return friends
+
+enum Mood { CALM, DEAD, SURRENDERED, HUNT }
+signal heard(where: Vector3, sound: StringName, maker: Node)
+static var tick := 0
+static var _claimed := {}
+static var _claimed_low := 0
+var native: EarBatch
+var brain := CivilianBrain.new()
+var news = null
+var body: HumanBody
+var known := {}
+var sounds := []
+var _rng := RandomNumberGenerator.new()
+var _clock := 0.0
+var crew := Crew.new()
+var _now := 0.0
+var _startled_at := Vector3.INF
+var _startled := 0.0
+var fright := 0.0
+var rattled := 0.0
+var temper := 0.5
+var brain_fear := 0.0
+var fear_from := {}
+var mood := Mood.CALM
+var target: Node3D
+var position := Vector3.ZERO
+var observation := {}
+var visible := false
+var watching := false
+var last := Vector3.INF
+var age := 0.0
+var slot := 0
+var rays := 0
+var trace: Array
+var checking := false
+
+func eye() -> Vector3: return position
+func sees(_person) -> bool: return watching
+func _in_view(_person, _from) -> bool: return visible
+func last_known(_person) -> Vector3: return last
+func since_known(_person) -> float: return age
+func _find_target() -> Node3D: return target
+func _has(_feature) -> bool: return slot % 3 != 0
+func shaken() -> bool: return _shaken_s > 0.0
+
+func record(event):
+	if checking: trace.append([tick, slot, event])
+
+func _bark(message): record(message)
+func _attend(point): record(["look", start_frame, point, _look_for])
+func capture_signal(point, sound, maker):
+	record(["heard", point, sound, maker, body.wakes])
+
+func connect_brain(outlaw: bool):
+	if checking: heard.connect(capture_signal)
+	if outlaw:
+		heard.connect(native_heard if native else _on_heard)
+	else:
+		heard.connect(civilian_heard)
+
+func native_heard(point: Vector3, sound: StringName, maker: Node):
+	if maker or not body.awake or mood in [Mood.DEAD, Mood.SURRENDERED]: return
+	var t := _find_target()
+	var possible := t != null and not sees(t) and sound in MAN_SOUNDS and native.plausible(point, last_known(t), since_known(t))
+	var ally: bool = possible and crew.standing(_now).any(func(m): return m.global_position.distance_to(point) < 3.0)
+	match native.alert(sound, mood == Mood.CALM, possible, ally):
+		1: note(t, point + Vector3.DOWN * float(SOUND_HEIGHT.get(sound, 0.0)) if _has(&"hold_cover") else point, 0.0)
+		-1, -2:
+			if sound == &"fuse": _scare(FUSE_FEAR, &"a fuse hissing")
+			else: _scare(STARTLE_FEAR, &"a shot nearby")
+			_startled_at = point
+			_startled = STARTLE_LOOK
+
+func respond(k: StringName, point: Vector3, by: Node3D = null):
+	if native: apply_native(k, point, by)
+	else: sense(k, point, by)
+	if checking: record(["reaction", k, stage, kind, fear, start_frame, who])
+
+func apply_native(k: StringName, point: Vector3, by: Node3D):
+	if not STIMULI.has(k) or point == Vector3.INF or not body.awake: return
+	var spec: Dictionary = STIMULI[k]
+	var r := native.sense(tick, Engine.physics_ticks_per_second, point, body.global_position,
+		stage, fear, k == &"shot_seen" and kind == &"shot", _nerve(), shaken(), spec.fear, spec.reach)
+	if k in [&"shot", &"shot_seen", &"at_me"]: _shot_frame = tick
+	if k == &"down" and by: down = by
+	quiet = 0.0
+	if r[0] == 0: return
+	kind = k
+	at = point
+	if by or r[0] > 0: who = by
+	distance = r[1]
+	fear = r[2]
+	if r[0] == -2:
+		_enter(Stage.LOOK)
+		_look_for = LOOK_FOR.x
+	elif r[0] > 0:
+		choice = &""
+		_said = false
+		sensed_frame = tick
+		start_frame = int(r[0])
+		_enter(Stage.START)
+		brain.mood = CivilianBrain.Mood.ALARMED
+		body.wake()
+
+func advance(delta: float):
+	if not native:
+		step(delta)
+		return
+	if _shaken_s > 0: _shaken_s -= delta
+	_t += delta
+	quiet += delta
+	var action := native.start(tick, start_frame, _t, kind == &"shot", fear, _nerve())
+	if not action: return
+	_enter(Stage.LOOK)
+	_look_for = lerpf(LOOK_FOR.x, LOOK_FOR.y, _start_rng.randf()) * (0.5 if fear > 1.0 else 1.0)
+	if action == 2: _bark("react.shot_far")
+	body.set_pose(&"wary")
+	_attend(at)
+
+var _shot_frame := -100000
+
+func snapshot() -> PackedByteArray:
+	return var_to_bytes([rays, body.wakes, body.pose, known, sounds, _rng.state, _start_rng.state,
+		stage, kind, at, who, distance, fear, start_frame, sensed_frame, _shot_frame, down,
+		quiet, _t, _look_for, brain.mood, brain_fear, _startled, _startled_at, fright, rattled, fear_from])

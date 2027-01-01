@@ -157,7 +157,7 @@ Track individual rounds, loading, recoil, travel, penetration, ricochet and cove
 
 **Planned** · Uses 01, 03, 08 and 12–13
 
-The separate [crowd lab](../tools/crowds/README.md) has measured batched visual memory against Western using synthetic sight lines. The [saloon B profile](../tools/crowds/FIGHTS.md) puts movement and hit processing ahead of further senses work. The first split experiment matched 16 surfaces. [Complete surface cuts](../tools/crowds/CUTS.md) matched 14 live-captured inputs and passed the 3 ms best-of-three check. Four individual calls missed the budget. Test whole hits and more damage patterns before adoption. Verify the full nightly gate with the cut change alone. Western owns blocked movement. Live sight, hearing, event callbacks and the whole-person budget still need verification.
+The [crowd lab](../tools/crowds/README.md) has verified sight on synthetic sight lines and [hearing and initial reactions](../tools/crowds/HEARING.md) on saloon B observations and scaled replays. Bring the pair across together for a controlled comparison. Check callback order, skipped ticks and shutdown inside Western before testing the 4 ms people budget and the full 9/12 nightly gate. The [fight profile](../tools/crowds/FIGHTS.md) identified player movement and hit processing. Western owns movement. [Surface cuts](../tools/crowds/CUTS.md) remain parked pending [Western #2334](https://github.com/Kokanee25/Western/issues/2334).
 
 Connect sight and hearing to light, walls and openings. Update routes for doors, debris, crowds and horses. Model needs, routines, the calendar, fear, intoxication, group tactics, relationships, knowledge sources, witnesses, news and law enforcement.
 

@@ -22,9 +22,11 @@ The 95th percentile over all calls was 60.465 ms for Western and 2.540 ms for Ru
 
 The separate-plugin version had to call through Godot for each off-face voxel check. An earlier three-trial check passed 42/42 best times, but only 118/126 individual calls, with a 133.539 ms outlier. A diagnostic rerun with thread timing passed 117/126 calls. The linked version avoids those calls by borrowing the volume once per surface. The trials used the same captures at different times on shared hardware. The outliers cannot be attributed solely to the calls through Godot.
 
-The capture processes had shutdown issues after the test bridge confirmed quit. The first reached Western's five-second watchdog. The second reported 236 leaked ObjectDB instances and 13 resources still in use. Their origin is unresolved. The isolated cut replays completed without those errors.
+The capture processes had shutdown issues after the test bridge confirmed quit. The first reached Western's five-second watchdog. The second reported 236 leaked ObjectDB instances and 13 resources still in use. See the later [shutdown checks](HEARING.md#shutdown) in the private fight fixture. The isolated cut replays completed without those errors.
 
-## Ready for a Western trial
+## On hold for Western #2334
+
+Resume only if [Western #2334](https://github.com/Kokanee25/Western/issues/2334) favors this over fixing Western directly. The target is a few milliseconds at worst per damaged surface. The following integration notes are conditional.
 
 Use the [direct volume adapter](linked.rs.in) in the native plugin behind an opt-in switch, retaining Western's existing surface eligibility checks and script fallback. The linked replay compiles the pinned Western voxel modules in a temporary lab project. Both arms read the same live volume. Western uses its original script and voxel methods. Rust calls the volume's own interval query directly. No Western code or game assets ship with this branch.
 
