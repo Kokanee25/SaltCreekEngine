@@ -2,7 +2,7 @@
 
 [20-phase engine roadmap](ROADMAP.md) · [Native runtime](#native-runtime-foundations) · [Session handoff](#session-handoff)
 
-**Next action · Test the [Godot lighting lab](#godot-lighting-lab) in motion.** The active work is a light-transport experiment for the existing game. Keep the native renderer, floor support and balcony work parked. The original six stages describe the standalone experiment.
+**Next action · Calibrate the [Godot lighting lab](#godot-lighting-lab) at the doorway.** Separate the daylight contribution from the existing direct light. Check the bright floor, the stove and the dark gallery against a matched reference at fixed exposure. Keep the native renderer, floor support and balcony work parked. The original six stages describe the standalone experiment.
 
 **Western hold · Verify uncapped collapse.** The native solver has merged. [#2326](https://github.com/Kokanee25/Western/issues/2326) remains to be verified. At [5dbe85a](https://github.com/Kokanee25/Western/commit/5dbe85af143d13b327aa33111399ef4730c94497), both the [queued](https://github.com/Kokanee25/Western/blob/5dbe85af143d13b327aa33111399ef4730c94497/src/structures/settle_queue.gd#L232) and [immediate](https://github.com/Kokanee25/Western/blob/5dbe85af143d13b327aa33111399ef4730c94497/src/structures/structure.gd#L2961) paths still stop at 64 rounds. Original Step 5 is on hold until Sean confirms both changes. Wait for that confirmation before exporting or replaying the three buildings.
 
@@ -19,11 +19,13 @@ Work down the list in order on one active branch. Check a box only with a linked
 Work in SaltCreekEngine against the existing Godot export. Keep Western unchanged. A successful lab result needs a reproducible comparison, a cost measurement, documented failure cases and a review before anyone considers game integration. Preserve [the previous lighting study](../tools/occidental/README.md) as its own control.
 
 - [x] **01 · Baseline.** Capture the furnished Occidental at noon with fixed camera and exposure. [Local results](../tools/occidental/daylight/README.md#first-full-local-run) on [PR #36](https://github.com/Kokanee25/SaltCreekEngine/pull/36) show 0.438 stops of bar change against 0.009 reset drift and a rise from 2.28% to 13.87% sky visibility near the opened wall in the dense control. Independent photographic and matched offline reference checks remain open.
-- [ ] **02 · Daylight.** Check the sun and sky through a moving doorway-to-bar camera, keeping the probe volume fixed in building space. Test bright exterior edges and shadow detail under the gallery. Calibrate direct and indirect contributions separately.
+- [x] **02a · Moving camera.** [Lab 02 measurements](../tools/occidental/daylight/README.md#moving-daylight) on [PR #36](https://github.com/Kokanee25/SaltCreekEngine/pull/36) cover 48 poses from doorway to bar to wall with one building-space field. The moving lens and static bar control differed by 0.000024 stops with detail off.
+- [ ] **02b · Daylight calibration.** Compare the window edges, floor, stove base and gallery at matched exposure. Quantify the separate contributions from the sun and bounced sky. Check moving silhouettes for shimmer.
 - [ ] **03 · Indirect light.** The [one-bounce prototype](../tools/occidental/daylight/trace.glsl) uses proxy albedos. Compare its colour return with a matched independent reference. Isolate the indirect term from direct lights and emissive surfaces in the receiver.
 - [ ] **04 · Occlusion.** Verify a closed partition, a narrow opening and a deep interior corner. Quantify leaks through the 10 cm grid. Compare intact and removed occluders.
-- [ ] **05 · Damage.** The first test rebuilds after a settled breach. Update changed cells during play. Measure the first changed frame, settling time, stale light after reset and the cost of one shot.
-- [ ] **06 · Shadows.** Test contact and penumbra width at the stove, chairs, stairs and window frames.
+- [x] **05a · Forced release.** [Local updates](../tools/occidental/daylight/README.md#motion-and-damage-results) on [PR #36](https://github.com/Kokanee25/SaltCreekEngine/pull/36) matched full rebuilds byte for byte after one siding board and a wider opening. Sky visibility beside the wall went from 2.72% to 2.72% to 14.47%.
+- [ ] **05b · Live damage.** Measure a real shot with continuous rendering, row upload cost, first visible change, settling and stale light after reset. Include moving debris.
+- [ ] **06 · Shadows.** The [screen-space visibility test](../tools/occidental/daylight/resolve.glsl) attenuates added light at contacts. Measure contact and penumbra width at the stove, chairs, stairs and window frames against a reference.
 - [ ] **07 · Reflections.** Compare the bar mirror, bottles and varnish under camera motion and check off-screen light sources.
 - [ ] **08 · Atmosphere.** Test shafts, haze and dust across damage while holding exposure and scattering parameters constant.
 - [ ] **09 · Stability.** Compare low and high sample counts in motion. Reject lighting history on damage and verify noise, trails and flicker on repeatable paths.

@@ -163,22 +163,24 @@ func _frame(view: Array) -> void:
 	cam.look_at(b.to_global(view[1]),Vector3.UP)
 	cam.fov = view[2]
 
-func _break_wall() -> bool:
+func _break_wall(single := false) -> bool:
 	var selected := []
 	var pushes: Array[Vector3] = []
 	for m in b.get_members():
 		if m.broken or m.kind in [&"sill",&"plate"]:
 			continue
+		if single and (m.kind!=&"board" or m.transform.origin.distance_to(Vector3(12.81,2.34,6.17))>.08):
+			continue
 		var found: Dictionary = room_api.wall_patch(b, m.transform * AABB(-m.size*0.5,m.size))
 		if found.get("wall",&"") == &"right" and (found.rect as Rect2).intersects(Rect2(5.2,0.9,1.9,2.4)):
 			selected.append(m)
 			pushes.append(b.global_basis * Vector3(3.0,0.4,0))
-	if selected.is_empty():
+	if selected.is_empty() or (single and selected.size()!=1):
 		push_error("No Occidental wall found")
 		return false
 	var typed := Array([],TYPE_OBJECT,StringName(selected[0].get_class()),selected[0].get_script())
 	typed.assign(selected)
-	broken = selected.size()
+	broken += selected.size()
 	b.break_members(typed,pushes)
 	print("OCC breach ",broken)
 	return true
@@ -312,6 +314,9 @@ func _daylight() -> void:
 	if attrs:
 		attrs.auto_exposure_enabled = false
 	report["exposure"] = [env.tonemap_exposure,attrs.exposure_multiplier if attrs else 1.0]
+	if OS.get_environment("OCC_MOTION")=="1":
+		await _motion(program,path)
+		return
 	for key in (["bar"] if quick else ["bar","wall","breach"]):
 		_frame(BAR if key=="bar" else SIDE)
 		if key == "breach":
@@ -367,5 +372,121 @@ func _daylight() -> void:
 		_restore(mark)
 		paused = false
 		FileAccess.open(out.path_join("metrics.json"), FileAccess.WRITE).store_string(JSON.stringify(report,"  "))
+	print("OCC COMPLETE")
+	load("res://src/main/game_quit.gd").quit(self)
+
+# Lab 02. Keep one light field attached through the entire camera path.
+func _motion(program: GDScript, path: String) -> void:
+	report.method = "daylight-v2"
+	report["path"] = []
+	report["changes"] = []
+	var entry := [Vector3(11.46,2.52,1.38),BAR[1],72.0]
+	_frame(entry)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	await _draw(8 if quick else 18)
+	paused = true
+	for actor in get_nodes_in_group("people"):
+		if actor is Node3D:
+			_edit(actor,"visible",false)
+	var effect = program.new()
+	effect.moving = true
+	report["initial"] = effect.prepare(path,b,cam,vp.size)
+	var live := Compositor.new()
+	live.compositor_effects = [effect]
+	cam.compositor = live
+	await _draw(7)
+	if effect.error!="" or effect.frames<1:
+		push_error("Moving daylight pass unavailable: "+effect.error)
+		quit(6)
+		return
+	for key in ["entry","bar","wall","board","breach"]:
+		if key=="bar" or key=="wall":
+			var from := cam.global_transform
+			var start_fov := cam.fov
+			_frame(BAR if key=="bar" else SIDE)
+			var to := cam.global_transform
+			var end_fov := cam.fov
+			var steps := 6 if quick else 24
+			for i in steps:
+				var t := float(i+1)/steps
+				cam.global_transform = from.interpolate_with(to,t)
+				cam.fov = lerpf(start_fov,end_fov,t)
+				await RenderingServer.frame_post_draw
+				var intended := b.global_transform.affine_inverse()*cam.global_transform
+				var actual: Transform3D = effect.last_pose
+				report.path.append({"leg":key,"step":i+1,"frame":effect.frames,
+					"metres":actual.origin.distance_to(intended.origin),
+					"axis_error":actual.basis.z.distance_to(intended.basis.z)})
+				await process_frame
+			print("OCC motion ",report.path.back())
+		var change := {}
+		if key in ["board","breach"]:
+			paused = false
+			await physics_frame
+			if not _break_wall(key=="board"):
+				quit(3)
+				return
+			var previous: int = effect.frames
+			change = effect.damage(b)
+			if change.is_empty():
+				push_error("No members removed from the grid")
+				quit(7)
+				return
+			change["case"] = key
+			change["before"] = previous
+			await RenderingServer.frame_post_draw
+			change["delay_frames"] = effect.first_frame-previous
+			print("OCC update ",change)
+			vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			await _ticks(180)
+			var ss = shafts_api.find(self)
+			if ss:
+				ss.redo()
+			await _ticks(75)
+			await room_api.settle(self)
+			paused = true
+			change["followup"] = effect.damage(b)
+			vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+			report.changes.append(change)
+		await _draw(6)
+		cam.compositor = null
+		await _draw(5)
+		await _capture(key,"A",12.0)
+		cam.compositor = live
+		await _draw(5)
+		await _capture(key,"B",12.0)
+		RenderingServer.call_on_render_thread(effect.read_field)
+		await _draw(3)
+		shots.back()["field"] = effect.reading
+		print("OCC field ",key," ",effect.reading)
+		if key in ["bar","board","breach"]:
+			# Independent restamp from Western. At the bar also test the old
+			# fixed-camera resolve against the moving lens with detail off.
+			if key=="bar":
+				RenderingServer.call_on_render_thread(effect.set.bind("detail",false))
+				await _draw(5)
+				await _capture(key,"plain",12.0)
+				RenderingServer.call_on_render_thread(effect.set.bind("detail",true))
+			var check = program.new()
+			var control := Compositor.new()
+			control.compositor_effects = [check]
+			var info: Dictionary = check.prepare(path,b,cam,vp.size)
+			cam.compositor = control
+			await _draw(6)
+			if key=="bar":
+				await _capture(key,"lab1",12.0)
+			RenderingServer.call_on_render_thread(check.read_field)
+			await _draw(3)
+			info["match"] = check.snapshot.size()==22880*48 and check.snapshot==effect.snapshot
+			print("OCC full ",key," ",info)
+			shots.back()["control"] = info
+			cam.compositor = live
+			await _draw(2)
+			RenderingServer.call_on_render_thread(check.release)
+		FileAccess.open(out.path_join("metrics.json"),FileAccess.WRITE).store_string(JSON.stringify(report,"  "))
+	cam.compositor = null
+	await _draw(3)
+	RenderingServer.call_on_render_thread(effect.release)
+	await _draw(3)
 	print("OCC COMPLETE")
 	load("res://src/main/game_quit.gd").quit(self)

@@ -18,6 +18,18 @@ var frames := 0
 var error := ""
 var reading := {}
 var upload := PackedByteArray()
+var moving := false
+var detail := true
+var local_from_world: Transform3D
+var lens_range: Vector2
+var history: RID
+var generation := 0
+var dirty_min := Vector3i.ZERO
+var dirty_end := GRID
+var members := []
+var snapshot := PackedByteArray()
+var last_pose: Transform3D
+var first_frame := 0
 
 func _init() -> void:
 	effect_callback_type = EFFECT_CALLBACK_TYPE_POST_OPAQUE
@@ -46,6 +58,8 @@ func prepare(path: String, building: Node3D, camera: Camera3D, size: Vector2i) -
 			"dark_trim","iron": pigment = 3
 			"stone": pigment = 4
 			"saloon_red","painted_rust": pigment = 5
+		if moving and lo.x < hi.x and lo.y < hi.y and lo.z < hi.z:
+			members.append([m.member_id,lo,hi,pigment])
 		for z in range(lo.z,hi.z):
 			for y in range(lo.y,hi.y):
 				var row := GRID.x*(y+GRID.y*z)
@@ -54,16 +68,79 @@ func prepare(path: String, building: Node3D, camera: Camera3D, size: Vector2i) -
 						painted += 1
 					cells[row+x] = pigment
 	upload = cells.to_byte_array()
-	var view := building.global_transform.affine_inverse()*camera.global_transform
+	local_from_world = building.global_transform.affine_inverse()
+	lens_range = Vector2(camera.near,camera.far)
 	var k := tan(deg_to_rad(camera.fov)*0.5)
+	_camera(camera.global_transform,Vector2(k*float(size.x)/size.y,k))
+	generation = 1 if moving else 0
+	return {"skipped":skipped,"solid_cells":painted,"stamp_ms":(Time.get_ticks_usec()-then)*0.001,
+		"buffer_bytes":upload.size()+PROBES*48+(PROBES*16 if moving else 16),"probes":PROBES}
+
+func _camera(pose: Transform3D, scale: Vector2) -> void:
+	var view := local_from_world*pose
+	last_pose = view
 	var data := PackedFloat32Array()
 	for column in [view.basis.x,view.basis.y,view.basis.z,view.origin]:
 		data.append_array([column.x,column.y,column.z,0.0])
 	data[15] = 1.0
-	data.append_array([k*float(size.x)/size.y,k,camera.near,camera.far])
+	data.append_array([scale.x,scale.y,lens_range.x,lens_range.y])
+	data.append_array([1.0 if moving and detail else 0.0,0.0,0.0,0.0])
 	params = data.to_byte_array()
-	return {"skipped":skipped,"solid_cells":painted,"stamp_ms":(Time.get_ticks_usec()-then)*0.001,
-		"buffer_bytes":upload.size()+PROBES*48,"probes":PROBES}
+
+# Main thread, after a release. Keep the original stamp order so a broken
+# board cannot erase a surviving stud that shared one of its cells.
+func damage(building: Node3D) -> Dictionary:
+	var then := Time.get_ticks_usec()
+	# Western may replace a sleeping member's Node while debris settles.
+	# Look up current state by lasting ID, never retain the transient object.
+	var attached := {}
+	for m in building.get_members():
+		if not m.broken:
+			attached[m.member_id] = true
+	var lo := GRID
+	var hi := Vector3i.ZERO
+	var keep := []
+	for item in members:
+		if not attached.has(item[0]):
+			lo = lo.min(item[1])
+			hi = hi.max(item[2])
+		else:
+			keep.append(item)
+	var count := members.size()-keep.size()
+	if count==0:
+		return {}
+	members = keep
+	var size := hi-lo
+	var cells := PackedInt32Array()
+	cells.resize(size.x*size.y*size.z)
+	for item in keep:
+		var start := lo.max(item[1])-lo
+		var end := hi.min(item[2])-lo
+		if start.x>=end.x or start.y>=end.y or start.z>=end.z:
+			continue
+		for z in range(start.z,end.z):
+			for y in range(start.y,end.y):
+				var row := size.x*(y+size.y*z)
+				for x in range(start.x,end.x):
+					cells[row+x] = item[3]
+	var bytes := cells.to_byte_array()
+	RenderingServer.call_on_render_thread(_patch.bind(lo,hi,bytes))
+	return {"members":count,"bytes":bytes.size(),"rows":size.y*size.z,
+		"stamp_ms":(Time.get_ticks_usec()-then)*.001}
+
+func _patch(lo: Vector3i, hi: Vector3i, bytes: PackedByteArray) -> void:
+	var width := (hi.x-lo.x)*4
+	var offset := 0
+	for z in range(lo.z,hi.z):
+		for y in range(lo.y,hi.y):
+			var dest := 4*(lo.x+GRID.x*(y+GRID.y*z))
+			rd.buffer_update(grid,dest,width,bytes.slice(offset,offset+width))
+			offset += width
+	# Union changes that arrive before a render callback.
+	dirty_min = lo if done>0 else lo.min(dirty_min)
+	dirty_end = hi if done>0 else hi.max(dirty_end)
+	generation += 1
+	done = 0
 
 func _setup() -> void:
 	rd = RenderingServer.get_rendering_device()
@@ -80,6 +157,7 @@ func _setup() -> void:
 		pipelines.append(rd.compute_pipeline_create(shader))
 	grid = rd.storage_buffer_create(upload.size(),upload)
 	field = rd.storage_buffer_create(PROBES*48)
+	history = rd.storage_buffer_create(PROBES*16 if moving else 16)
 	nearest = rd.sampler_create(RDSamplerState.new())
 	upload.clear()
 
@@ -113,11 +191,20 @@ func _render_callback(_stage: int, render_data: RenderData) -> void:
 	if size == Vector2i.ZERO:
 		return
 	if done < passes:
+		var a := dirty_min
+		var h := dirty_end
 		_dispatch(0,[_uniform(0,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,grid),
-			_uniform(1,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,field)],
-			PackedInt32Array([done,passes]).to_byte_array(),Vector3i(26,20,44))
+			_uniform(1,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,field),
+			_uniform(2,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,history)],
+			PackedInt32Array([done,passes,0,0,a.x,a.y,a.z,generation,h.x,h.y,h.z,
+				int(generation>1)]).to_byte_array(),Vector3i(26,20,44))
 		done += 1
+		first_frame = frames+1
 	if done == passes:
+		if moving:
+			var scene := render_data.get_render_scene_data()
+			var projection := scene.get_cam_projection()
+			_camera(scene.get_cam_transform(),Vector2(1.0/absf(projection.x.x),1.0/absf(projection.y.y)))
 		_dispatch(1,[_uniform(0,RenderingDevice.UNIFORM_TYPE_IMAGE,buffers.get_color_layer(0)),
 			_uniform(1,RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE,buffers.get_depth_layer(0)),
 			_uniform(2,RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE,buffers.get_texture("forward_clustered","normal_roughness")),
@@ -128,7 +215,8 @@ func _render_callback(_stage: int, render_data: RenderData) -> void:
 func read_field() -> void:
 	if not field.is_valid():
 		return
-	var data := rd.buffer_get_data(field).to_float32_array()
+	snapshot = rd.buffer_get_data(field)
+	var data := snapshot.to_float32_array()
 	var count := 0
 	var sky := 0.0
 	var bounce := 0.0
@@ -148,9 +236,15 @@ func read_field() -> void:
 			samples += 1
 	reading = {"valid":count,"sky_fraction":sky/maxi(count,1),"green_bounce":bounce/maxi(count,1),
 		"patch_sky":patch/maxi(samples,1),"patch_count":samples,"applied_frames":frames}
+	if moving:
+		var tags := rd.buffer_get_data(history).to_int32_array()
+		var changed := 0
+		for i in PROBES:
+			changed += int(tags[4*i+2]==generation)
+		reading.merge({"retraced":changed,"generation":generation,"first_frame":first_frame})
 
 func release() -> void:
 	if rd:
-		for rid in [grid,field,nearest]+shaders:
+		for rid in [grid,field,history,nearest]+shaders:
 			if rid.is_valid():
 				rd.free_rid(rid)

@@ -5,7 +5,24 @@ layout(local_size_x=64) in;
 layout(set=0,binding=0,std430) readonly buffer Grid { uint cells[]; };
 struct Probe { vec4 sky; vec4 bounce; vec4 moment; };
 layout(set=0,binding=1,std430) buffer Field { Probe probes[]; };
-layout(push_constant,std430) uniform Batch { int pass; int passes; } batch;
+layout(set=0,binding=2,std430) buffer Paths { uvec4 visited[]; };
+layout(push_constant,std430) uniform Batch {
+    int pass; int passes; ivec2 pad;
+    ivec4 lo; // w = generation, zero disables tracking
+    ivec4 hi; // exclusive, w = incremental
+} batch;
+// Both segments are monotone on each axis. Their endpoints and the
+// origin bound all cells consulted, including the terminating occluder.
+shared int low[3], high[3], skip;
+uint packCell(ivec3 p) { return uint(p.x|(p.y<<8)|(p.z<<16)); }
+ivec3 unpackCell(uint v) { return ivec3(uvec3(v,v>>8,v>>16)&255u); }
+void visit(ivec3 p) {
+    if(batch.lo.w==0) return;
+    for(int i=0;i<3;i++) {
+        atomicMin(low[i],p[i]);
+        atomicMax(high[i],p[i]);
+    }
+}
 const ivec3 size=ivec3(130,100,220);
 int index3(ivec3 p) { return p.x+130*(p.y+100*p.z); }
 bool outside(ivec3 p) { return any(lessThan(p,ivec3(0))) || any(greaterThanEqual(p,size)); }
@@ -23,9 +40,13 @@ uint trace_grid(vec3 o, vec3 d, out vec3 hit, out vec3 n) {
         k=edge.z<edge[k] ? 2:k;
         float t=edge[k];
         p[k]+=advance[k];
-        if(outside(p)) return 0u;
+        if(outside(p)) {
+            visit(clamp(p,ivec3(0),size-1));
+            return 0u;
+        }
         uint m=cells[index3(p)];
         if(m!=0u) {
+            visit(p);
             n=vec3(0);
             n[k]=-float(advance[k]);
             hit=o+t*d+n*.002;
@@ -53,8 +74,23 @@ void main() {
     int id=p.x+26*(p.y+20*p.z);
     int lane=int(gl_LocalInvocationID.x);
     ivec3 cell=p*5+ivec3(2);
+    if(batch.lo.w!=0) {
+        if(lane==0) {
+            skip=0;
+            if(batch.hi.w!=0) {
+                uvec2 box=visited[id].xy;
+                if(any(lessThan(unpackCell(box.y),batch.lo.xyz)) ||
+                   any(greaterThanEqual(unpackCell(box.x),batch.hi.xyz))) skip=1;
+            }
+            for(int i=0;i<3;i++) low[i]=high[i]=cell[i];
+        }
+        barrier();
+        if(skip!=0) return;
+    }
     if(cells[index3(cell)]!=0u) {
         if(lane==0) probes[id]=Probe(vec4(0),vec4(0),vec4(0));
+        if(lane==0 && batch.lo.w!=0)
+            visited[id]=uvec4(packCell(cell),packCell(cell),uint(batch.lo.w),0u);
         return;
     }
     int j=batch.pass*64+lane;
@@ -70,6 +106,7 @@ void main() {
         // cosine-weighted hemisphere direction after normalization.
         vec3 u=sphere(fract(.5+rotation+.75487766*float(j)),fract(.37+rotation+.56984029*float(j)));
         vec3 r=normalize(n+u);
+        visit(ivec3(floor(hit)));
         if(trace_grid(hit,r,unused0,unused1)==0u) indirect=paint[m]*exterior(r);
     }
     incoming[lane]=vec4(sky,1.);
@@ -92,5 +129,9 @@ void main() {
             q.moment+=probes[id].moment;
         }
         probes[id]=q;
+        if(batch.lo.w!=0) {
+            visited[id]=uvec4(packCell(ivec3(low[0],low[1],low[2])),
+                packCell(ivec3(high[0],high[1],high[2])),uint(batch.lo.w),0u);
+        }
     }
 }

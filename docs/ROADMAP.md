@@ -79,7 +79,7 @@ Use a compute path tracer for the first native view. Start with one camera path 
 
 **Prototype** · Uses 05 and basic materials from 07 · [Lighting sequence and papers](NEXT.md#lighting-checklist)
 
-The separate [Godot experiment](../tools/occidental/daylight/README.md) runs a GPU probe field on frozen building snapshots. It checks lighting changes through an opening, reset drift and sampling error. The native phase still requires the live renderer, motion tests and an independent reference.
+The separate [Godot experiment](../tools/occidental/daylight/README.md#moving-daylight) follows the render camera through the furnished saloon. It tests whether a local change to a wall produces the same probe values as a complete rebuild. The original frozen snapshots remain available for sampling and reset controls. Godot still needs independent lighting references, temporal stability checks and a gaming GPU measurement. The native phase still requires its own live renderer, motion tests and reference comparison.
 
 Add motion reprojection and history rejection, then direct and indirect sample reuse, variance-guided filtering and temporal upscaling. Preserve the raw one-sample path. Include sun, moon, lamps, interior bounce, glass, mirrors, haze and light shafts.
 
