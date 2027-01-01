@@ -50,6 +50,18 @@ const captions={
  zero:["Zero added light","Counter 01","Zero weights isolate any change introduced by switching shaders."],
  reset:["Restored materials","Counter 01","These use identical materials. Any remaining difference is drift."]
 };
+if(!photos["pair-open"]){
+ document.title="The Occidental · Calibrated daylight";
+ document.querySelector("h1").textContent="Calibrated daylight";
+ for(const b of el("changes").children){
+   if(["open","zero"].includes(b.dataset.mode))b.hidden=true;
+   if(b.dataset.mode==="before")b.textContent="Compare";
+ }
+ captions.before=["Lighting 04","Calibrated","Both are Godot captures. Only the oak and label gains change. The path trace measures incoming light separately."];
+ captions.sky=["Sky alone","Sky + bounce","The second image adds the calibrated bounce on oak and paper."];
+ captions.bounce=["Bounce alone","Sky + bounce","The second image adds the calibrated sky term on oak and paper."];
+ captions.reset=["Restored","Lighting 04","Both use the original gains. Look for any drift."];
+}
 let camera="pair",mode="before";
 function swipe(value){
  slider.value=Math.round(value);

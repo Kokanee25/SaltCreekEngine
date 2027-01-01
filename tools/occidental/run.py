@@ -22,10 +22,15 @@ def main():
     labs.add_argument("--optics", type=Path, help="Test room reflections and refraction against the existing barware shader")
     labs.add_argument("--counter", type=Path, help="Compare the rebuilt counter with the original below the Glass 02 pair")
     labs.add_argument("--irradiance", type=Path, help="Test direction and bounced daylight with the Counter 01 kit")
+    labs.add_argument("--calibrated", type=Path, help="Compare Lighting 04 against the fitted diffuse gains with the Counter 01 kit")
     modes = ap.add_mutually_exclusive_group()
     modes.add_argument("--quick", action="store_true", help="Low resolution diagnostic pass")
     modes.add_argument("--software", action="store_true", help="Full-size visual checks with short sampling for CPU rendering")
     args = ap.parse_args()
+    if args.calibrated:
+        if args.quick:
+            ap.error("Calibration is for the 512-path field only")
+        args.irradiance = args.calibrated
     kit = args.barware or args.optics or args.counter or args.irradiance
     args.daylight = args.daylight or args.motion or args.surfaces or bool(kit)
     if args.daylight and args.software:
@@ -49,6 +54,7 @@ def main():
         env["OCC_BARWARE"] = str(kit.resolve(strict=True)) if kit else ""
         study = "irradiance" if args.irradiance else "counter" if args.counter else "glass"
         env["OCC_IRRADIANCE"] = str(HERE / study) if args.irradiance else ""
+        env["OCC_CALIBRATED"] = "1" if args.calibrated else "0"
         env["OCC_OPTICS"] = str(HERE / ("counter" if args.irradiance else study)) if kit and not args.barware else ""
         cmd = [str(exe), "--main-pack", str(pack), "--script", str(HERE / "capture.gd"),
                "--log-file", str(dest / "godot.log"), "--windowed", "--resolution", "640x360",
@@ -75,6 +81,8 @@ def main():
             script = HERE / "glass" / "optics.py"
         if args.counter or args.irradiance:
             script = HERE / study / "review.py"
+        if args.calibrated:
+            script = HERE / "calibration" / "review.py"
         subprocess.run([sys.executable, str(script), str(dest)], check=True)
     elif not args.quick:
         subprocess.run([sys.executable, str(HERE / "report.py"), str(dest)], check=True)

@@ -196,6 +196,20 @@ func _dispatch(index: int, items: Array[RDUniform], data: PackedByteArray, dims:
 	rd.compute_list_dispatch(list,dims.x,dims.y,dims.z)
 	rd.compute_list_end()
 
+func _trace_pass() -> void:
+	var a := dirty_min
+	var h := dirty_end
+	var bindings: Array[RDUniform] = [_uniform(0,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,grid),
+		_uniform(1,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,field),
+		_uniform(2,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,history)]
+	if material_field:
+		bindings.append(_uniform(3,RenderingDevice.UNIFORM_TYPE_IMAGE,atlas))
+	_dispatch(0,bindings,
+		PackedInt32Array([done,passes,0,0,a.x,a.y,a.z,generation,h.x,h.y,h.z,
+			int(generation>1)]).to_byte_array(),Vector3i(26,20,44))
+	done += 1
+	first_frame = frames+1
+
 func _render_callback(_stage: int, render_data: RenderData) -> void:
 	if not error.is_empty():
 		return
@@ -208,18 +222,7 @@ func _render_callback(_stage: int, render_data: RenderData) -> void:
 	if size == Vector2i.ZERO:
 		return
 	if done < passes:
-		var a := dirty_min
-		var h := dirty_end
-		var bindings: Array[RDUniform] = [_uniform(0,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,grid),
-			_uniform(1,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,field),
-			_uniform(2,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,history)]
-		if material_field:
-			bindings.append(_uniform(3,RenderingDevice.UNIFORM_TYPE_IMAGE,atlas))
-		_dispatch(0,bindings,
-			PackedInt32Array([done,passes,0,0,a.x,a.y,a.z,generation,h.x,h.y,h.z,
-				int(generation>1)]).to_byte_array(),Vector3i(26,20,44))
-		done += 1
-		first_frame = frames+1
+		_trace_pass()
 	if done == passes:
 		if material_field:
 			frames += 1

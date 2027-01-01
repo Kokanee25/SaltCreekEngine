@@ -21,6 +21,9 @@ void fragment(){
     EMISSION=ALBEDO*incoming_diffuse;
 }
 """
+# Scene-specific coefficients from calibration/fit.py. Preserve the old control.
+const FIT := {"Wood":Vector3(.5905,1.0786,1.),"Paper":Vector3(1.9676,2.5802,1.)}
+var calibrated := OS.get_environment("OCC_CALIBRATED")=="1"
 var field
 var texture := Texture2DRD.new()
 var receivers := []
@@ -29,7 +32,7 @@ var room: Transform3D
 var fixture: Transform3D
 
 func prepare(h,deck,folder: String) -> bool:
-	h.report.method = "irradiance-v1"
+	h.report.method = "calibration-v1" if calibrated else "irradiance-v1"
 	source = FileAccess.get_file_as_string(folder.path_join("light.gdshaderinc"))
 	var path := OS.get_environment("OCC_DAYLIGHT")
 	var script := GDScript.new()
@@ -123,21 +126,37 @@ func register(obj,echo,old,kind: String) -> bool:
 	m.set_shader_parameter("daylight_grid",texture)
 	m.set_shader_parameter("building_from_world",room)
 	m.set_shader_parameter("counter_from_world",fixture)
-	receivers.append([obj,echo,old,m])
+	receivers.append([obj,echo,old,m,kind])
 	return true
 
 func modes(key: String,quick: bool) -> Array:
 	var all := ["before","after"]
+	if calibrated:
+		if key in ["pair","window"]:
+			all.append_array(["sky","bounce","reset"])
+		return all
 	if key in ["pair","window"]:
 		all.append_array(["zero","sky","bounce","open","reset"])
 		if quick:
 			all.append_array(["low","high"])
 	return all
 
+func weights_for(kind: String,mode: String) -> Vector3:
+	if not calibrated:
+		return LEVELS[mode]
+	if mode in ["before","reset"] or not FIT.has(kind):
+		return LEVELS["after"]
+	var w: Vector3 = FIT[kind]
+	if mode=="sky":
+		w.y = 0.
+	elif mode=="bounce":
+		w.x = 0.
+	return w
+
 func apply_mode(mode: String) -> void:
-	var changed := mode not in ["before","reset"]
+	var changed := calibrated or mode not in ["before","reset"]
 	for r in receivers:
-		r[3].set_shader_parameter("daylight_weights",LEVELS[mode])
+		r[3].set_shader_parameter("daylight_weights",weights_for(r[4],mode))
 		var current = r[3] if changed else r[2]
 		r[0].material_override = current
 		if r[1]:
@@ -146,19 +165,25 @@ func apply_mode(mode: String) -> void:
 func record(row: Dictionary) -> void:
 	var count := 0
 	var weights: Vector3 = receivers[0][3].get_shader_parameter("daylight_weights")
+	var settings := {}
 	for r in receivers:
 		var active = r[0].get_active_material(0)
-		if (active!=r[2] and active!=r[3]) or (r[1] and r[1].get_active_material(0)!=active) or r[3].get_shader_parameter("daylight_weights")!=weights:
+		var w: Vector3 = r[3].get_shader_parameter("daylight_weights")
+		settings[r[4]] = [w.x,w.y,w.z]
+		if (active!=r[2] and active!=r[3]) or (r[1] and r[1].get_active_material(0)!=active) or w!=weights_for(r[4],row.mode):
 			count = -1
 			break
 		if active==r[3]:
 			count += 1
 	row["receivers"] = count
 	row["weights"] = [weights.x,weights.y,weights.z]
+	if calibrated:
+		row["settings"] = settings
 	row["field_frame"] = field.frames
 	row["generation"] = field.generation
 
 func finish(h) -> void:
+	calibrated = false
 	apply_mode("before")
 	RenderingServer.call_on_render_thread(field.read_field)
 	await h._draw(3)
