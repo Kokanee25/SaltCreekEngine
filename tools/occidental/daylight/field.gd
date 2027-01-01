@@ -1,0 +1,285 @@
+extends CompositorEffect
+## Occidental daylight experiment. All GPU state belongs to the render thread.
+## Godot integration: https://docs.godotengine.org/en/stable/tutorials/rendering/compositor.html
+## https://docs.godotengine.org/en/stable/classes/class_compositoreffect.html
+const PROBES := 26 * 20 * 44
+const GRID := Vector3i(130,100,220)
+var rd: RenderingDevice
+var sources: Array[String] = []
+var shaders: Array[RID] = []
+var pipelines: Array[RID] = []
+var field: RID
+var grid: RID
+var nearest: RID
+var params: PackedByteArray
+var passes := 1
+var done := 0
+var frames := 0
+var error := ""
+var reading := {}
+var upload := PackedByteArray()
+var moving := false
+var detail := true
+var local_from_world: Transform3D
+var lens_range: Vector2
+var history: RID
+var generation := 0
+var dirty_min := Vector3i.ZERO
+var dirty_end := GRID
+var members := []
+var snapshot := PackedByteArray()
+var last_pose: Transform3D
+var first_frame := 0
+var material_field := false
+var atlas: RID
+
+func _init() -> void:
+	effect_callback_type = EFFECT_CALLBACK_TYPE_POST_OPAQUE
+	needs_normal_roughness = true
+	access_resolved_color = true
+	access_resolved_depth = true
+
+func prepare(path: String, building: Node3D, camera: Camera3D, size: Vector2i) -> Dictionary:
+	var trace := FileAccess.get_file_as_string(path.path_join("trace.glsl"))
+	if material_field:
+		trace = trace.replace("#version 450","#version 450\n#define MATERIAL_RECEIVERS 1")
+	sources.append(trace)
+	if not material_field:
+		sources.append(FileAccess.get_file_as_string(path.path_join("resolve.glsl")))
+	var then := Time.get_ticks_usec()
+	var cells := PackedInt32Array()
+	cells.resize(GRID.x*GRID.y*GRID.z)
+	var skipped := 0
+	var painted := 0
+	for m in building.get_members():
+		if m.broken or m.kind == &"glass":
+			skipped += 1
+			continue
+		var bounds: AABB = m.transform * AABB(-m.size*0.5,m.size)
+		var lo := Vector3i((bounds.position*10.0+Vector3.ONE*0.0001).floor()).clamp(Vector3i.ZERO,GRID)
+		var hi := Vector3i((bounds.end*10.0-Vector3.ONE*0.0001).ceil()).clamp(Vector3i.ZERO,GRID)
+		var pigment := 1
+		match String(m.wood):
+			"floor": pigment = 2
+			"dark_trim","iron": pigment = 3
+			"stone": pigment = 4
+			"saloon_red","painted_rust": pigment = 5
+		if moving and lo.x < hi.x and lo.y < hi.y and lo.z < hi.z:
+			members.append([m.member_id,lo,hi,pigment])
+		for z in range(lo.z,hi.z):
+			for y in range(lo.y,hi.y):
+				var row := GRID.x*(y+GRID.y*z)
+				for x in range(lo.x,hi.x):
+					if cells[row+x] == 0:
+						painted += 1
+					cells[row+x] = pigment
+	upload = cells.to_byte_array()
+	local_from_world = building.global_transform.affine_inverse()
+	lens_range = Vector2(camera.near,camera.far)
+	var k := tan(deg_to_rad(camera.fov)*0.5)
+	_camera(camera.global_transform,Vector2(k*float(size.x)/size.y,k))
+	generation = 1 if moving else 0
+	return {"skipped":skipped,"solid_cells":painted,"stamp_ms":(Time.get_ticks_usec()-then)*0.001,
+		"buffer_bytes":upload.size()+PROBES*48+(PROBES*16 if moving else 16),"probes":PROBES}
+
+func _camera(pose: Transform3D, scale: Vector2) -> void:
+	var view := local_from_world*pose
+	last_pose = view
+	var data := PackedFloat32Array()
+	for column in [view.basis.x,view.basis.y,view.basis.z,view.origin]:
+		data.append_array([column.x,column.y,column.z,0.0])
+	data[15] = 1.0
+	data.append_array([scale.x,scale.y,lens_range.x,lens_range.y])
+	data.append_array([1.0 if moving and detail else 0.0,0.0,0.0,0.0])
+	params = data.to_byte_array()
+
+# Main thread, after a release. Keep the original stamp order so a broken
+# board cannot erase a surviving stud that shared one of its cells.
+func damage(building: Node3D) -> Dictionary:
+	var then := Time.get_ticks_usec()
+	# Western may replace a sleeping member's Node while debris settles.
+	# Look up current state by lasting ID, never retain the transient object.
+	var attached := {}
+	for m in building.get_members():
+		if not m.broken:
+			attached[m.member_id] = true
+	var lo := GRID
+	var hi := Vector3i.ZERO
+	var keep := []
+	for item in members:
+		if not attached.has(item[0]):
+			lo = lo.min(item[1])
+			hi = hi.max(item[2])
+		else:
+			keep.append(item)
+	var count := members.size()-keep.size()
+	if count==0:
+		return {}
+	members = keep
+	var size := hi-lo
+	var cells := PackedInt32Array()
+	cells.resize(size.x*size.y*size.z)
+	for item in keep:
+		var start := lo.max(item[1])-lo
+		var end := hi.min(item[2])-lo
+		if start.x>=end.x or start.y>=end.y or start.z>=end.z:
+			continue
+		for z in range(start.z,end.z):
+			for y in range(start.y,end.y):
+				var row := size.x*(y+size.y*z)
+				for x in range(start.x,end.x):
+					cells[row+x] = item[3]
+	var bytes := cells.to_byte_array()
+	RenderingServer.call_on_render_thread(_patch.bind(lo,hi,bytes))
+	return {"members":count,"bytes":bytes.size(),"rows":size.y*size.z,
+		"stamp_ms":(Time.get_ticks_usec()-then)*.001}
+
+func _patch(lo: Vector3i, hi: Vector3i, bytes: PackedByteArray) -> void:
+	var width := (hi.x-lo.x)*4
+	var offset := 0
+	for z in range(lo.z,hi.z):
+		for y in range(lo.y,hi.y):
+			var dest := 4*(lo.x+GRID.x*(y+GRID.y*z))
+			rd.buffer_update(grid,dest,width,bytes.slice(offset,offset+width))
+			offset += width
+	# Union changes that arrive before a render callback.
+	dirty_min = lo if done>0 else lo.min(dirty_min)
+	dirty_end = hi if done>0 else hi.max(dirty_end)
+	generation += 1
+	done = 0
+
+func _setup() -> void:
+	rd = RenderingServer.get_rendering_device()
+	for source in sources:
+		var code := RDShaderSource.new()
+		code.source_compute = source
+		var spirv := rd.shader_compile_spirv_from_source(code)
+		if not spirv.compile_error_compute.is_empty():
+			error = spirv.compile_error_compute
+			push_error(error)
+			return
+		var shader := rd.shader_create_from_spirv(spirv)
+		shaders.append(shader)
+		pipelines.append(rd.compute_pipeline_create(shader))
+	grid = rd.storage_buffer_create(upload.size(),upload)
+	field = rd.storage_buffer_create(PROBES*48)
+	history = rd.storage_buffer_create(PROBES*16 if moving else 16)
+	if material_field:
+		var fmt := RDTextureFormat.new()
+		fmt.width = 26
+		fmt.height = 20*44*4
+		fmt.format = RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT
+		fmt.usage_bits = RenderingDevice.TEXTURE_USAGE_STORAGE_BIT | RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT
+		atlas = rd.texture_create(fmt,RDTextureView.new())
+		if not atlas.is_valid():
+			error = "Material field allocation failed"
+			push_error(error)
+			return
+	nearest = rd.sampler_create(RDSamplerState.new())
+	upload.clear()
+
+func _uniform(slot: int, type: int, resource: RID) -> RDUniform:
+	var u := RDUniform.new()
+	u.binding = slot
+	u.uniform_type = type
+	if type == RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE:
+		u.add_id(nearest)
+	u.add_id(resource)
+	return u
+
+func _dispatch(index: int, items: Array[RDUniform], data: PackedByteArray, dims: Vector3i) -> void:
+	var bindings := UniformSetCacheRD.get_cache(shaders[index],0,items)
+	var list := rd.compute_list_begin()
+	rd.compute_list_bind_compute_pipeline(list,pipelines[index])
+	rd.compute_list_bind_uniform_set(list,bindings,0)
+	rd.compute_list_set_push_constant(list,data,data.size())
+	rd.compute_list_dispatch(list,dims.x,dims.y,dims.z)
+	rd.compute_list_end()
+
+func _render_callback(_stage: int, render_data: RenderData) -> void:
+	if not error.is_empty():
+		return
+	if not rd:
+		_setup()
+		if not error.is_empty():
+			return
+	var buffers := render_data.get_render_scene_buffers() as RenderSceneBuffersRD
+	var size := buffers.get_internal_size()
+	if size == Vector2i.ZERO:
+		return
+	if done < passes:
+		var a := dirty_min
+		var h := dirty_end
+		var bindings: Array[RDUniform] = [_uniform(0,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,grid),
+			_uniform(1,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,field),
+			_uniform(2,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,history)]
+		if material_field:
+			bindings.append(_uniform(3,RenderingDevice.UNIFORM_TYPE_IMAGE,atlas))
+		_dispatch(0,bindings,
+			PackedInt32Array([done,passes,0,0,a.x,a.y,a.z,generation,h.x,h.y,h.z,
+				int(generation>1)]).to_byte_array(),Vector3i(26,20,44))
+		done += 1
+		first_frame = frames+1
+	if done == passes:
+		if material_field:
+			frames += 1
+			return
+		if moving:
+			var scene := render_data.get_render_scene_data()
+			var projection := scene.get_cam_projection()
+			_camera(scene.get_cam_transform(),Vector2(1.0/absf(projection.x.x),1.0/absf(projection.y.y)))
+		_dispatch(1,[_uniform(0,RenderingDevice.UNIFORM_TYPE_IMAGE,buffers.get_color_layer(0)),
+			_uniform(1,RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE,buffers.get_depth_layer(0)),
+			_uniform(2,RenderingDevice.UNIFORM_TYPE_SAMPLER_WITH_TEXTURE,buffers.get_texture("forward_clustered","normal_roughness")),
+			_uniform(3,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,field)],params,
+			Vector3i(ceili(size.x/8.0),ceili(size.y/8.0),1))
+		frames += 1
+
+func read_field() -> void:
+	if not field.is_valid():
+		return
+	snapshot = rd.buffer_get_data(field)
+	var data := snapshot.to_float32_array()
+	var count := 0
+	var sky := 0.0
+	var bounce := 0.0
+	var patch := 0.0
+	var samples := 0
+	for i in PROBES:
+		var j := i*12
+		if data[j+3] < 0.99:
+			continue
+		count += 1
+		sky += data[j+7]
+		bounce += data[j+5]
+		var z := floori(i/520.0)
+		var y := floori(i/26.0)%20
+		if i%26 in [21,22,23] and y in [4,5,6] and z in [11,12,13]:
+			patch += data[j+7]
+			samples += 1
+	reading = {"valid":count,"sky_fraction":sky/maxi(count,1),"green_bounce":bounce/maxi(count,1),
+		"patch_sky":patch/maxi(samples,1),"patch_count":samples,"applied_frames":frames}
+	if material_field:
+		# Check the entire half-float atlas once, outside the measured frames.
+		var packed := rd.texture_get_data(atlas,0)
+		var residual := 0.
+		for i in PROBES:
+			for j in 12:
+				var offset := (PROBES*(j>>2)+i)*8+(j%4)*2
+				var value := packed.decode_half(offset)
+				if j>=8:
+					value += packed.decode_half(offset+PROBES*8)
+				residual = maxf(residual,absf(value-data[i*12+j]))
+		reading.merge({"atlas_error":residual,"checked_values":PROBES*12})
+	if moving:
+		var tags := rd.buffer_get_data(history).to_int32_array()
+		var changed := 0
+		for i in PROBES:
+			changed += int(tags[4*i+2]==generation)
+		reading.merge({"retraced":changed,"generation":generation,"first_frame":first_frame})
+
+func release() -> void:
+	if rd:
+		for rid in [grid,field,history,nearest,atlas]+shaders:
+			if rid.is_valid():
+				rd.free_rid(rid)

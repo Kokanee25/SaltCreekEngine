@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Occidental • Daylight study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#151513;color:#f3eee4;font:16px/1.48 system-ui,sans-serif}
+main{width:min(100%,1120px);margin:auto;padding:24px clamp(13px,3vw,40px) 48px}
+header,nav,.numbers,.split{display:flex;align-items:center;gap:6px}
+header,.split{justify-content:space-between}
+header{font:600 11px/1.5 ui-monospace,monospace;letter-spacing:.12em;color:#e5b67d;text-transform:uppercase}
+header small{font:inherit;color:#bdb9af}
+h1{font:400 clamp(34px,5vw,60px)/1.1 Georgia,serif;margin:24px 0 10px}
+p{margin:6px 0 16px;color:#c9c8c2;max-width:75ch}
+nav{margin:14px 0}button{font:600 14px system-ui;color:inherit;background:#292926;border:1px solid #45433d;border-radius:6px;min-height:46px;cursor:pointer;padding:8px}
+nav button{flex:1}button[aria-pressed=true]{background:#ebc38f;color:#201913;border-color:#ebc38f}
+figure{margin:0;position:relative;aspect-ratio:16/9;overflow:hidden;background:#222}
+img{width:100%;height:100%;position:absolute;inset:0;object-fit:contain}
+#layer{clip-path:inset(0 0 0 var(--wipe));}
+#rule{position:absolute;inset:0 auto 0 var(--wipe);width:2px;background:white;pointer-events:none}
+#rule:after{content:"‹ ›";position:absolute;top:50%;left:0;transform:translate(-50%,-50%);white-space:nowrap;border-radius:50%;background:#151513db;border:2px solid #fff;width:34px;line-height:34px;text-align:center;font-weight:bold}
+input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y}
+figure:focus-within{outline:3px solid #e5b67d}
+#caption{color:#c3bcb1;font-size:13px;margin-top:10px}
+.numbers{gap:20px;align-items:start;padding:18px 0;margin:16px 0;border-block:1px solid #45433d;font-size:13px;color:#bdb9af}
+.numbers div{flex:1}strong{display:block;font-size:clamp(18px,3vw,27px);font-weight:500;color:#f0d3ac;font-variant-numeric:tabular-nums}
+details{font-size:14px;color:#c9c8c2}summary{cursor:pointer;color:#edc28f}
+@media(max-width:540px){main{padding-top:16px}h1{margin-top:15px}p{font-size:14px}figure{margin-inline:-13px}button{font-size:13px;padding:6px}.numbers{gap:10px}header{font-size:10px}}
+</style>
+<main>
+<header>Salt Creek · Lighting lab <small>01 &nbsp; / &nbsp; Godot Forward+</small></header>
+<h1>The Occidental at noon</h1>
+<p>Drag the divider to compare Western on the left with the daylight experiment on the right. Both use the same camera and exposure.</p>
+<nav id="scenes" aria-label="Camera"></nav>
+<figure id="view" style="--wipe:50%">
+<img id="base" alt="Western lighting">
+<img id="layer" alt="Daylight experiment">
+<div id="rule"></div>
+<input id="slider" type="range" min="0" max="100" value="50" aria-label="Fraction showing Western lighting">
+</figure>
+<nav id="modes" aria-label="Lighting">
+<button data-light="A">Western</button><button data-light="split">Split</button>
+<button data-light="B">Lab · 64</button><button data-light="dense">Lab · 512</button>
+</nav>
+<div id="caption" aria-live="polite"></div>
+<div class="numbers">
+<div><strong id="change"></strong>Western to lab<br>stops</div>
+<div><strong id="drift"></strong>Reset drift<br>stops</div>
+<div><strong id="sampling"></strong>64 to 512<br>stops</div>
+</div>
+<p id="opening"></p>
+<details><summary>How to read this test</summary>
+<p>@@DEVICE@@ · Western 9079 · 7,025 members · @@SIZE@@. No browser or external server is required to run the Godot pass. This offline viewer shows captured frames.</p>
+<p>64 and 512 are rays per probe. The denser version uses the same 10 cm block geometry, simplified sky and one bounce. It tests sampling error. It cannot establish accuracy against photographs, a full path tracer or Unreal.</p>
+<p>Each number averages absolute log brightness differences in 144 tiles, measured on the original PNGs. Reset drift measures Western before and after removing the effect. A larger change can still look worse. Display copies are JPEGs from Godot.</p>
+</details>
+</main>
+<script>
+const frames=@@DATA@@;
+const get=id=>document.getElementById(id);
+const names={bar:"Bar room",wall:"Intact wall",breach:"Open wall"};
+const hint={bar:"Look below the gallery, across the tables and behind the stove.",wall:"Check the window frames and the shaded wall under the stairs.",breach:"Compare the same wall after the structure system opened it."};
+let key="bar",mode="split";
+for(const id of Object.keys(frames)){
+ const btn=document.createElement("button");btn.textContent=names[id];btn.dataset.key=id;
+ btn.onclick=()=>{key=id;show()};get("scenes").append(btn);
+}
+if(!frames.bar.dense)document.querySelector('[data-light="dense"]').hidden=true;
+function active(){
+ for(const b of document.querySelectorAll("[data-light]"))b.setAttribute("aria-pressed",String(b.dataset.light===mode));
+ for(const b of document.querySelectorAll("[data-key]"))b.setAttribute("aria-pressed",String(b.dataset.key===key));
+ get("caption").textContent=hint[key];
+}
+function show(){
+ const f=frames[key],split=mode==="split";
+ get("base").src=f.A;get("layer").src=mode==="dense"?f.dense:f.B;
+ get("view").style.setProperty("--wipe",(split?get("slider").value:mode==="A"?100:0)+"%");
+ get("rule").hidden=get("slider").hidden=!split;
+ for(const id of ["change","drift","sampling"])get(id).textContent=f[id]===undefined?"—":f[id].toFixed(3);
+ active();
+}
+for(const b of document.querySelectorAll("[data-light]"))b.onclick=()=>{mode=b.dataset.light;if(mode==="split")get("slider").value=50;show()};
+get("slider").oninput=()=>get("view").style.setProperty("--wipe",get("slider").value+"%");
+if(frames.breach)get("opening").textContent="Near the opening, the fraction of rays reaching the sky rose from "+frames.wall.sky.toFixed(1)+"% to "+frames.breach.sky.toFixed(1)+"% in the dense pass.";
+show();
+</script>
+</html>

@@ -37,6 +37,7 @@ type Handle = *mut c_void;
 #[link(name = "contacts")]
 extern "C" {
     fn contacts_init();
+    fn contacts_energy_control() -> i32;
     fn contacts_finish();
     fn contacts_world(fast: u32, members: u32, context: u32, min_speed: f32) -> Handle;
     fn contacts_group(w: Handle, body: *const Collider, parts: *const Collider, count: u32) -> i32;
@@ -70,6 +71,9 @@ fn fixed(p: Vec3, q: Quat, size: Vec3) -> Collider {
 // side of a height field exercises both signs of the contact normal.
 pub fn control() {
     let arg = std::env::args().nth(2).unwrap_or_else(|| "drop".into());
+    if arg == "pair" {
+        return contact_pair();
+    }
     let terrain = match arg.as_str() {
         "drop" | "release" => false,
         "buried" | "below" => true,
@@ -142,6 +146,71 @@ pub fn control() {
         _ => assert!(pose.asleep != 0 && (pose.p[1] - block.size[1] * 0.5).abs() < 0.03),
     }
     println!("{}", serde_json::to_string(&frames).unwrap());
+}
+
+// Two fixed slabs under a 100 kg block. Observe the very first impact,
+// before a break can remove a slab and change the subsequent trajectory.
+fn contact_pair() {
+    let [height, speed, x, step]: [f32; 4] = std::env::args()
+        .skip(3)
+        .map(|v| v.parse().expect("numeric drop parameter"))
+        .collect::<Vec<_>>()
+        .try_into()
+        .expect("height, vertical velocity, lateral offset, right slab step");
+    let engine = Engine::new(&serde_json::json!({
+        "boxes":[], "ground":[], "speed":1.5, "toughness":30000.
+    }));
+    let world = engine.empty(2);
+    for (cx, y) in [(-0.75, 0.), (0.75, step)] {
+        world.add(
+            3,
+            &fixed(
+                Vec3::new(cx, y - 0.15, 0.),
+                Quat::IDENTITY,
+                Vec3::new(1.5, 0.3, 1.5),
+            ),
+        );
+    }
+    // SAFETY: both static shapes are registered and no step has run.
+    unsafe { contacts_ready(world.ptr) };
+    let mut block = fixed(
+        Vec3::new(x, height, 0.),
+        Quat::IDENTITY,
+        Vec3::new(0.8, 0.6, 0.6),
+    );
+    block.mass = 100.;
+    block.friction = 0.8;
+    block.bounce = 0.05;
+    block.pose.v[1] = speed;
+    world.add(3, &block);
+    for tick in 1..50 {
+        let mut count = 0;
+        // SAFETY: one moving body. Read the world's contact buffer before
+        // another step can mutate it. A zero-length buffer may be null.
+        let hits = unsafe {
+            assert_eq!(contacts_step(world.ptr, &mut block.pose, 1), 1);
+            let ptr = contacts_strikes(world.ptr, &mut count);
+            if count == 0 {
+                continue;
+            }
+            std::slice::from_raw_parts(ptr, count as usize)
+        };
+        let mut energy = [0.; 2];
+        for hit in hits {
+            assert_eq!(hit.source, 0);
+            let target = &mut energy[hit.target as usize];
+            assert_eq!(*target, 0.);
+            *target = hit.joules;
+        }
+        println!("{}", serde_json::json!([tick, energy]));
+        return;
+    }
+    panic!("no slab impact");
+}
+
+pub fn check_strike_energy() {
+    // SAFETY: pure arithmetic. No world or allocator required.
+    assert_eq!(unsafe { contacts_energy_control() }, 1);
 }
 
 /// Standalone bridge control. The elastic solver owns the joist until
@@ -383,7 +452,7 @@ impl World<'_> {
         );
         self.rest(t);
     }
-    pub fn feedback(&mut self, h: &mut Instance) {
+    pub fn feedback(&mut self, h: &mut Instance, trace: Option<(&str, usize)>) {
         assert!(self._engine.speed > 0.);
         let mut count = 0;
         // SAFETY: Jolt has finished. The world's buffer remains valid until
@@ -398,6 +467,32 @@ impl World<'_> {
             .filter(|hit| (hit.target as usize) < h.building().len())
             .map(|hit| (hit.target as usize, hit.joules, Vec3::from(hit.velocity)))
             .collect();
+        if let Some((case, tick)) = trace {
+            // The native buffer is strongest-first per target. The first
+            // eligible hit breaks it, subsequent hits cannot break it again.
+            let mut broken = None;
+            for hit in contacts {
+                let id = hit.target as usize;
+                if id >= h.building().len() {
+                    continue;
+                }
+                let threshold = h.impact_threshold(id, self._engine.toughness);
+                let accepted = broken != Some(id) && threshold.is_some_and(|t| hit.joules > t);
+                if accepted {
+                    broken = Some(id);
+                }
+                let piece = &h.pieces()[hit.source as usize];
+                eprintln!(
+                    "{}",
+                    serde_json::json!({
+                        "case":case, "contact_tick":tick, "source_slot":hit.source,
+                        "source_root":h.building().id(piece.source), "target":h.building().id(id),
+                        "joules":hit.joules,"threshold_j":threshold,"accepted":accepted,
+                        "velocity":hit.velocity
+                    })
+                );
+            }
+        }
         // Copy candidates before removing any body from the physics world.
         if let Some(limit) = self._engine.breakup {
             let candidates: Vec<_> = contacts

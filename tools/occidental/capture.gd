@@ -82,6 +82,9 @@ func _run() -> void:
 	report = {"device": RenderingServer.get_video_adapter_name(), "engine": Engine.get_version_info().string,
 		"size":[vp.size.x,vp.size.y], "members": b.get_members().size(), "software":software, "shots":shots}
 	print("OCC ready ",report)
+	if not OS.get_environment("OCC_DAYLIGHT").is_empty():
+		await _daylight()
+		return
 	for scene in CASES:
 		var key: String = scene[0]
 		var h: float = scene[1]
@@ -160,22 +163,24 @@ func _frame(view: Array) -> void:
 	cam.look_at(b.to_global(view[1]),Vector3.UP)
 	cam.fov = view[2]
 
-func _break_wall() -> bool:
+func _break_wall(single := false) -> bool:
 	var selected := []
 	var pushes: Array[Vector3] = []
 	for m in b.get_members():
 		if m.broken or m.kind in [&"sill",&"plate"]:
 			continue
+		if single and (m.kind!=&"board" or m.transform.origin.distance_to(Vector3(12.81,2.34,6.17))>.08):
+			continue
 		var found: Dictionary = room_api.wall_patch(b, m.transform * AABB(-m.size*0.5,m.size))
 		if found.get("wall",&"") == &"right" and (found.rect as Rect2).intersects(Rect2(5.2,0.9,1.9,2.4)):
 			selected.append(m)
 			pushes.append(b.global_basis * Vector3(3.0,0.4,0))
-	if selected.is_empty():
+	if selected.is_empty() or (single and selected.size()!=1):
 		push_error("No Occidental wall found")
 		return false
 	var typed := Array([],TYPE_OBJECT,StringName(selected[0].get_class()),selected[0].get_script())
 	typed.assign(selected)
-	broken = selected.size()
+	broken += selected.size()
 	b.break_members(typed,pushes)
 	print("OCC breach ",broken)
 	return true
@@ -281,5 +286,409 @@ func _capture(key: String, mode: String, h: float) -> void:
 	var name := key + "-" + mode
 	if img.save_png(out.path_join(name+".png")) != OK:
 		quit(4)
+	if report.has("method") and img.save_jpg(out.path_join(name+".jpg"),0.91) != OK:
+		quit(4)
 	shots.append(row)
 	print("OCC shot ",name," ",row.draws," draws ",samples)
+
+# Separate from the original spotlight study. No lamp placement or material edits.
+func _daylight() -> void:
+	var path := OS.get_environment("OCC_DAYLIGHT")
+	var program := GDScript.new()
+	program.source_code = FileAccess.get_file_as_string(path.path_join("field.gd"))
+	if program.reload()!=OK:
+		quit(5)
+		return
+	report["build"] = 9079
+	report["window"] = [640,360]
+	report["method"] = "daylight-v1"
+	report["quick"] = quick
+	clock.set_time(12.0)
+	rl.redo()
+	var ss = shafts_api.find(self)
+	if ss:
+		ss.redo()
+	await _ticks(120)
+	await room_api.settle(self)
+	var attrs: CameraAttributes = valley.find_child("WorldEnvironment",true,false).camera_attributes
+	if attrs:
+		attrs.auto_exposure_enabled = false
+	report["exposure"] = [env.tonemap_exposure,attrs.exposure_multiplier if attrs else 1.0]
+	if not OS.get_environment("OCC_BARWARE").is_empty():
+		await _barware(program,path,attrs)
+		return
+	if OS.get_environment("OCC_SURFACES")=="1":
+		await _surfaces(program,path,attrs)
+		return
+	if OS.get_environment("OCC_MOTION")=="1":
+		await _motion(program,path)
+		return
+	for key in (["bar"] if quick else ["bar","wall","breach"]):
+		_frame(BAR if key=="bar" else SIDE)
+		if key == "breach":
+			vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			# The snap also triggers Western's hearing and audio space queries.
+			# Enter a physics tick before asking the building to release timber.
+			await physics_frame
+			if not _break_wall():
+				quit(3)
+				return
+			await _ticks(180)
+			if ss:
+				ss.redo()
+			await _ticks(75)
+			await room_api.settle(self)
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		await _draw(6 if quick else 18)
+		paused = true
+		var settle := 4 if quick else 9
+		var mark := undo.size()
+		for actor in get_nodes_in_group("people"):
+			if actor is Node3D:
+				_edit(actor,"visible",false)
+		await _draw(settle+6)
+		await _capture(key,"A",12.0)
+		for mode in (["B"] if quick else ["B","dense"]):
+			var effect = program.new()
+			effect.passes = 1 if mode=="B" else 8
+			var info: Dictionary = effect.prepare(path,b,cam,vp.size)
+			var compositor := Compositor.new()
+			compositor.compositor_effects = [effect]
+			print("OCC daylight ",key," ",mode," ",info)
+			var start := Time.get_ticks_usec()
+			cam.compositor = compositor
+			await _draw(effect.passes+settle)
+			info["warmup_ms"] = (Time.get_ticks_usec()-start)*0.001
+			if effect.error!="" or effect.frames<1:
+				push_error("Daylight pass did not execute: "+effect.error)
+				quit(6)
+				return
+			await _capture(key,mode,12.0)
+			RenderingServer.call_on_render_thread(effect.read_field)
+			await _draw(2)
+			info.merge(effect.reading)
+			info["samples"] = effect.passes*64
+			shots.back()["field"] = info
+			print("OCC field ",info)
+			cam.compositor = null
+			await _draw(2)
+			RenderingServer.call_on_render_thread(effect.release)
+		await _draw(settle)
+		await _capture(key,"reset",12.0)
+		_restore(mark)
+		paused = false
+		FileAccess.open(out.path_join("metrics.json"), FileAccess.WRITE).store_string(JSON.stringify(report,"  "))
+	print("OCC COMPLETE")
+	load("res://src/main/game_quit.gd").quit(self)
+
+# Lab 02. Keep one light field attached through the entire camera path.
+func _motion(program: GDScript, path: String) -> void:
+	report.method = "daylight-v2"
+	report["path"] = []
+	report["changes"] = []
+	var entry := [Vector3(11.46,2.52,1.38),BAR[1],72.0]
+	_frame(entry)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	await _draw(8 if quick else 18)
+	paused = true
+	for actor in get_nodes_in_group("people"):
+		if actor is Node3D:
+			_edit(actor,"visible",false)
+	var effect = program.new()
+	effect.moving = true
+	report["initial"] = effect.prepare(path,b,cam,vp.size)
+	var live := Compositor.new()
+	live.compositor_effects = [effect]
+	cam.compositor = live
+	await _draw(7)
+	if effect.error!="" or effect.frames<1:
+		push_error("Moving daylight pass unavailable: "+effect.error)
+		quit(6)
+		return
+	for key in ["entry","bar","wall","board","breach"]:
+		if key=="bar" or key=="wall":
+			var from := cam.global_transform
+			var start_fov := cam.fov
+			_frame(BAR if key=="bar" else SIDE)
+			var to := cam.global_transform
+			var end_fov := cam.fov
+			var steps := 6 if quick else 24
+			for i in steps:
+				var t := float(i+1)/steps
+				cam.global_transform = from.interpolate_with(to,t)
+				cam.fov = lerpf(start_fov,end_fov,t)
+				await RenderingServer.frame_post_draw
+				var intended := b.global_transform.affine_inverse()*cam.global_transform
+				var actual: Transform3D = effect.last_pose
+				report.path.append({"leg":key,"step":i+1,"frame":effect.frames,
+					"metres":actual.origin.distance_to(intended.origin),
+					"axis_error":actual.basis.z.distance_to(intended.basis.z)})
+				await process_frame
+			print("OCC motion ",report.path.back())
+		var change := {}
+		if key in ["board","breach"]:
+			paused = false
+			await physics_frame
+			if not _break_wall(key=="board"):
+				quit(3)
+				return
+			var previous: int = effect.frames
+			change = effect.damage(b)
+			if change.is_empty():
+				push_error("No members removed from the grid")
+				quit(7)
+				return
+			change["case"] = key
+			change["before"] = previous
+			await RenderingServer.frame_post_draw
+			change["delay_frames"] = effect.first_frame-previous
+			print("OCC update ",change)
+			vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			await _ticks(180)
+			var ss = shafts_api.find(self)
+			if ss:
+				ss.redo()
+			await _ticks(75)
+			await room_api.settle(self)
+			paused = true
+			change["followup"] = effect.damage(b)
+			vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+			report.changes.append(change)
+		await _draw(6)
+		cam.compositor = null
+		await _draw(5)
+		await _capture(key,"A",12.0)
+		cam.compositor = live
+		await _draw(5)
+		await _capture(key,"B",12.0)
+		RenderingServer.call_on_render_thread(effect.read_field)
+		await _draw(3)
+		shots.back()["field"] = effect.reading
+		print("OCC field ",key," ",effect.reading)
+		if key in ["bar","board","breach"]:
+			# Independent restamp from Western. At the bar also test the old
+			# fixed-camera resolve against the moving lens with detail off.
+			if key=="bar":
+				RenderingServer.call_on_render_thread(effect.set.bind("detail",false))
+				await _draw(5)
+				await _capture(key,"plain",12.0)
+				RenderingServer.call_on_render_thread(effect.set.bind("detail",true))
+			var check = program.new()
+			var control := Compositor.new()
+			control.compositor_effects = [check]
+			var info: Dictionary = check.prepare(path,b,cam,vp.size)
+			cam.compositor = control
+			await _draw(6)
+			if key=="bar":
+				await _capture(key,"lab1",12.0)
+			RenderingServer.call_on_render_thread(check.read_field)
+			await _draw(3)
+			info["match"] = check.snapshot.size()==22880*48 and check.snapshot==effect.snapshot
+			print("OCC full ",key," ",info)
+			shots.back()["control"] = info
+			cam.compositor = live
+			await _draw(2)
+			RenderingServer.call_on_render_thread(check.release)
+		FileAccess.open(out.path_join("metrics.json"),FileAccess.WRITE).store_string(JSON.stringify(report,"  "))
+	cam.compositor = null
+	await _draw(3)
+	RenderingServer.call_on_render_thread(effect.release)
+	await _draw(3)
+	print("OCC COMPLETE")
+	load("res://src/main/game_quit.gd").quit(self)
+
+# Lab 03. The same Lab 02 field and paused world serve all five captures.
+func _surfaces(program: GDScript, path: String, attrs: CameraAttributes) -> void:
+	var study := GDScript.new()
+	study.source_code = FileAccess.get_file_as_string(path.path_join("surfaces.gd"))
+	if study.reload()!=OK:
+		quit(5)
+		return
+	var surface = study.new()
+	report.method = "surfaces-v1"
+	_frame(BAR)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	await _draw(18)
+	paused = true
+	for actor in get_nodes_in_group("people"):
+		if actor is Node3D:
+			_edit(actor,"visible",false)
+	await _draw(10)
+	var effect = program.new()
+	effect.moving = true
+	report["initial"] = effect.prepare(path,b,cam,vp.size)
+	var live := Compositor.new()
+	live.compositor_effects = [effect]
+	cam.compositor = live
+	await _draw(11)
+	if effect.error!="" or effect.frames<1:
+		push_error("Lab 02 compositor unavailable")
+		quit(6)
+		return
+	var mark := undo.size()
+	for mode in ["lab2","materials","both","lighting","reset"]:
+		var changes := {}
+		if mode in ["materials","both"]:
+			changes = surface.materials(self)
+		if mode in ["lighting","both"]:
+			changes.merge(surface.lighting(self))
+		await _draw(8 if quick else 14)
+		await _capture("bar",mode,12.0)
+		var row: Dictionary = shots.back()
+		row["changes"] = changes
+		row["exposure"] = [env.tonemap_exposure,attrs.exposure_multiplier if attrs else 1.0]
+		row["automatic"] = attrs.auto_exposure_enabled if attrs else false
+		row["frame"] = effect.frames
+		row["generation"] = effect.generation
+		print("OCC surface ",mode," ",changes)
+		for lamp in added:
+			lamp.free()
+		added.clear()
+		_restore(mark)
+		FileAccess.open(out.path_join("metrics.json"),FileAccess.WRITE).store_string(JSON.stringify(report,"  "))
+	cam.compositor = null
+	await _draw(3)
+	RenderingServer.call_on_render_thread(effect.release)
+	await _draw(3)
+	print("OCC COMPLETE")
+	load("res://src/main/game_quit.gd").quit(self)
+
+# Compare the same counter with the released pair and the new assets.
+func _barware(program: GDScript, path: String, attrs: CameraAttributes) -> void:
+	var folder := OS.get_environment("OCC_BARWARE")
+	var setup := GDScript.new()
+	setup.source_code = FileAccess.get_file_as_string(path.path_join("surfaces.gd"))
+	var kit := GDScript.new()
+	kit.source_code = FileAccess.get_file_as_string(folder.path_join("barware.gd"))
+	if setup.reload()!=OK or kit.reload()!=OK:
+		quit(5)
+		return
+	var bottle := b.find_child("LiquorQuart7",true,false) as Node3D
+	var shot := b.find_child("ShotGlass7",true,false) as Node3D
+	if not bottle or not shot:
+		push_error("Expected original props on the Occidental counter")
+		quit(6)
+		return
+	report.method = "barware-v1"
+	var pair := [Vector3(3.22,2.31,8.90),Vector3(2.65,2.182,8.73),36.0]
+	var close := [Vector3(3.015,2.195,8.55),Vector3(2.686,2.084,8.699),27.0]
+	_frame(pair)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	await _draw(15)
+	paused = true
+	for actor in get_nodes_in_group("people"):
+		if actor is Node3D:
+			_edit(actor,"visible",false)
+	var surface = setup.new()
+	var optical := OS.get_environment("OCC_OPTICS")
+	if optical.is_empty():
+		report["materials"] = surface.materials(self)
+		report["lights"] = surface.lighting(self)
+	var lens := CameraAttributesPractical.new()
+	lens.exposure_multiplier = attrs.exposure_multiplier if attrs else 1.0
+	lens.dof_blur_far_enabled = true
+	lens.dof_blur_far_transition = .65
+	lens.dof_blur_amount = .055
+	cam.attributes = lens
+	# Move the original glass beside the bottle so both fit the close lens.
+	var anchor := Vector3(2.60,2.045,8.80)
+	var cup := Vector3(2.732,2.045,8.676)
+	# The exported bottle's opaque parts live in shared batches, separately
+	# from its transparent shell. Save only the overlapping liquor instances.
+	var attachments := []
+	var dressing := b.find_child("DressingBatch",true,false)
+	for node in dressing.find_children("*","MultiMeshInstance3D",true,false):
+		var mm: MultiMesh = node.multimesh
+		var mat = mm.mesh.surface_get_material(0)
+		if node.material_override:
+			mat = node.material_override
+		if not mat or mat.resource_name not in ["pbr_booze_bottles","pbr_booze_labels"]:
+			continue
+		var local: Transform3D = b.global_transform.affine_inverse()*node.global_transform
+		for i in mm.instance_count:
+			var pose := mm.get_instance_transform(i)
+			var centre: Vector3 = local*pose*mm.mesh.get_aabb().get_center()-anchor
+			if absf(centre.x)<.06 and absf(centre.z)<.06 and centre.y>=0 and centre.y<.30:
+				attachments.append([mm,i,pose])
+				print("OCC attachment ",node.name," ",centre)
+	report["attachments"] = attachments.size()
+	if not optical.is_empty():
+		bottle.hide()
+		shot.hide()
+		for part in attachments:
+			var pose: Transform3D = part[2]
+			pose.origin.y -= 50.
+			part[0].set_instance_transform(part[1],pose)
+		var item = kit.new()
+		b.add_child(item)
+		item.position = anchor
+		if not item.populate(folder,0):
+			quit(7)
+			return
+		var study := GDScript.new()
+		study.source_code = FileAccess.get_file_as_string(optical.path_join("study.gd"))
+		if study.reload()!=OK:
+			quit(8)
+			return
+		await study.new().run(self,item,optical,lens,pair,close)
+		return
+	var effect = program.new()
+	effect.moving = true
+	report["initial"] = effect.prepare(path,b,cam,vp.size)
+	var live := Compositor.new()
+	live.compositor_effects = [effect]
+	cam.compositor = live
+	# Matched inspection lights. Keep the meter and background unchanged.
+	_pool(Vector3(3.48,2.97,8.15),anchor+Vector3(.06,.1,0),Color(.85,.92,1.),.87,2.8,45.)
+	_pool(Vector3(2.24,2.74,9.42),anchor+Vector3(.04,.07,0),Color(1.,.72,.42),.67,2.4,42.)
+	for light in added:
+		light.light_volumetric_fog_energy = 0.
+		light.light_size = .042
+		light.light_specular = .026
+	print("OCC original ",b.to_local(bottle.global_position)," ",b.to_local(shot.global_position))
+	shot.global_position = b.to_global(cup)
+	var tiers := []
+	for i in 3:
+		var item = kit.new()
+		b.add_child(item)
+		item.visible = false
+		if not item.populate(folder,i):
+			push_error("Cannot open barware tier "+str(i))
+			quit(7)
+			return
+		item.position = anchor
+		item.get_node("Tumbler").position = cup-anchor
+		tiers.append(item)
+	for view in ["pair","detail"]:
+		_frame(pair if view=="pair" else close)
+		lens.dof_blur_far_distance = .75 if view=="pair" else .50
+		for mode in (["original","hero","medium","far","reset"] if view=="pair" else ["original","hero"]):
+			var index := ["hero","medium","far"].find(mode)
+			bottle.visible = index<0
+			shot.visible = index<0
+			for part in attachments:
+				var pose: Transform3D = part[2]
+				if index>=0:
+					pose.origin.y -= 50.
+				part[0].set_instance_transform(part[1],pose)
+			for i in 3:
+				tiers[i].visible = i==index
+			await _draw(8 if quick else 16)
+			if effect.error!="" or effect.frames<1:
+				push_error("Missing daylight field")
+				quit(8)
+				return
+			await _capture(view,mode,12.0)
+			var row: Dictionary = shots.back()
+			row["focus"] = lens.dof_blur_far_distance
+			row["exposure"] = [env.tonemap_exposure,lens.exposure_multiplier]
+			row["generation"] = effect.generation
+			row["triangles"] = 0 if index<0 else tiers[index].triangles
+			row["render_frame"] = effect.frames
+			FileAccess.open(out.path_join("metrics.json"),FileAccess.WRITE).store_string(JSON.stringify(report,"  "))
+	cam.compositor = null
+	await _draw(3)
+	RenderingServer.call_on_render_thread(effect.release)
+	await _draw(2)
+	print("OCC COMPLETE")
+	load("res://src/main/game_quit.gd").quit(self)

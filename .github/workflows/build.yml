@@ -32,6 +32,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install native window and daylight test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libxkbcommon-x11-0 xvfb xauth glslang-tools python3-numpy python3-pil
+      - name: Compile the daylight shaders and test the comparison checks
+        if: runner.os == 'Linux'
+        run: |
+          for shader in tools/occidental/daylight/*.glsl; do
+            glslangValidator -V -S comp "$shader" -o "$RUNNER_TEMP/$(basename "$shader").spv"
+          done
+          glslangValidator -V -S comp -DMATERIAL_RECEIVERS=1 tools/occidental/daylight/trace.glsl -o "$RUNNER_TEMP/material.spv"
+          /usr/bin/python3 -m unittest discover -s tools/occidental/daylight
+          /usr/bin/python3 -m unittest discover -s tools/occidental/glass
+          /usr/bin/python3 -m unittest discover -s tools/occidental/counter
+          /usr/bin/python3 -m unittest discover -s tools/occidental/irradiance
       - name: Test, package and smoke test the extracted build
         shell: bash
         run: |

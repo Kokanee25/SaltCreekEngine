@@ -186,8 +186,13 @@ impl Instance<'_> {
         for &i in &self.changes {
             if !self.state[i].gone() {
                 self.state[i].dirty = true;
-            } else if !self.state[i].unsupported {
-                stack.push(i);
+            } else {
+                // Western's incremental analysis seeds live neighbours even
+                // when a previously unsupported group physically detaches.
+                // Only the initial loss propagates up the bearing graph.
+                if !self.state[i].unsupported {
+                    stack.push(i);
+                }
                 neighbours.extend_from_slice(&self.b.members[i].touches);
             }
         }
@@ -200,6 +205,7 @@ impl Instance<'_> {
             }
         };
         for i in neighbours {
+            self.state[i].dirty = true;
             discover(i, &mut self.state, &mut stack, &mut self.falling);
         }
         while let Some(i) = stack.pop() {
@@ -210,8 +216,10 @@ impl Instance<'_> {
             for bearing in &self.b.members[i].supports {
                 self.state[bearing.lower].dirty = true;
             }
-            for &j in &self.b.members[i].touches {
-                self.state[j].dirty = true;
+            if self.state[i].unsupported {
+                for &j in &self.b.members[i].touches {
+                    self.state[j].dirty = true;
+                }
             }
         }
         self.changes.clear();

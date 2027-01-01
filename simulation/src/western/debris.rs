@@ -98,6 +98,12 @@ impl Instance<'_> {
         removed > 0
     }
 
+    /// Joules required to exceed this member's toughness. Detached members
+    /// cannot be struck again. Use authored volume, not the collision box.
+    pub fn impact_threshold(&self, id: usize, toughness: f32) -> Option<f32> {
+        (!self.state[id].gone()).then(|| toughness * self.b.members[id].size.element_product())
+    }
+
     /// Apply new contacts after the physics step. The adapter reports
     /// contact-normal energy in joules and the incoming velocity in m/s.
     /// One solve for the batch avoids mutating bodies inside callbacks.
@@ -106,8 +112,10 @@ impl Instance<'_> {
         let before = self.failures.len();
         for &(id, energy, velocity) in contacts {
             assert!(energy.is_finite() && velocity.is_finite());
-            let m = &self.b.members[id];
-            if self.state[id].gone() || energy <= toughness * m.size.element_product() {
+            if !self
+                .impact_threshold(id, toughness)
+                .is_some_and(|limit| energy > limit)
+            {
                 continue;
             }
             let first = self.pieces.len();
@@ -117,7 +125,9 @@ impl Instance<'_> {
             }
             self.struck += 1;
         }
-        if before != self.failures.len() {
+        // A landing invalidates a queued analysis. Keep its deadline and
+        // pending changes so step() can replace it before applying any loads.
+        if before != self.failures.len() && self.next.is_none() {
             self.round(true);
         }
     }

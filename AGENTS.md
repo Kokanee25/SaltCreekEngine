@@ -1,6 +1,6 @@
 # Salt Creek Engine
 
-Start with [the master list and session handoff](docs/NEXT.md), including active holds. Check the open PR for a newer version. Keep the list current when decisions, evidence or next steps change.
+Start with the [active checklist and session handoff](docs/NEXT.md), including active holds. Check the open PR for a newer version. Read the corresponding phase of the [engine roadmap](docs/ROADMAP.md). At each significant change, update the checklist with evidence and the next action. Review the roadmap in the same change and update affected phase status, dependencies and exit tests when they change. Keep task tracking in the checklist.
 
 This is a public, standalone Rust experiment. Keep other projects separate. Never commit private assets, credentials, local paths, private reports, or game captures. Keep review videos local unless explicitly approved for that round.
 

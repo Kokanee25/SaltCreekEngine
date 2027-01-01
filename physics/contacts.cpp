@@ -64,6 +64,19 @@ struct Strike {
 };
 static_assert(sizeof(Strike) == 24);
 
+// Match the lab's strike calculation for a fixed target. The monitor
+// reports world points from contact generation, then reads the body's
+// centre and inverse inertia together after integration. Use the incoming
+// velocity and spin. A new report is gated by speed and contact history.
+float strike_energy(Vec3 point, Vec3 normal, Vec3 center, Vec3 velocity, Vec3 spin,
+                    float inverse_mass, const Mat44 &inverse_inertia) {
+    const Vec3 r = point - center;
+    const float vn = (velocity + spin.Cross(r)).Dot(normal);
+    const Vec3 arm = r.Cross(normal);
+    const float k = inverse_mass + arm.Dot(inverse_inertia.Multiply3x3(arm));
+    return 0.5f * std::min(vn * vn / k, velocity.LengthSq() / inverse_mass);
+}
+
 // Single-threaded contacts only. Dynamic bodies keep their one-based slot
 // when held. Zero denotes fixed scene geometry, never another held fragment.
 struct Support : ContactListener {
@@ -75,13 +88,11 @@ struct Support : ContactListener {
     std::vector<Strike> strikes;
     float min_speed = 0;
     uint32_t tick = 0;
-    // Godot's contact monitor exposes four deepest points per moving
-    // body, including other rubble. A board entering the report receives
-    // one blow through the centroid of its points, not one per subshape.
+    // Western requests four contacts per body, shared by all surfaces.
+    // Each newly reported board gets one blow at its contact centroid.
     struct Point {
         uint32_t tag;
-        float depth;
-        Vec3 arm, normal;
+        Vec3 position, normal;
     };
     struct Report {
         uint32_t after = 0, count = 0;
@@ -102,12 +113,13 @@ struct Support : ContactListener {
                 ++report.count;
             else {
                 slot = 0;
-                for (uint i = 1; i < 4; ++i)
-                    if (report.points[i].depth < report.points[slot].depth) slot = i;
-                if (m.mPenetrationDepth <= report.points[slot].depth) continue;
+                // Godot 4.7.2 (ed1daf0bf), JoltBody3D::add_contact:
+                // stored depths stay zero, so only slot zero is replaced,
+                // and only by a point with positive penetration.
+                if (m.mPenetrationDepth <= 0) continue;
             }
             auto p = second ? m.GetWorldSpaceContactPointOn2(j) : m.GetWorldSpaceContactPointOn1(j);
-            report.points[slot] = {tag, m.mPenetrationDepth, p - body.GetCenterOfMassPosition(),
+            report.points[slot] = {tag, Vec3(p),
                                    second ? m.mWorldSpaceNormal : -m.mWorldSpaceNormal};
         }
     }
@@ -118,27 +130,21 @@ struct Support : ContactListener {
             const uint32_t tag = report.points[i].tag;
             if (tag < 2 || tick <= report.after || v.LengthSq() < min_speed * min_speed) continue;
             if (std::find(report.prior, report.prior + 4, tag) != report.prior + 4) continue;
-            Vec3 r = Vec3::sZero(), normal = Vec3::sZero();
+            Vec3 center = Vec3::sZero(), normal = Vec3::sZero();
             uint n = 0;
             for (uint j = 0; j < report.count; ++j) {
                 const auto &point = report.points[j];
                 if (point.tag != tag) continue;
                 if (j < i) break; // already processed this surface
-                r += point.arm;
+                center += point.position;
                 normal += normal.Dot(point.normal) < 0 ? -point.normal : point.normal;
                 ++n;
             }
             if (!n || normal.LengthSq() < 0.01f) continue;
-            r /= float(n);
-            normal = normal.Normalized();
-            const float approach = -(v + report.spin.Cross(r)).Dot(normal);
-            if (approach <= 0) continue;
-            // Normal effective mass at the contact centroid, capped at
-            // incoming translational energy. Tangential speed alone cannot break a board.
-            const Vec3 arm = r.Cross(normal);
-            const float inv = body.GetMotionProperties()->GetInverseMass();
-            const float k = inv + arm.Dot(body.GetInverseInertia().Multiply3x3(arm));
-            Strike hit{tag - 2, source, 0.5f * std::min(approach * approach / k, v.LengthSq() / inv), {}};
+            const float energy = strike_energy(center / float(n), normal.Normalized(),
+                Vec3(body.GetCenterOfMassPosition()), v, report.spin,
+                body.GetMotionProperties()->GetInverseMass(), body.GetInverseInertia());
+            Strike hit{tag - 2, source, energy, {}};
             store(hit.velocity, v);
             strikes.push_back(hit);
         }
@@ -199,6 +205,22 @@ struct World {
         recent.push_back({at, reach, step + 120});
     }
     BodyInterface &bodies() { return sim.GetBodyInterface(); }
+
+    bool add_fixed(const BodyCreationSettings &settings) {
+        if (support.min_speed > 0) {
+            // Match Godot's JoltSpace3D::flush_pending_objects. Keep member
+            // slots in import order even if Jolt shuffles the batch.
+            Body *body = bodies().CreateBody(settings);
+            if (!body) return false;
+            fixed.push_back(body->GetID());
+        } else {
+            // Older trajectory trials and single-block controls add immediately.
+            auto id = bodies().CreateAndAddBody(settings, EActivation::DontActivate);
+            if (id.IsInvalid()) return false;
+            fixed.push_back(id);
+        }
+        return true;
+    }
 
     World(bool quick, uint32_t members, uint32_t context, float speed) : fast(quick) {
         support.min_speed = speed;
@@ -277,10 +299,11 @@ struct World {
             settings.mLinearDamping=0;
             settings.mAngularDamping=0;
         }
-        BodyID id=bodies().CreateAndAddBody(settings,dynamic?EActivation::Activate:EActivation::DontActivate);
+        if (!dynamic) return add_fixed(settings);
+        BodyID id=bodies().CreateAndAddBody(settings,EActivation::Activate);
         if (id.IsInvalid()) return false;
-        if(dynamic && fast) rest.push_back({0,step,half.Length(),sloped});
-        (dynamic ? loose : fixed).push_back(id);
+        if(fast) rest.push_back({0,step,half.Length(),sloped});
+        loose.push_back(id);
         return true;
     }
     ~World() {
@@ -298,6 +321,17 @@ struct World {
 };
 } // namespace
 
+// Analytic controls for --landing. A 2 kg body, inverse inertia 1,
+// 4 m/s incoming. Offset the centre one metre from the contact line.
+API int contacts_energy_control() {
+    auto energy = [](float offset, float speed, float spin) {
+        return strike_energy(Vec3(2,0,0), Vec3::sAxisY(), Vec3(2-offset,0,0),
+                             Vec3(0,speed,0), Vec3(0,0,spin), 0.5f, Mat44::sIdentity());
+    };
+    return energy(0,-4,0) == 16 && energy(0,4,0) == 16 &&
+           std::abs(energy(1,-4,0) - 16.0f/3) < 1e-5f &&
+           energy(1,-4,4) == 0 && energy(1,-4,-8) == 16;
+}
 API void contacts_init() {
     RegisterDefaultAllocator();
     Factory::sInstance = new Factory;
@@ -358,13 +392,17 @@ API int contacts_ground(World *w,const float *p,const float *samples,uint32_t n)
     BodyCreationSettings terrain(scaled.GetPtr(), xyz(p), Quat::sIdentity(), EMotionType::Static, 0);
     terrain.mEnhancedInternalEdgeRemoval = true;
     terrain.mFriction = 1;
-    auto id = w->bodies().CreateAndAddBody(terrain, EActivation::DontActivate);
-    if (id.IsInvalid()) return 0;
-    w->fixed.push_back(id);
-    return 1;
+    return w->add_fixed(terrain);
 }
 API void contacts_ready(World *w) {
-    w->sim.OptimizeBroadPhase();
+    if (w->support.min_speed <= 0) {
+        w->sim.OptimizeBroadPhase();
+    } else if (!w->fixed.empty()) {
+        auto batch = w->fixed;
+        int count = static_cast<int>(batch.size());
+        auto state = w->bodies().AddBodiesPrepare(batch.data(), count);
+        w->bodies().AddBodiesFinalize(batch.data(), count, state, EActivation::DontActivate);
+    }
 }
 API int contacts_release(World *w, uint32_t index) {
     if (index >= w->fixed.size()) return 0;

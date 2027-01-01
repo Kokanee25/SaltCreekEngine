@@ -36,6 +36,7 @@ jobs:
         run: |
           python3 tools/check_sim_dependencies.py
           cargo test --release --locked -p saltcreek-sim --lib
+          cargo test --release --locked -p saltcreek-sim --example western_scale
       - name: Build the saloon, walk in and test board removal
         run: |
           python3 tools/play.py
