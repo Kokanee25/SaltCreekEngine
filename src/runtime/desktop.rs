@@ -1,5 +1,7 @@
 //! Event-driven window host. No graphics surface is created at this stage.
 use super::*;
+use recording::Recorder;
+use std::io::{BufWriter, Write};
 use std::time::Instant;
 use winit::{
     application::ApplicationHandler,
@@ -10,18 +12,9 @@ use winit::{
     window::{Window, WindowId},
 };
 
-pub(super) fn run(scene: &Building, smoke: bool) -> Result<(), String> {
+pub(super) fn run(scene: &Building, smoke: bool, path: Option<&str>) -> Result<(), String> {
     let events = EventLoop::new().map_err(|e| e.to_string())?;
-    let mut app = Desktop {
-        game: range::session(scene),
-        window: None,
-        last: Instant::now(),
-        smoke,
-        focused: false,
-        minimized: false,
-        manual_pause: false,
-        error: None,
-    };
+    let mut app = Desktop::new(scene, smoke, path.map(Recorder::create).transpose()?);
     if !smoke {
         println!("Synthetic range | No 3D yet. Read position and hits in the window title.");
         println!(
@@ -35,11 +28,18 @@ pub(super) fn run(scene: &Building, smoke: bool) -> Result<(), String> {
     if smoke {
         range::verify(&app.game)?;
     }
+    if let Some(writer) = app.recorder {
+        writer
+            .finish()
+            .map_err(|e| format!("Cannot finish recording: {e}"))?;
+        eprintln!("Saved recording to {}", path.unwrap());
+    }
     Ok(())
 }
 
-struct Desktop<'a> {
+struct Desktop<'a, W = BufWriter<std::fs::File>> {
     game: Runtime<'a>,
+    recorder: Option<Recorder<W>>,
     window: Option<Window>,
     last: Instant,
     smoke: bool,
@@ -80,10 +80,40 @@ fn scripted_keys(tick: u32, keys: &mut Input) {
     }
 }
 
-impl Desktop<'_> {
+impl<'a, W: Write> Desktop<'a, W> {
+    fn new(scene: &'a Building, smoke: bool, recorder: Option<Recorder<W>>) -> Self {
+        Self {
+            game: range::session(scene),
+            recorder,
+            window: None,
+            last: Instant::now(),
+            smoke,
+            focused: false,
+            minimized: false,
+            manual_pause: false,
+            error: None,
+        }
+    }
+
+    fn focus(&mut self, focused: bool) {
+        self.focused = focused;
+        self.sync_pause();
+    }
+
+    fn resize(&mut self, width: u32, height: u32) {
+        self.minimized = width == 0 || height == 0;
+        self.sync_pause();
+    }
+
     fn sync_pause(&mut self) {
         let pause = self.manual_pause || !self.focused || self.minimized;
         if pause != self.game.paused {
+            if let Some(writer) = &mut self.recorder {
+                if let Err(e) = writer.pause(self.game.tick, pause) {
+                    self.error = Some(e.to_string());
+                    return;
+                }
+            }
             self.game.pause(pause);
             self.last = Instant::now();
             self.title();
@@ -106,15 +136,20 @@ impl Desktop<'_> {
         ));
     }
 
-    fn key(&mut self, events: &ActiveEventLoop, code: KeyCode, down: bool) {
+    fn key(&mut self, code: KeyCode, down: bool) {
         use KeyCode::*;
         match code {
-            Escape if down => events.exit(),
             KeyP if down && self.focused => {
                 self.manual_pause = !self.manual_pause;
                 self.sync_pause();
             }
             KeyR if down && self.focused => {
+                if let Some(writer) = &mut self.recorder {
+                    if let Err(e) = writer.reset(self.game.tick) {
+                        self.error = Some(e.to_string());
+                        return;
+                    }
+                }
                 self.game.reset();
                 self.last = Instant::now();
                 self.title();
@@ -128,6 +163,13 @@ impl Desktop<'_> {
         let now = Instant::now();
         let elapsed = now - self.last;
         self.last = now;
+        self.advance_by(elapsed);
+    }
+
+    fn advance_by(&mut self, mut elapsed: Duration) {
+        if self.error.is_some() {
+            return;
+        }
         let g = &mut self.game;
         let previous = g.tick;
         let hits = g.world.impacts().len();
@@ -135,9 +177,16 @@ impl Desktop<'_> {
             // A delayed final wake must still stop at the exact end of the script.
             let units = u128::from(range::END - g.tick) * TICK;
             let limit = Duration::from_nanos(units.div_ceil(u128::from(HZ)) as u64);
-            g.advance(elapsed.min(limit), scripted_keys);
+            elapsed = elapsed.min(limit);
+        }
+        let before: fn(u32, &mut Input) = if self.smoke { scripted_keys } else { |_, _| {} };
+        if let Some(writer) = &mut self.recorder {
+            if let Err(e) = g.drive(elapsed, before, |state, input| writer.tick(state, input)) {
+                self.error = Some(format!("Cannot write recording: {e}"));
+                return;
+            }
         } else {
-            g.advance(elapsed, |_, _| {});
+            g.advance(elapsed, before);
         }
         if previous == g.tick {
             return;
@@ -169,15 +218,13 @@ impl ApplicationHandler for Desktop<'_> {
                 }
             }
         }
-        self.focused = self.smoke || self.window.as_ref().unwrap().has_focus();
         self.last = Instant::now();
-        self.sync_pause();
+        self.focus(self.smoke || self.window.as_ref().unwrap().has_focus());
         self.title();
     }
 
     fn suspended(&mut self, _: &ActiveEventLoop) {
-        self.focused = false;
-        self.sync_pause();
+        self.focus(false);
     }
 
     fn window_event(&mut self, events: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
@@ -191,33 +238,35 @@ impl ApplicationHandler for Desktop<'_> {
         // Do not apply newly arrived input retroactively to overdue ticks.
         self.advance();
         match event {
-            WindowEvent::Focused(focused) => {
-                self.focused = focused;
-                self.sync_pause();
-            }
-            WindowEvent::Resized(size) => {
-                self.minimized = size.width == 0 || size.height == 0;
-                self.sync_pause();
-            }
+            WindowEvent::Focused(focused) => self.focus(focused),
+            WindowEvent::Resized(size) => self.resize(size.width, size.height),
             WindowEvent::KeyboardInput {
                 event,
                 is_synthetic: false,
                 ..
             } if !event.repeat => {
                 if let PhysicalKey::Code(code) = event.physical_key {
-                    self.key(events, code, event.state.is_pressed());
+                    if code == KeyCode::Escape && event.state.is_pressed() {
+                        events.exit();
+                    } else {
+                        self.key(code, event.state.is_pressed());
+                    }
                 }
             }
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
                 button: MouseButton::Left,
                 ..
-            } if !self.game.paused => self.game.input.fire = true,
+            } => self.key(KeyCode::Space, true),
             _ => (),
         }
     }
 
     fn about_to_wait(&mut self, events: &ActiveEventLoop) {
+        if self.error.is_some() {
+            events.exit();
+            return;
+        }
         if self.window.is_none() || self.game.paused {
             events.set_control_flow(ControlFlow::Wait);
             return;
@@ -230,5 +279,61 @@ impl ApplicationHandler for Desktop<'_> {
                 self.last + self.game.clock.until_tick(),
             ));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use KeyCode::*;
+
+    #[test]
+    fn capture_across_focus_resize_pause_and_reset() {
+        let scene = range::scene();
+        let writer = Recorder::new(Vec::new()).unwrap();
+        let mut app = Desktop::new(&scene, false, Some(writer));
+        app.focus(true);
+        app.key(KeyW, true);
+        app.advance_by(Duration::from_millis(100));
+        app.resize(800, 600);
+        app.advance_by(Duration::from_millis(100));
+        let moved = app.game.pose;
+        assert!((moved.eye.z - 2.6).abs() < 1e-5);
+        app.key(Space, true);
+        app.focus(false);
+        app.advance_by(Duration::from_secs(1));
+        app.focus(true);
+        app.advance_by(Duration::from_millis(50));
+        assert_eq!(
+            (app.game.tick, app.game.shots, app.game.pose),
+            (15, 0, moved)
+        );
+        app.resize(0, 0);
+        app.key(Space, true);
+        app.advance_by(Duration::from_secs(3));
+        app.resize(1024, 768);
+        app.key(Space, true);
+        app.advance_by(Duration::from_millis(50));
+        assert_eq!(app.game.world.pieces().len(), 2);
+        app.key(KeyP, true);
+        app.focus(false);
+        app.focus(true);
+        app.key(KeyR, true);
+        app.advance_by(Duration::from_secs(10));
+        assert_eq!(app.game.tick, 0);
+        app.key(KeyP, true);
+        app.key(Space, true);
+        app.advance_by(Duration::from_millis(50));
+        assert!(app.error.is_none());
+        let bytes = app.recorder.unwrap().finish().unwrap();
+        let result = recording::verify(&scene, &bytes[..]).unwrap();
+        assert_eq!(result["verified_ticks"], 21);
+        assert_eq!(result["resets"], 1);
+        assert_eq!(result["pauses"], 3);
+        assert_eq!(
+            result["final"]["hits"],
+            serde_json::json!([[1, "board"], [2, "stop"]])
+        );
+        assert_eq!(result["final"], range::report(&app.game));
     }
 }

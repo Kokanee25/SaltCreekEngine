@@ -7,5 +7,6 @@
 *.mov
 *.webm
 *.env
+*.screplay
 __pycache__/
 /dist/

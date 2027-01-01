@@ -2,7 +2,7 @@
 
 [20-phase engine roadmap](ROADMAP.md) · [Native runtime](#native-runtime-foundations) · [Session handoff](#session-handoff)
 
-**Next action · Record and replay a live input session.** While the Western comparison waits, continue the [native host](#native-runtime-foundations) in phases 01 and 04. Keep the six milestone stages in order. Rendering and the real balcony stay parked.
+**Next action · Verify interactive desktop controls.** Use the [local recorder](../README.md#record-a-local-session) to test the actual window input path during the Western hold. Keep the six milestone stages in order. Rendering and the real balcony stay parked.
 
 **Western hold · Verify uncapped collapse.** The native solver has merged. [#2326](https://github.com/Kokanee25/Western/issues/2326) remains to be verified. At [5dbe85a](https://github.com/Kokanee25/Western/commit/5dbe85af143d13b327aa33111399ef4730c94497), both the [queued](https://github.com/Kokanee25/Western/blob/5dbe85af143d13b327aa33111399ef4730c94497/src/structures/settle_queue.gd#L232) and [immediate](https://github.com/Kokanee25/Western/blob/5dbe85af143d13b327aa33111399ef4730c94497/src/structures/structure.gd#L2961) paths still stop at 64 rounds. Original Step 5 is on hold until Sean confirms both changes. Wait for that confirmation before exporting or replaying the three buildings.
 
@@ -20,8 +20,9 @@ Scope during the hold is the host, keyboard and mouse input, simulation clock an
 
 - [x] Connect a native window to the Rust member simulation. The [clock tests](../src/runtime/mod.rs) compare the same two shots at seven simulated wake rates from 24 to 240 Hz. They also cover a long stall, pause, reset, aiming and a second trigger while a round is in flight.
 - [x] Compare the [scripted desktop keys](../src/runtime/desktop.rs) with the [headless commands](../src/runtime/range.rs). Windows diagnostic run on the N100, no graphics. Both moved 1 m in the first 30 ticks. The board split into two pieces at tick 31. The backstop registered on ticks 32 and 62. No other member failed in 120 ticks. [Package check](../tools/package.py) repeats this from the extracted binary in CI.
-- [ ] Capture live controls as per-tick commands, replay them headlessly and report the first divergent tick, member or camera position. Exercise pause, focus loss, resize and reset during capture. Keep user recordings local.
-- [ ] Verify interactive controls on a desktop. The automated window test injects keys at the binding layer. Physical input, character collision, settling fragments and rendered output remain untested in this host.
+- [x] [Record native commands and compare every tick](../src/runtime/recording.rs). On Windows the extracted build replayed 120 ticks from the hidden window. A changed member failed at tick 31 with the expected and actual IDs. The host rejected a missing end record and an attempted overwrite. [Package verification](../tools/package.py) · [PR #36 checks](https://github.com/Kokanee25/SaltCreekEngine/pull/36/checks).
+- [x] [Host test](../src/runtime/desktop.rs) covers focus loss, nonzero and zero-size resize, pause and reset. It replayed 21 ticks across three pauses and one reset. The pre-reset damage cleared, and the restored board registered another hit. Recordings stay local.
+- [ ] Verify actual window input beyond the scripted bindings. Record movement, keyboard and mouse shots, release after switching focus, resize, pause and reset. Replay headlessly, compare hit IDs and check for stuck controls or duplicate shots. Physical controls, character collision, settling fragments and rendered output remain unverified in this host.
 
 ## Collapse comes first
 

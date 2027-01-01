@@ -44,9 +44,9 @@ with ZipFile(archive) as z:
         if smoke.replace(b"\r\n", b"\n") != report:
             raise ValueError("Packaged benchmark output changed")
         # The binary checks the exact hit and failure sequence before exiting.
-        def runtime(mode, prefix=()):
+        def runtime(mode, *args, prefix=()):
             raw = subprocess.check_output(
-                [*prefix, str(binary), "runtime", mode], cwd=tmp, timeout=20
+                [*prefix, str(binary), "runtime", mode, *args], cwd=tmp, timeout=20
             )
             print(mode, raw.decode("utf8").strip(), flush=True)
             return json.loads(raw)
@@ -56,7 +56,25 @@ with ZipFile(archive) as z:
             raise ValueError("Missing native runtime replay")
         if os.environ.get("GITHUB_ACTIONS") == "true":
             prefix = [] if os_name == "Windows" else ["xvfb-run", "-a"]
-            if runtime("--window-smoke", prefix) != result:
+            tape = Path(tmp).resolve() / "range.screplay"
+            if runtime("--window-smoke", "--record", tape, prefix=prefix) != result:
                 raise ValueError("Window and headless replays diverged")
+            replay = runtime("--replay", tape)
+            if replay != dict(verified_ticks=120, resets=0, pauses=0, final=result):
+                raise ValueError("Recorded session diverged from the live window")
+            rows = tape.read_text(encoding="utf8").splitlines()
+            hit = json.loads(rows[31])
+            hit["result"]["hits"][0][1] = "wrong-board"
+            rows[31] = json.dumps(hit)
+            tape.write_text("\n".join(rows), encoding="utf8")
+            mismatch = subprocess.run(
+                [str(binary), "runtime", "--replay", tape], cwd=tmp,
+                capture_output=True, timeout=20,
+            )
+            if mismatch.returncode != 1 or not all(
+                term in mismatch.stderr for term in (b"tick 31 ", b"wrong-board", b"hits")
+            ):
+                raise ValueError("Missing first divergent tick and member")
+            print("Changed member rejected at tick 31")
 print(report.decode("utf8"))
 print(f"Verified {archive}")

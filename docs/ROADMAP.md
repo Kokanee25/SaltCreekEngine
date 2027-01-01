@@ -30,7 +30,9 @@ The 20 phases describe the engine we might need. The [six-stage checklist](NEXT.
 
 ### 01 Core architecture and simulation
 
-**Partial** · [Rust simulation](../simulation/src/lib.rs) · [Clock and input replay](../src/runtime/mod.rs) · [Replay tests](../simulation/tests/replay.rs)
+**Partial** · [Rust simulation](../simulation/src/lib.rs) · [Clock](../src/runtime/mod.rs) · [Tick recording and first disagreement](../src/runtime/recording.rs) · [Replay tests](../simulation/tests/replay.rs)
+
+The synthetic range now checks each recorded command against a fresh simulation. Camera position and angles allow 0.00001 metres and radians respectively. Hit and failure IDs, order and ticks must agree exactly. Worker-count comparisons and validation on the real building remain open.
 
 Build on the 60 Hz simulation with stable entity and member IDs, seeded random streams, ordered events and deterministic job completion. Separate rendering from simulation. Define resource ownership, scripting boundaries, headless operation, profiling and safe reload points.
 
@@ -56,7 +58,7 @@ Separate immutable building definitions from per-instance damage. Stream spatial
 
 ### 04 Native engine runtime and game window
 
-**Partial** · [Window and keyboard input](../src/runtime/desktop.rs) use 01. The [playable test](NEXT.md#native-window-and-path-tracing) still needs 02–03 and the first compute pass from 05.
+**Partial** · [Window and keyboard input](../src/runtime/desktop.rs) and [local session playback](../README.md#record-a-local-session) use 01. Automated tests cover focus, resize, pause and reset at the host layer. The [playable test](NEXT.md#native-window-and-path-tracing) still needs 02–03 and the first compute pass from 05.
 
 Open a native window with input, camera, pause, resize, device capability checks and frame pacing. Drive the same Rust state used in headless tests. Support keyboard, mouse, controller, rebinding and accessible settings. Start with a minimal walk and shot.
 

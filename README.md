@@ -20,6 +20,21 @@ Read the window title for position, aim, shots, hits and fragment count. The con
 
 The [120-tick check](src/runtime/range.rs) moves forward one metre and fires on ticks 31 and 61. Expected hits are board 31, backstop 32 and backstop 62. The [simulation](simulation/src/western/mod.rs) records one failed member and launches two fragments. This test uses a synthetic split threshold, a free camera and one projectile at a time. The host records fragment launches and leaves subsequent motion to a future integration. The clock runs at 60 simulation ticks per second. No graphics or frame timing is involved.
 
+### Record a local session
+
+From the extracted Windows build, run these commands in PowerShell. Use `./saltcreek-engine` on Linux.
+
+```powershell
+.\saltcreek-engine.exe runtime --record walk.screplay
+.\saltcreek-engine.exe runtime --replay walk.screplay
+```
+
+Move, aim, shoot, pause or reset in the first window. Press Esc or close it normally to finish the file before running the second command. Use a fresh filename for each session. The host refuses to overwrite a recording. Keep the files local. Git ignores `*.screplay` and the packaging script excludes them.
+
+The recording stores gameplay controls consumed on each simulation tick, pause transitions, resets and expected results. Paused wall time and window dimensions are omitted. Playback starts from an intact synthetic range and applies only the commands. It compares the camera, shot counters, ordered member hits and failures, fragment count, projectile and queue state. Camera tolerance is 0.00001 metres or radians. Event IDs and ticks must match exactly.
+
+Playback needs no display. Success prints total verified ticks, reset and pause counts, and the final run since the last reset. A mismatch exits with an error showing the first divergent tick and field. A missing end record also fails. For a repeatable check use `runtime --window-smoke --record test.screplay`, then `runtime --replay test.screplay`. This records scripted controls in a hidden window.
+
 ## Collapse through stability
 
 **[Three buildings compared with Western](docs/COLLAPSE.md)** · [12 test cases](docs/COLLAPSE.csv)

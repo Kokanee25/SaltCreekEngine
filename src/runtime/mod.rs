@@ -1,6 +1,7 @@
 //! Native host. The clock and device events stay outside saltcreek-sim.
 mod desktop;
 mod range;
+mod recording;
 
 use glam::Vec3;
 use saltcreek_sim::{
@@ -12,10 +13,14 @@ use std::time::Duration;
 pub fn run(args: &[String]) -> Result<(), String> {
     let scene = range::scene();
     match args {
-        [] => desktop::run(&scene, false),
-        [arg] if arg == "--window-smoke" => desktop::run(&scene, true),
+        [] => desktop::run(&scene, false, None),
+        [arg] if arg == "--window-smoke" => desktop::run(&scene, true, None),
+        [flag, path] if flag == "--record" => desktop::run(&scene, false, Some(path)),
+        [mode, flag, path] if mode == "--window-smoke" && flag == "--record" =>
+            desktop::run(&scene, true, Some(path)),
+        [flag, path] if flag == "--replay" => recording::play(&scene, path),
         [arg] if arg == "--headless" => range::verify(&range::replay(&scene, 60)),
-        _ => Err("usage: saltcreek-engine runtime [--headless | --window-smoke]".into()),
+        _ => Err("usage: saltcreek-engine runtime [--headless | --replay FILE | [--window-smoke] [--record FILE.screplay]]".into()),
     }
 }
 
@@ -46,7 +51,8 @@ impl Clock {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Input {
     forward: bool,
     back: bool,
@@ -126,29 +132,46 @@ impl<'a> Runtime<'a> {
 
     // Apply recorded input at tick boundaries even if one wake spans several ticks.
     fn advance(&mut self, elapsed: Duration, mut before: impl FnMut(u32, &mut Input)) {
+        self.drive(elapsed, &mut before, |_, _| Ok(())).unwrap()
+    }
+
+    fn drive(
+        &mut self,
+        elapsed: Duration,
+        mut before: impl FnMut(u32, &mut Input),
+        mut after: impl FnMut(&Self, Input) -> std::io::Result<()>,
+    ) -> std::io::Result<()> {
         if self.paused {
-            return;
+            return Ok(());
         }
         for _ in 0..self.clock.advance(elapsed) {
-            self.tick += 1;
-            before(self.tick, &mut self.input);
-            let ray = self.pose.update(&self.input);
-            // Each press is consumed once. Never defer a shot to a different aim.
-            let mut fire = None;
-            if std::mem::take(&mut self.input.fire) {
-                if self.world.in_flight() {
-                    self.blocked += 1;
-                } else {
-                    self.shots += 1;
-                    fire = Some(ray);
-                }
+            before(self.tick + 1, &mut self.input);
+            let command = self.input;
+            self.step(command);
+            after(self, command)?;
+        }
+        Ok(())
+    }
+
+    fn step(&mut self, command: Input) {
+        self.tick += 1;
+        self.input = command;
+        let ray = self.pose.update(&self.input);
+        // Each press is consumed once. Never defer a shot to a different aim.
+        let mut fire = None;
+        if std::mem::take(&mut self.input.fire) {
+            if self.world.in_flight() {
+                self.blocked += 1;
+            } else {
+                self.shots += 1;
+                fire = Some(ray);
             }
-            let first = self.world.impacts().len();
-            self.world.step(fire);
-            if let Some(work) = self.split_work {
-                for i in first..self.world.impacts().len() {
-                    self.world.split_from_hit(i, work);
-                }
+        }
+        let first = self.world.impacts().len();
+        self.world.step(fire);
+        if let Some(work) = self.split_work {
+            for i in first..self.world.impacts().len() {
+                self.world.split_from_hit(i, work);
             }
         }
     }
