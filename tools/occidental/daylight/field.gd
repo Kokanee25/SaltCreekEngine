@@ -39,6 +39,11 @@ var sample_bytes := 0
 var mode := 0
 var temporal := false
 var adaptive := false
+var member_bits := false
+var cold_only := false
+var member_tags := {}
+const MEMBER_WORDS := 224 # 7,168 slots for this building, fail on overflow.
+
 var geometry := {}
 var seed_light := PackedByteArray()
 var seed_paths := PackedByteArray()
@@ -59,6 +64,9 @@ var solids: RID
 var bins: RID
 const BIN_SIZE := Vector3i(57,48,84)
 
+func mask_stride() -> int:
+	return 4*MEMBER_WORDS if member_bits else 128
+
 # Index the real oriented members. The conservative bounds only select
 # candidates. The shader intersects the original boxes in member space.
 func _index_member(m, box: AABB, pigment: int, buckets: Dictionary) -> void:
@@ -71,6 +79,9 @@ func _index_member(m, box: AABB, pigment: int, buckets: Dictionary) -> void:
 	var tag := 0
 	if adaptive:
 		var key := String(m.member_id)
+		if geometry.has(key):
+			error = "Duplicate solar member"
+			return
 		geometry[key] = [t,m.size,pigment]
 		tag = key.hash() & 1023
 	solid_data.append_array([p.x,p.y,p.z,float(tag),h.x,h.y,h.z,float(pigment),q.x,q.y,q.z,q.w])
@@ -106,7 +117,16 @@ func _pack_bins(buckets: Dictionary) -> void:
 # Only deletions can use the old hit set. A new or moved solid can
 # intercept a formerly clear path, so invalidate everything in that case.
 func inherit_history(last: Dictionary) -> Dictionary:
-	dirty.resize(128)
+	dirty.resize(mask_stride())
+	if member_bits:
+		if geometry.size()>MEMBER_WORDS*32:
+			error = "Solar member mask capacity exceeded"
+			return {"carry":false,"reason":"overflow"}
+		var keys := geometry.keys()
+		keys.sort()
+		for i in keys.size():
+			member_tags[keys[i]] = i
+		_set_member_bits()
 	if last.is_empty() or last.sun!=sun_params or last.size!=sample_size:
 		return {"carry":false,"reason":"initial or lighting cut"}
 	for key in geometry:
@@ -116,15 +136,26 @@ func inherit_history(last: Dictionary) -> Dictionary:
 	for key in last.geometry:
 		if geometry.has(key):
 			continue
-		var tag: int = key.hash() & 1023
+		var tag: int = last.member_tags[key] if member_bits else key.hash() & 1023
 		tags.append(tag)
 		dirty[tag>>3] |= 1<<(tag&7)
 	if tags.size()>16:
 		return {"carry":false,"reason":"large release","removed":tags.size()}
+	# Keep the same slots after deletions, including holes in the numbering.
+	if member_bits:
+		member_tags = last.member_tags
+		_set_member_bits()
 	seed_light = last.light
 	seed_paths = last.paths
 	previous_camera = last.camera
 	return {"carry":true,"tags":tags,"removed":tags.size()}
+
+func _set_member_bits() -> void:
+	# geometry preserves the insertion order of the packed solid buffer.
+	var offset := 3
+	for key in geometry:
+		solid_data[offset] = float(member_tags[key])
+		offset += 12
 
 func gather_slice(first: int, count: int, voxel: bool, batches: int, pipeline := 2) -> void:
 	var bindings: Array[RDUniform] = []
@@ -143,7 +174,7 @@ func temporal_pass(control := false) -> void:
 	var items: Array[RDUniform] = []
 	for resource in [samples,buffers[old],buffers[1-old]]:
 		items.append(_uniform(items.size(),RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,resource))
-	var mode_id := int(temporal_frames>0)
+	var mode_id := int(temporal_frames>0 and not cold_only)
 	if selective:
 		for resource in [paths[old],paths[1-old],removed]:
 			items.append(_uniform(items.size(),RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,resource))
@@ -217,9 +248,15 @@ func prepare(path: String, building: Node3D, camera: Camera3D, size: Vector2i) -
 			sample_size = Vector2i(size.x>>3,size.y>>3)
 			sources.append(rays.replace("#version 450","#version 450\n#define TEMPORAL_RAYS 1"))
 			sources.append(FileAccess.get_file_as_string(path.path_join("temporal.glsl")))
-			if adaptive:
+			if cold_only:
 				for i in [3,4]:
-					sources.append(sources[i].replace("#version 450","#version 450\n#define ADAPTIVE 1"))
+					sources[i] = sources[i].replace("#version 450","#version 450\n#define COLD_ONLY 1")
+			if adaptive:
+				var defs := "#version 450\n#define ADAPTIVE 1"
+				if member_bits:
+					defs += "\n#define MEMBER_BITS 1\n#define PATH_WORDS %d"%MEMBER_WORDS
+				for i in [3,4]:
+					sources.append(sources[i].replace("#version 450",defs))
 	var buckets := {}
 	var then := Time.get_ticks_usec()
 	var cells := PackedInt32Array()
@@ -260,7 +297,7 @@ func prepare(path: String, building: Node3D, camera: Camera3D, size: Vector2i) -
 	generation = 1 if moving else 0
 	return {"skipped":skipped,"solid_cells":painted,"stamp_ms":(Time.get_ticks_usec()-then)*0.001,
 		"control_bytes":3*sample_bytes if adaptive else 0,
-		"buffer_bytes":upload.size()+(4*sample_bytes+128 if adaptive else 0)+(2*sample_bytes if temporal else 0)+4*(solid_data.size()+bin_data.size())+PROBES*48+(PROBES*16 if moving else 16)
+		"buffer_bytes":upload.size()+(mask_stride()*(1+2*(sample_bytes>>6)) if adaptive else 0)+(2*sample_bytes if temporal else 0)+4*(solid_data.size()+bin_data.size())+PROBES*48+(PROBES*16 if moving else 16)
 			+ (PROBES*96+sample_bytes if sample_bytes else 0),"probes":PROBES}
 
 func _camera(pose: Transform3D, scale: Vector2) -> void:
@@ -352,10 +389,10 @@ func _setup() -> void:
 			for i in 2:
 				light_buffers.append(rd.storage_buffer_create(sample_bytes,seed_light if i==0 else PackedByteArray()))
 				if adaptive:
-					paths.append(rd.storage_buffer_create(2*sample_bytes,seed_paths if i==0 else PackedByteArray()))
+					paths.append(rd.storage_buffer_create(mask_stride()*(sample_bytes>>6),seed_paths if i==0 else PackedByteArray()))
 					control_history.append(rd.storage_buffer_create(sample_bytes))
 			if adaptive:
-				removed = rd.storage_buffer_create(128,dirty)
+				removed = rd.storage_buffer_create(mask_stride(),dirty)
 				control_samples = rd.storage_buffer_create(sample_bytes)
 	if gather:
 		solids = rd.storage_buffer_create(solid_data.size()*4,solid_data.to_byte_array())

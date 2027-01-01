@@ -47,6 +47,12 @@ jobs:
           glslangValidator -V -S comp -DTEMPORAL_RAYS=1 tools/occidental/daylight/gather.glsl -o "$RUNNER_TEMP/temporal-rays.spv"
           glslangValidator -V -S comp -DTEMPORAL_RAYS=1 -DADAPTIVE=1 tools/occidental/daylight/gather.glsl -o "$RUNNER_TEMP/adaptive-rays.spv"
           glslangValidator -V -S comp -DADAPTIVE=1 tools/occidental/daylight/temporal.glsl -o "$RUNNER_TEMP/adaptive-history.spv"
+          for mode in exact cold; do
+            defs="-DADAPTIVE=1 -DMEMBER_BITS=1 -DPATH_WORDS=224"
+            if [ "$mode" = cold ]; then defs="-DCOLD_ONLY=1"; fi
+            glslangValidator -V -S comp -DTEMPORAL_RAYS=1 $defs tools/occidental/daylight/gather.glsl -o "$RUNNER_TEMP/$mode-rays.spv"
+            glslangValidator -V -S comp $defs tools/occidental/daylight/temporal.glsl -o "$RUNNER_TEMP/$mode-history.spv"
+          done
           for shader in tools/occidental/daylight/{trace,resolve}.glsl; do
             glslangValidator -V -S comp -DSUN_RETURN=1 "$shader" -o "$RUNNER_TEMP/sun-$(basename "$shader").spv"
           done

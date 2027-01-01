@@ -15,15 +15,23 @@ layout(set=0,binding=2,std430) readonly buffer Bins { int bins[]; };
 layout(set=0,binding=3,std430) readonly buffer Occupancy { uint cells[]; };
 #ifdef ADAPTIVE
 layout(set=0,binding=4,std430) buffer Dependencies { uint touched[]; };
-void remember(int site,int tag){
-    if(tag>=0) atomicOr(touched[site*32+(tag>>5)],1u<<uint(tag&31));
-}
 #endif
 layout(push_constant,std430) uniform Input {
     vec4 sun;
     vec4 energy;
     ivec4 params; // first site, site count, voxel control, batches of 64
 } pc;
+#ifdef ADAPTIVE
+void remember(int site,int tag){
+    if(tag<0) return;
+#ifdef MEMBER_BITS
+    int slot=(tag>>5)*pc.params.y+site;
+#else
+    int slot=site*32+(tag>>5);
+#endif
+    atomicOr(touched[slot],1u<<uint(tag&31));
+}
+#endif
 const vec3 paint[6]=vec3[](vec3(0),vec3(.46,.265,.14),vec3(.37,.22,.12),
     vec3(.20,.11,.065),vec3(.32,.29,.26),vec3(.39,.085,.05));
 const ivec3 size=ivec3(57,48,84);
@@ -115,7 +123,9 @@ void main(){
     float phase=float(pc.params.w%4096);
     spin=fract(spin+.754877666*phase);
     offset=fract(.5+.569840296*phase);
-#ifdef ADAPTIVE
+#ifdef COLD_ONLY
+    int count=64;
+#elif defined(ADAPTIVE)
     int count=points[site].probe.w==0.?64:LANES;
 #else
     int count=LANES;

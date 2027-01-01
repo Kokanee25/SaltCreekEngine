@@ -7,6 +7,18 @@ layout(set=0,binding=0,std430) buffer Current { Point points[]; };
 layout(set=0,binding=1,std430) readonly buffer Last { Point previous[]; };
 layout(set=0,binding=2,std430) buffer History { Point nextFrame[]; };
 #ifdef ADAPTIVE
+#ifndef PATH_WORDS
+#define PATH_WORDS 32
+#endif
+// Use a transposed table for full member sets so adjacent threads copy
+// adjacent words. Retain the original layout for Lighting 09 replays.
+int address(int site,int word,int count){
+#ifdef MEMBER_BITS
+    return word*count+site;
+#else
+    return site*PATH_WORDS+word;
+#endif
+}
 layout(set=0,binding=3,std430) readonly buffer PriorPaths { uint prior[]; };
 layout(set=0,binding=4,std430) buffer Paths { uint touched[]; };
 layout(set=0,binding=5,std430) readonly buffer Damage { uint removed[]; };
@@ -53,13 +65,15 @@ void main(){
     if(view.config.w==2){
         Point p=points[idx];
         int id=p.p.w==0.?-1:correspondence(p,dims);
+        int count=dims.x*dims.y;
         int rejected=-1;
         if(view.config.z==2 && id>=0){
             uint overlap=0u;
-            for(int j=0;j<32;j++) overlap|=prior[32*id+j]&removed[j];
+            for(int j=0;j<PATH_WORDS;j++) overlap|=prior[address(id,j,count)]&removed[j];
             if(overlap!=0u){rejected=id;id=-1;}
         }
-        for(int j=0;j<32;j++) touched[32*idx+j]=id<0?0u:prior[32*id+j];
+        for(int j=0;j<PATH_WORDS;j++)
+            touched[address(idx,j,count)]=id<0?0u:prior[address(id,j,count)];
         points[idx].raw.w=float(id+1);
         points[idx].n.w=float(rejected+1);
         return;
@@ -101,7 +115,11 @@ void main(){
         sum+=a.light.rgb*w;
         weight+=w;
     }
+#ifdef COLD_ONLY
+    float rays=64.;
+#else
     float rays=16.;
+#endif
 #ifdef ADAPTIVE
     if(p.raw.w==0.) rays=64.;
 #endif

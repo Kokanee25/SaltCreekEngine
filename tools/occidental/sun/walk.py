@@ -73,11 +73,11 @@ def tag_for(name):
     return value
 
 
-def check_transfer(before, scene, info):
+def check_transfer(before, scene, info, tag=tag_for):
     def solids(src):
         return {m["id"]:m for m in src["members"] if not m["broken"] and m["kind"]!="glass"}
     prior,now = solids(before),solids(scene)
-    tags = sorted(tag_for(k) for k in prior.keys()-now.keys())
+    tags = sorted(tag(k) for k in prior.keys()-now.keys())
     if (len(tags)>16 or not tags or info["removed"]!=len(tags) or sorted(info["tags"])!=tags
             or any(m!=prior.get(k) for k,m in now.items())
             or any(scene[k]!=before[k] for k in ("direction","radiance"))):
