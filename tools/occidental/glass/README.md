@@ -6,7 +6,51 @@ The [Met's 1850–60 whiskey tumbler](https://www.metmuseum.org/art/collection/s
 
 For close inspection, compare the [museum photograph](https://collectionapi.metmuseum.org/api/collection/v1/iiif/9809/18460/main-image) and this [light amber Western fifth with an applied top, catalogued circa 1879–1887](https://auction.goldengatebottles.com/Lots/Details/7019). The new bottle carries an original paper label in place of that example's embossing.
 
-## Try the kit in Godot
+## Room optics · Glass 02
+
+Run **Optics.tscn** in a furnished Godot 4.7.2 Forward+ scene, on a clear level counter at the bottle base. It wraps **Barware.tscn**, which still loads the original comparison material. Keep the parent at unit scale and the pair upright. The room must be ready when this scene enters the tree. Include both scenes, the scripts, all shaders and the six models in selected-resource exports. No Western assets are required by the kit.
+
+1. [Room sampler](optics.gd) renders six 256-pixel square views at the bar, omitting the pair itself. A temporary HDR viewport shares the parent world. It uses a linear tone map with unit exposure, disables glow and colour adjustments and builds a filtered texture array. The upper hemisphere, weighted by solid angle, supplies the colour and dominant direction. This uses the room rendered from one point, including geometry outside the player's view. It misses nearby parallax and the pair reflecting itself.
+2. [Glass and whiskey](optics.gdshader) use the world-space reflection direction, Fresnel weighting and a refracted ray clipped to the cylindrical sides or end caps of the pour. Path length attenuates blue and green more quickly than red. Opaque screen colour, the room, a single internal return and a near-base scattering approximation provide transmitted colour. The response gain of three is an artistic setting. The analytical cylinder omits the exact pressed flutes. Other transparent surfaces do not appear in the screen copy.
+3. [Tabletop shader](contact.gdshader) uses a small horizontal receiver per vessel. A soft footprint follows the glass. An amber pattern follows the measured incoming light direction. This is an approximation to a caustic. It assumes an unobstructed tabletop and uses explicit draw order with depth testing disabled for the receivers. Hands, clutter, ledges or a lifted glass can break the illusion. Keep this setup isolated from gameplay.
+4. Shading responds to camera motion every frame. The room stays cached until the caller awaits `refresh()` after a change in lighting or position. This hides the pair during six renders and reads back each face. Capture during loading for the current prototype. A moving person or a new hole will not immediately change the room map.
+
+### Repeat the comparison
+
+Build a fresh kit as below, then run the following command. A quick run checks setup only. The full run writes a local HTML comparison, stills, room faces, raw measurements and a summary. Keep these outside Git.
+
+```sh
+python tools/occidental/glass/build.py out/Glass-02/kit
+python tools/occidental/glass/package_kit.py out/Glass-02/kit out/Glass-02/Barware.zip
+python tools/occidental/run.py GODOT WESTERN_9079 EMPTY_DIRECTORY --optics out/Glass-02/kit
+```
+
+The [fixture](study.gd) uses the existing game's noon lighting, a fixed close lens and matched exposure without the previous two inspection lights, surface replacements or daylight compositor. It hides people for isolation. The released bottle and shot glass are hidden before either comparison. Both sides use the same 24,816 triangles from Glass 01, with the earlier shader on the left. Four still cameras run paused. The game then resumes for two scripted arcs of 33 frames each. Time of day stays fixed, player controls are disabled and the viewer offers nine matching positions. GPU samples cover the game viewport. Synchronous image readback and the fixed simulation step preclude a playability claim.
+
+The [reviewer](optics.py) checks camera poses, settings, frame order and treatment switches. Disabling the mirror term leaves refraction enabled. Disabling absorption keeps the optics of the vessel. The contact comparison holds projected light off to isolate the shadow, then compares the shadow alone with the combined result. It checks signed changes in the lower two thirds of each counter or window image. At least six 20 × 20 patches in a view must exceed four red-channel levels above reset variation in the expected direction. These checks establish a visible response. They cannot judge realism.
+
+### Glass 02 observations · 2027-01-01
+
+Windows mini PC with Intel N100 and Intel UHD Graphics, Godot 4.7.2 Forward+ Vulkan, native 640 × 360 window and 1280 × 720 subviewport. Western 9079 loaded 7,025 members. Noon, exposure 0.9, multiplier 2.8. The following are repeatability diagnostics on this device. They do not set a target for the game. Each still entry gives median whole-viewport GPU milliseconds over ten frames and visible draw calls in that viewport.
+
+| Camera | Earlier ms | New ms | Earlier draws | New draws |
+| --- | ---: | ---: | ---: | ---: |
+| Window | 334.73 | 351.51 | 300 | 302 |
+| Counter | 279.86 | 310.93 | 130 | 132 |
+| Close-up | 318.78 | 339.74 | 186 | 188 |
+| Pair | 304.97 | 312.28 | 554 | 556 |
+
+The two additional draws are the receivers. The room texture payload with mipmaps was 3,145,716 B. Capture, integration and upload took 4,453 ms including six scene draws and readback. Both sides had that map loaded. The first window reset fell to 290.52 ms, so timing drift alone can exceed a treatment difference. Do not subtract these medians to price a shader.
+
+Across 33 unpaused frames per shader, mean / median / nearest-rank p95 / worst viewport GPU time was 314.25 / 319.16 / 339.51 / 342.26 ms before and 335.60 / 342.01 / 362.71 / 363.39 ms after. The machine did not deliver smooth motion. These are single passes on integrated graphics. The close-up changed 114,781 pixels when reflection was disabled and 65,849 when absorption was disabled. Reset changed zero at the same threshold of over eight levels in any channel.
+
+I rejected the first room pass because the liquid was nearly black. I then changed the lighting output and tested three response gains at the same exposure. The selected gain retains variation in the whiskey without the old orange rim. The first tabletop test drew the receivers with no clear change on the wood. Its noisy pixel counts passed an early test. The stricter patch check rejected it. The final run uses a flat receiver, changed draw order and a broader light pattern. The close camera still shows vertical streaks on the pressed glass. The paper label is dark at this end of the bar.
+
+In the window view 63 patches darkened with the shadow and 23 brightened when the projected light was enabled. The counter view gave 86 and 50. The acceptance check further restricts the count to unobstructed wood in x = 300–499 and y = 440–659. The window gave 26 and 16 patches in that region, the counter gave 32 and 23. Both effects must clear six patches independently in both views.
+
+The game logged two bed slat warnings at startup. After capture, shutdown reported seven texture handles, 223 object instances and 13 resources still in use, the same counts as Glass 01. The cause remains unresolved.
+
+## Original pair · Glass 01
 
 Copy the **Barware** folder from the kit ZIP into a Godot 4.7.2 Forward+ project. Let it import, then instance **Barware.tscn**. Keep the relative paths. The root is at the bottle base, with the front facing local +X. The tumbler is 132 mm toward +X and 124 mm toward −Z. For a different level set the root's `level` before adding the instance to the scene tree. For example, instantiate the scene, set `pair.level = 1` and then call `add_child(pair)`. Reload to preview in the editor. Level choice is manual.
 

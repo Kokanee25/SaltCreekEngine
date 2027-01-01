@@ -33,7 +33,8 @@ def package(folder, target):
         for prop in ("Bottle","Tumbler"):
             name=f"{prop}{i}.glb"
             manifest[name]=inspect(folder/name)
-    names = ("Barware.tscn","glass.gdshader","barware.gd")
+    names = ("Barware.tscn","glass.gdshader","barware.gd",
+             "Optics.tscn","optics.gd","optics.gdshader","contact.gdshader")
     for name in names:
         if (folder/name).read_bytes() != (here/name).read_bytes():
             raise ValueError(f"Build directory has stale {name}")

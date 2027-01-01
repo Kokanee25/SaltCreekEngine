@@ -580,20 +580,16 @@ func _barware(program: GDScript, path: String, attrs: CameraAttributes) -> void:
 		if actor is Node3D:
 			_edit(actor,"visible",false)
 	var surface = setup.new()
-	report["materials"] = surface.materials(self)
-	report["lights"] = surface.lighting(self)
+	var optical := OS.get_environment("OCC_OPTICS")
+	if optical.is_empty():
+		report["materials"] = surface.materials(self)
+		report["lights"] = surface.lighting(self)
 	var lens := CameraAttributesPractical.new()
 	lens.exposure_multiplier = attrs.exposure_multiplier if attrs else 1.0
 	lens.dof_blur_far_enabled = true
 	lens.dof_blur_far_transition = .65
 	lens.dof_blur_amount = .055
 	cam.attributes = lens
-	var effect = program.new()
-	effect.moving = true
-	report["initial"] = effect.prepare(path,b,cam,vp.size)
-	var live := Compositor.new()
-	live.compositor_effects = [effect]
-	cam.compositor = live
 	# Move the original glass beside the bottle so both fit the close lens.
 	var anchor := Vector3(2.60,2.045,8.80)
 	var cup := Vector3(2.732,2.045,8.676)
@@ -616,6 +612,32 @@ func _barware(program: GDScript, path: String, attrs: CameraAttributes) -> void:
 				attachments.append([mm,i,pose])
 				print("OCC attachment ",node.name," ",centre)
 	report["attachments"] = attachments.size()
+	if not optical.is_empty():
+		bottle.hide()
+		shot.hide()
+		for part in attachments:
+			var pose: Transform3D = part[2]
+			pose.origin.y -= 50.
+			part[0].set_instance_transform(part[1],pose)
+		var item = kit.new()
+		b.add_child(item)
+		item.position = anchor
+		if not item.populate(folder,0):
+			quit(7)
+			return
+		var study := GDScript.new()
+		study.source_code = FileAccess.get_file_as_string(optical.path_join("study.gd"))
+		if study.reload()!=OK:
+			quit(8)
+			return
+		await study.new().run(self,item,optical,lens,pair,close)
+		return
+	var effect = program.new()
+	effect.moving = true
+	report["initial"] = effect.prepare(path,b,cam,vp.size)
+	var live := Compositor.new()
+	live.compositor_effects = [effect]
+	cam.compositor = live
 	# Matched inspection lights. Keep the meter and background unchanged.
 	_pool(Vector3(3.48,2.97,8.15),anchor+Vector3(.06,.1,0),Color(.85,.92,1.),.87,2.8,45.)
 	_pool(Vector3(2.24,2.74,9.42),anchor+Vector3(.04,.07,0),Color(1.,.72,.42),.67,2.4,42.)

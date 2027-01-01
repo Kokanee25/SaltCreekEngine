@@ -19,11 +19,12 @@ def main():
     labs.add_argument("--motion", action="store_true", help="Run the camera and incremental lighting checks")
     labs.add_argument("--surfaces", action="store_true", help="Compare the same bar with material and light changes isolated")
     labs.add_argument("--barware", type=Path, help="Compare the original and new whiskey pair using a built kit directory")
+    labs.add_argument("--optics", type=Path, help="Test room reflections and refraction against the existing barware shader")
     modes = ap.add_mutually_exclusive_group()
     modes.add_argument("--quick", action="store_true", help="Low resolution diagnostic pass")
     modes.add_argument("--software", action="store_true", help="Full-size visual checks with short sampling for CPU rendering")
     args = ap.parse_args()
-    args.daylight = args.daylight or args.motion or args.surfaces or bool(args.barware)
+    args.daylight = args.daylight or args.motion or args.surfaces or bool(args.barware or args.optics)
     if args.daylight and args.software:
         ap.error("Daylight requires a Forward+ device. Use --quick for a short run.")
     if args.daylight:
@@ -42,7 +43,9 @@ def main():
         env["OCC_DAYLIGHT"] = str(HERE / "daylight") if args.daylight else ""
         env["OCC_MOTION"] = "1" if args.motion else "0"
         env["OCC_SURFACES"] = "1" if args.surfaces else "0"
-        env["OCC_BARWARE"] = str(args.barware.resolve(strict=True)) if args.barware else ""
+        kit = args.barware or args.optics
+        env["OCC_BARWARE"] = str(kit.resolve(strict=True)) if kit else ""
+        env["OCC_OPTICS"] = str(HERE / "glass") if args.optics else ""
         cmd = [str(exe), "--main-pack", str(pack), "--script", str(HERE / "capture.gd"),
                "--log-file", str(dest / "godot.log"), "--windowed", "--resolution", "640x360",
                "--rendering-driver", "vulkan", "--audio-driver", "Dummy", "--disable-vsync",
@@ -64,6 +67,8 @@ def main():
     if args.daylight:
         reviewer = "surfaces.py" if args.surfaces else "motion.py" if args.motion else "review.py"
         script = HERE / "glass" / "compare.py" if args.barware else HERE / "daylight" / reviewer
+        if args.optics:
+            script = HERE / "glass" / "optics.py"
         subprocess.run([sys.executable, str(script), str(dest)], check=True)
     elif not args.quick:
         subprocess.run([sys.executable, str(HERE / "report.py"), str(dest)], check=True)

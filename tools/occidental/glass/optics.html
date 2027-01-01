@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Occidental · Old Rye in room light</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#f7eddf;background:#151310;font:16px/1.45 system-ui,sans-serif}
+main{max-width:1336px;margin:auto;padding:clamp(14px,3vw,28px)}
+header,nav,.line{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+header,.line{justify-content:space-between}
+header{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#d5b586}
+h1{font:400 clamp(31px,4vw,54px)/1.1 Georgia,serif;margin:12px 0 22px}
+nav{margin:10px 0}
+button{color:inherit;background:#25211c;border:1px solid #5b5041;padding:10px 15px;cursor:pointer;min-height:44px;border-radius:6px;font:500 14px system-ui,sans-serif}
+button[aria-pressed=true]{color:#24190e;background:#ebc48c;border-color:#ebc48c}
+figure{position:relative;margin:15px 0 6px;aspect-ratio:16/9;overflow:hidden;background:#080807;touch-action:pan-y;cursor:ew-resize}
+img{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#left{clip-path:inset(0 calc(100% - var(--wipe)) 0 0)}
+#seam{position:absolute;inset:0 auto 0 var(--wipe);height:100%;width:1px;background:#fffc}
+.line{font-size:14px;color:#ecd0a3}
+input{margin:0;width:100%;height:35px;accent-color:#ebc48c}
+footer{color:#c7baa6;margin-top:18px;padding-top:12px;border-top:1px solid #524c40;font-size:14px}
+[hidden]{display:none}
+@media(max-width:620px){header{font-size:10px}button{flex:auto;padding:7px 9px;font-size:13px}nav{gap:4px}figure{margin-inline:-14px}}
+</style>
+<main>
+<header><span>The Occidental &nbsp; / &nbsp; Glass 02</span><span>Godot · 1280 × 720</span></header>
+<h1>Old Rye in room light</h1>
+<nav id="views" aria-label="Camera">
+<button data-view="window">Window</button><button data-view="detail">Close-up</button>
+<button data-view="counter">Counter</button><button data-view="pair">Bottle &amp; glass</button>
+<button data-view="move">Camera arc</button>
+</nav>
+<div id="travel" hidden>
+<label class="line" for="arc">Camera position <output id="step"></output></label>
+<input type="range" min="0" max="8" value="4" id="arc">
+</div>
+<figure id="view" style="--wipe:0%" aria-label="Drag to compare">
+<img id="right" alt="Full optics"><img id="left" alt="Previous glass">
+<div id="seam"></div>
+</figure>
+<div class="line"><span id="label">Previous glass</span><span id="result">Full optics</span></div>
+<input id="wipe" type="range" min="0" max="100" value="0" aria-label="Share of left image">
+<nav id="positions" aria-label="Divider"><button data-pos="100">Before</button><button data-pos="50">Split</button><button data-pos="0">After</button></nav>
+<nav aria-label="Compare a single change" id="changes">
+<button data-mode="before">Previous glass</button><button data-mode="matte">No reflections</button>
+<button data-mode="clear">No amber absorption</button><button data-mode="bare">No contact shadow</button>
+<button data-mode="shadow">No projected light</button><button data-mode="reset">Reset check</button>
+</nav>
+<footer id="note"></footer>
+</main>
+<script>
+const photos=__IMAGES__, el=id=>document.getElementById(id);
+const fig=el("view"), slider=el("wipe"), arc=el("arc");
+let camera="window",mode="before";
+function swipe(value){
+ slider.value=Math.round(value);
+ fig.style.setProperty("--wipe",slider.value+"%");
+ for(const b of el("positions").children)b.setAttribute("aria-pressed",b.dataset.pos===slider.value);
+}
+function refresh(){
+ const moving=camera==="move", detail=camera==="detail", wood=camera==="window"||camera==="counter";
+ el("travel").hidden=!moving;
+ el("changes").hidden=moving||camera==="pair";
+ for(const b of el("views").children)b.setAttribute("aria-pressed",b.dataset.view===camera);
+ for(const b of el("changes").children){
+   const k=b.dataset.mode;
+   b.hidden=!(["before","reset"].includes(k)||(detail?["matte","clear"]:["bare","shadow"]).includes(k));
+   b.setAttribute("aria-pressed",k===mode);
+   if(k===mode)el("label").textContent=b.textContent;
+ }
+ const key=moving?"move"+Number(arc.value)*4:camera;
+ const right=mode==="bare"?"shadow":mode==="reset"?"before":"after";
+ el("result").textContent=mode==="bare"?"Shadow only":mode==="reset"?"Previous glass":"Full optics";
+ el("left").alt=el("label").textContent;
+ el("right").alt=el("result").textContent;
+ el("left").src=photos[key+"-"+mode];
+ el("right").src=photos[key+"-"+right];
+ el("step").textContent=(Number(arc.value)+1)+" / 9";
+ el("note").textContent="Western 9079 · Noon · Fixed exposure · No inspection lights. "+
+ (moving?"Scrub nine samples from two matching 33-frame camera moves. The game was running during both passes.":
+ "Drag across the image or tap Before and After. "+(wood?"Compare the shadow first, then the additional light focused on the counter.":detail?"Isolate the room reflections and whiskey colour.":"The paper label and geometry are the same on both sides."));
+}
+for(const b of el("views").children)b.onclick=()=>{camera=b.dataset.view;mode="before";refresh();swipe(0)};
+for(const b of el("changes").children)b.onclick=()=>{mode=b.dataset.mode;refresh();swipe(50)};
+for(const b of el("positions").children)b.onclick=()=>swipe(b.dataset.pos);
+arc.oninput=refresh;
+slider.oninput=()=>swipe(slider.value);
+function drag(e){const r=fig.getBoundingClientRect();swipe(100*(e.clientX-r.left)/r.width)}
+fig.onpointerdown=e=>{fig.setPointerCapture(e.pointerId);drag(e)};
+fig.onpointermove=e=>{if(fig.hasPointerCapture(e.pointerId))drag(e)};
+refresh();swipe(0);
+</script>
+</html>

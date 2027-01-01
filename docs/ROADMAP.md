@@ -91,7 +91,7 @@ Add motion reprojection and history rejection, then direct and indirect sample r
 
 The separate [Godot bar study](../tools/occidental/daylight/SURFACES.md) tests the response of scanned timber, batched furniture and stove iron at fixed exposure. Its scan references come from the running game. The native import pipeline and the close-up tests below remain open.
 
-The [glass lab](../tools/occidental/glass/README.md) exercises the Blender-to-Godot asset path with a whiskey bottle and tumbler. Check the packed scene, the three mesh levels, transparent sorting and screen-space limitations separately. A successful static comparison does not establish the native renderer, interactive liquids or production costs.
+The [glass lab](../tools/occidental/glass/README.md) exercises the Blender-to-Godot asset path with a whiskey bottle and tumbler. The room optics prototype adds a cached six-face reflection map, liquid absorption and two tabletop receivers. Its matched camera arcs cover one pair and one lighting state. Interactive liquids, transparent overlaps, refresh after damage, reliable occlusion and cost at bar scale remain open. The native renderer is separate.
 
 Import glTF, scanned assets and Blender outputs with stable IDs, scale, tangent spaces and material assignments. Connect visual surfaces to physical species and thickness. Add texture compression, streaming, instancing, distance detail, decals and shader warm-up. Record provenance and licences.
 

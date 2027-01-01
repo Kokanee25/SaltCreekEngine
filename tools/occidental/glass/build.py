@@ -194,7 +194,8 @@ def build(folder):
                 for ob in parts:
                     ob.location.y=.082
     bpy.ops.wm.save_as_mainfile(filepath=str(folder/"Barware.blend"),compress=True)
-    for name in ("Barware.tscn","barware.gd","glass.gdshader"):
+    for name in ("Barware.tscn","barware.gd","glass.gdshader",
+                 "Optics.tscn","optics.gd","optics.gdshader","contact.gdshader"):
         copyfile(Path(__file__).with_name(name),folder/name)
     (folder/"meshes.json").write_text(json.dumps(manifest,indent=2),encoding="utf8")
     print(manifest)
