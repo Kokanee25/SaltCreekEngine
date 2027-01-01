@@ -1,0 +1,102 @@
+extends RefCounted
+
+class PeopleGrid:
+	static var people: Array[Node3D] = []
+	static var ids := PackedInt64Array()
+	static var positions := PackedVector3Array()
+	static var lit := PackedVector3Array()
+	static var reach := PackedFloat32Array()
+	static var speed := PackedFloat32Array()
+	static var low := PackedByteArray()
+	static var point_at := PackedInt32Array()
+	static var point_n := PackedInt32Array()
+	static var points := PackedVector3Array()
+
+signal spotted(who: Node3D)
+signal lost(who: Node3D)
+var known := {}
+var _minded := {}
+var _dt_sum := 0.0
+var _clock := 0.0
+var keep_looks := false
+var last_looks := {}
+var _glassy := PackedInt32Array()
+var look_core: Object = ClassDB.instantiate(&"LookCore")
+var native: Object = ClassDB.instantiate(&"SightBatch")
+var phase := 0
+var events := PackedInt64Array()
+
+
+func _init() -> void:
+	spotted.connect(_record.bind(1))
+	lost.connect(_record.bind(-1))
+
+
+func _record(who: Node3D, direction: int) -> void:
+	events.append(direction * who.get_instance_id())
+
+
+func apply_events(changes: PackedInt32Array) -> void:
+	for change: int in changes:
+		var who := PeopleGrid.people[absi(change) - 1]
+		if change > 0:
+			spotted.emit(who)
+		else:
+			lost.emit(who)
+
+
+# Both arms get the same synthetic sight lines. Include a pane and full cover.
+func _ask_lines(_rows, ask, _pts, _owners, _from, _space, through) -> void:
+	_glassy.clear()
+	for j: int in ask:
+		var sample := (j + phase) % 13
+		if phase % 16 >= 12 or sample == 0:
+			through[j] = 0.0
+		elif sample == 1:
+			through[j] = 0.65
+			_glassy.append(j)
+		else:
+			through[j] = 1.0
+
+
+func _glare(_who) -> float:
+	return 0.8
+
+
+func run(batch: bool, step: int, index: int, candidates: PackedInt32Array, cadence: int) -> void:
+	events.clear()
+	phase = step
+	var dt := 0.12 if step % 5 else 0.15
+	_dt_sum += dt
+	_clock += dt + 0.001
+	var eye := PeopleGrid.lit[index]
+	var facing := Vector3.FORWARD.rotated(Vector3.UP, index * 1.5 + (step / 8) * 0.3)
+	var flags := PackedByteArray()
+	if batch:
+		flags = native.minded(PeopleGrid.ids, candidates)
+		_batch(dt, cadence, eye, facing, 64.0, null, candidates, flags)
+	else:
+		for slot: int in candidates:
+			flags.append(int(_minded.has(PeopleGrid.people[slot].get_instance_id())))
+		_look_native(dt, cadence, eye, facing, 64.0, null, candidates, flags)
+
+
+func verify(other, step: int, index: int) -> bool:
+	if events != other.events:
+		printerr("Event mismatch ", step, " observer ", index, " ", events, " vs ", other.events)
+		return false
+	for person in PeopleGrid.people:
+		var id := person.get_instance_id()
+		var expected := PackedFloat64Array()
+		if known.has(person):
+			var k: Dictionary = known[person]
+			expected = PackedFloat64Array([k.awareness, float(k.seen), k.counted,
+					k.last_pos.x, k.last_pos.y, k.last_pos.z, k.last_time, float(_minded.has(id))])
+		var got: PackedFloat64Array = other.native.inspect_pair(id)
+		if expected.to_byte_array() != got.to_byte_array():
+			printerr("State mismatch ", step, " observer ", index, " target ", id, " ", expected, " vs ", got)
+			return false
+	return true
+
+
+# compare.py appends the verified reference and its experimental variant here.
