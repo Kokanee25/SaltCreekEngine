@@ -6,6 +6,11 @@ layout(set=0,binding=0,std430) readonly buffer Grid { uint cells[]; };
 struct Probe { vec4 sky; vec4 bounce; vec4 moment; };
 layout(set=0,binding=1,std430) buffer Field { Probe probes[]; };
 layout(set=0,binding=2,std430) buffer Paths { uvec4 visited[]; };
+#ifdef MATERIAL_RECEIVERS
+// Four planes, each containing 44 stacked XY slices in building space.
+layout(set=0,binding=3,rgba16f) uniform image2D atlas;
+shared vec4 directMoment[64];
+#endif
 layout(push_constant,std430) uniform Batch {
     int pass; int passes; ivec2 pad;
     ivec4 lo; // w = generation, zero disables tracking
@@ -89,6 +94,9 @@ void main() {
     }
     if(cells[index3(cell)]!=0u) {
         if(lane==0) probes[id]=Probe(vec4(0),vec4(0),vec4(0));
+#ifdef MATERIAL_RECEIVERS
+        if(lane==0) for(int i=0;i<4;i++) imageStore(atlas,ivec2(p.x,p.y+20*p.z+880*i),vec4(0));
+#endif
         if(lane==0 && batch.lo.w!=0)
             visited[id]=uvec4(packCell(cell),packCell(cell),uint(batch.lo.w),0u);
         return;
@@ -111,12 +119,18 @@ void main() {
     }
     incoming[lane]=vec4(sky,1.);
     reflected[lane]=vec4(indirect,m==0u ? 1.:0.);
+#ifdef MATERIAL_RECEIVERS
+    directMoment[lane]=vec4(d,1.)*dot(sky,vec3(.2126,.7152,.0722));
+#endif
     direction[lane]=vec4(d,1.)*dot(sky+indirect,vec3(.2126,.7152,.0722));
     barrier();
     for(int s=32;s>=1;s/=2) {
         if(lane<s) {
             incoming[lane]+=incoming[lane+s];
             reflected[lane]+=reflected[lane+s];
+#ifdef MATERIAL_RECEIVERS
+            directMoment[lane]+=directMoment[lane+s];
+#endif
             direction[lane]+=direction[lane+s];
         }
         barrier();
@@ -129,6 +143,15 @@ void main() {
             q.moment+=probes[id].moment;
         }
         probes[id]=q;
+#ifdef MATERIAL_RECEIVERS
+        ivec2 uv=ivec2(p.x,p.y+20*p.z);
+        vec4 skyMoment=directMoment[0]/total;
+        if(batch.pass>0) skyMoment+=imageLoad(atlas,uv+ivec2(0,1760));
+        imageStore(atlas,uv,q.sky);
+        imageStore(atlas,uv+ivec2(0,880),q.bounce);
+        imageStore(atlas,uv+ivec2(0,1760),skyMoment);
+        imageStore(atlas,uv+ivec2(0,2640),q.moment-skyMoment);
+#endif
         if(batch.lo.w!=0) {
             visited[id]=uvec4(packCell(ivec3(low[0],low[1],low[2])),
                 packCell(ivec3(high[0],high[1],high[2])),uint(batch.lo.w),0u);

@@ -1,5 +1,7 @@
 extends RefCounted
 
+var lighting
+
 const WINDOW := [Vector3(2.855,2.143,9.02),Vector3(2.732,2.081,8.676),23.]
 const COUNTER := [Vector3(2.958,2.244,8.849),Vector3(2.71,2.079,8.68),24.]
 const SERVE := [Vector3(3.024,2.246,9.285),Vector3(2.681,2.131,8.736),38.]
@@ -57,20 +59,41 @@ func run(h,item,folder: String,lens,pair,close) -> void:
 	h.report.deck = {"triangles":deck.triangles,"map_bytes":deck.map_bytes,"width":.84,"length":3.14,
 		"load_ms":(Time.get_ticks_usec()-start)/1000.,"mirror_size":[extent.x,extent.y],"reflected_parts":mirror.pairs.size()}
 	print("OCC counter ",h.report.deck)
+	var lab := OS.get_environment("OCC_IRRADIANCE")
+	if not lab.is_empty():
+		var receiver := GDScript.new()
+		receiver.source_code = FileAccess.get_file_as_string(lab.path_join("receiver.gd"))
+		if receiver.reload()!=OK:
+			h.quit(14)
+			return
+		lighting = receiver.new()
+		original.hide()
+		deck.show_finish(true,true,true,true)
+		if not await lighting.prepare(h,deck,lab):
+			h.quit(15)
+			return
 	for entry in [["window",WINDOW,.47],["pair",pair,.75],["serve",SERVE,.81],["rail",RAIL,1.48],["detail",close,.50],["counter",COUNTER,.40]]:
 		var key: String = entry[0]
 		h._frame(entry[1])
 		lens.dof_blur_far_distance = entry[2]
 		var modes := ["before","after"]
-		if key in ["window","pair"]:
+		if lighting:
+			modes = lighting.modes(key,h.quick)
+		elif key in ["window","pair"]:
 			modes.append_array(["dry","matte","room","reset"])
 		for mode in modes:
 			var on: bool = mode not in ["before","reset"]
 			var reflection: bool = mode in ["after","dry"]
-			original.visible = not on
-			deck.show_finish(on,on and mode!="dry",on and mode!="matte",reflection)
+			if lighting:
+				lighting.apply_mode(mode)
+				reflection = true
+			else:
+				original.visible = not on
+				deck.show_finish(on,on and mode!="dry",on and mode!="matte",reflection)
 			mirror.sync()
-			await h._draw(7 if h.quick else 12)
+			# Match the repeated subpixel pattern across material captures.
+			# Together with _capture these span 16 or 24 frames.
+			await h._draw(14 if lighting else (7 if h.quick else 12))
 			await h._capture(key,mode,12.)
 			var row: Dictionary = h.shots.back()
 			row["mirror_gpu_ms"] = RenderingServer.viewport_get_measured_render_time_gpu(rid) if reflection else 0.
@@ -79,7 +102,9 @@ func run(h,item,folder: String,lens,pair,close) -> void:
 			row["focus"] = lens.dof_blur_far_distance
 			row["exposure"] = [h.env.tonemap_exposure,lens.exposure_multiplier]
 			row["flags"] = [original.visible,deck.slab.visible,deck.mat.get_shader_parameter("wear"),deck.mat.get_shader_parameter("polished"),mirror.enabled]
-			if mode=="after" and key in ["window","pair"]:
+			if lighting:
+				lighting.record(row)
+			elif mode=="after" and key in ["window","pair"]:
 				var debug: Image = mirror.target.get_texture().get_image()
 				debug.convert(Image.FORMAT_RGBA8)
 				debug.linear_to_srgb()
@@ -88,6 +113,8 @@ func run(h,item,folder: String,lens,pair,close) -> void:
 	if not h.quick:
 		h.paused = false
 		await arc(h,lens,original,deck)
+	if lighting:
+		await lighting.finish(h)
 	print("OCC COMPLETE")
 	load("res://src/main/game_quit.gd").quit(h)
 
@@ -98,8 +125,11 @@ func arc(h,lens,original,deck) -> void:
 	lens.dof_blur_far_distance = .46
 	for mode in ["before","after"]:
 		var on: bool = mode=="after"
-		original.visible = not on
-		deck.show_finish(on,on,on,on)
+		if lighting:
+			lighting.apply_mode(mode)
+		else:
+			original.visible = not on
+			deck.show_finish(on,on,on,on)
 		for i in range(-7,33):
 			var t := float(maxi(i,0))/32.
 			var a := lerpf(-.64,1.24,t)
@@ -115,10 +145,12 @@ func arc(h,lens,original,deck) -> void:
 			var error := Vector3(pos.x-echo.x,pos.y+echo.y-2.*deck.mirror.height,pos.z-echo.z).length()
 			frames.append({"mode":mode,"i":i,"view":str(h.cam.global_transform),
 				"frame":Engine.get_frames_drawn(),"gpu_ms":RenderingServer.viewport_get_measured_render_time_gpu(h.vp.get_viewport_rid()),
-				"mirror_gpu_ms":RenderingServer.viewport_get_measured_render_time_gpu(rid) if on else 0.,
+				"mirror_gpu_ms":RenderingServer.viewport_get_measured_render_time_gpu(rid) if deck.mirror.enabled else 0.,
 				"mirror_error":error,"mirror":deck.mirror.enabled,"original":original.visible,"slab":deck.slab.visible,
 				"exposure":[h.env.tonemap_exposure,lens.exposure_multiplier],"fov":h.cam.fov,
 				"focus":lens.dof_blur_far_distance,"pools":h.added.size(),"paused":h.paused})
+			if lighting:
+				lighting.record(frames.back())
 			if i%4==0:
 				if h.vp.get_texture().get_image().save_jpg(h.out.path_join("move%d-%s.jpg"%[i,mode]),.94)!=OK:
 					h.quit(4)

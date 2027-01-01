@@ -30,6 +30,8 @@ var members := []
 var snapshot := PackedByteArray()
 var last_pose: Transform3D
 var first_frame := 0
+var material_field := false
+var atlas: RID
 
 func _init() -> void:
 	effect_callback_type = EFFECT_CALLBACK_TYPE_POST_OPAQUE
@@ -38,8 +40,12 @@ func _init() -> void:
 	access_resolved_depth = true
 
 func prepare(path: String, building: Node3D, camera: Camera3D, size: Vector2i) -> Dictionary:
-	for file in ["trace.glsl","resolve.glsl"]:
-		sources.append(FileAccess.get_file_as_string(path.path_join(file)))
+	var trace := FileAccess.get_file_as_string(path.path_join("trace.glsl"))
+	if material_field:
+		trace = trace.replace("#version 450","#version 450\n#define MATERIAL_RECEIVERS 1")
+	sources.append(trace)
+	if not material_field:
+		sources.append(FileAccess.get_file_as_string(path.path_join("resolve.glsl")))
 	var then := Time.get_ticks_usec()
 	var cells := PackedInt32Array()
 	cells.resize(GRID.x*GRID.y*GRID.z)
@@ -158,6 +164,17 @@ func _setup() -> void:
 	grid = rd.storage_buffer_create(upload.size(),upload)
 	field = rd.storage_buffer_create(PROBES*48)
 	history = rd.storage_buffer_create(PROBES*16 if moving else 16)
+	if material_field:
+		var fmt := RDTextureFormat.new()
+		fmt.width = 26
+		fmt.height = 20*44*4
+		fmt.format = RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT
+		fmt.usage_bits = RenderingDevice.TEXTURE_USAGE_STORAGE_BIT | RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT | RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT
+		atlas = rd.texture_create(fmt,RDTextureView.new())
+		if not atlas.is_valid():
+			error = "Material field allocation failed"
+			push_error(error)
+			return
 	nearest = rd.sampler_create(RDSamplerState.new())
 	upload.clear()
 
@@ -193,14 +210,20 @@ func _render_callback(_stage: int, render_data: RenderData) -> void:
 	if done < passes:
 		var a := dirty_min
 		var h := dirty_end
-		_dispatch(0,[_uniform(0,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,grid),
+		var bindings: Array[RDUniform] = [_uniform(0,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,grid),
 			_uniform(1,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,field),
-			_uniform(2,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,history)],
+			_uniform(2,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,history)]
+		if material_field:
+			bindings.append(_uniform(3,RenderingDevice.UNIFORM_TYPE_IMAGE,atlas))
+		_dispatch(0,bindings,
 			PackedInt32Array([done,passes,0,0,a.x,a.y,a.z,generation,h.x,h.y,h.z,
 				int(generation>1)]).to_byte_array(),Vector3i(26,20,44))
 		done += 1
 		first_frame = frames+1
 	if done == passes:
+		if material_field:
+			frames += 1
+			return
 		if moving:
 			var scene := render_data.get_render_scene_data()
 			var projection := scene.get_cam_projection()
@@ -236,6 +259,18 @@ func read_field() -> void:
 			samples += 1
 	reading = {"valid":count,"sky_fraction":sky/maxi(count,1),"green_bounce":bounce/maxi(count,1),
 		"patch_sky":patch/maxi(samples,1),"patch_count":samples,"applied_frames":frames}
+	if material_field:
+		# Check the entire half-float atlas once, outside the measured frames.
+		var packed := rd.texture_get_data(atlas,0)
+		var residual := 0.
+		for i in PROBES:
+			for j in 12:
+				var offset := (PROBES*(j>>2)+i)*8+(j%4)*2
+				var value := packed.decode_half(offset)
+				if j>=8:
+					value += packed.decode_half(offset+PROBES*8)
+				residual = maxf(residual,absf(value-data[i*12+j]))
+		reading.merge({"atlas_error":residual,"checked_values":PROBES*12})
 	if moving:
 		var tags := rd.buffer_get_data(history).to_int32_array()
 		var changed := 0
@@ -245,6 +280,6 @@ func read_field() -> void:
 
 func release() -> void:
 	if rd:
-		for rid in [grid,field,history,nearest]+shaders:
+		for rid in [grid,field,history,nearest,atlas]+shaders:
 			if rid.is_valid():
 				rd.free_rid(rid)

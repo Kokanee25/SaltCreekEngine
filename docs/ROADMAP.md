@@ -81,6 +81,8 @@ Use a compute path tracer for the first native view. Start with one camera path 
 
 The separate [Godot experiment](../tools/occidental/daylight/README.md#moving-daylight) follows the render camera through the furnished saloon. It tests whether a local change to a wall produces the same probe values as a complete rebuild. The original frozen snapshots remain available for sampling and reset controls. Godot still needs independent lighting references, temporal stability checks and a gaming GPU measurement. The native phase still requires its own live renderer, motion tests and reference comparison.
 
+The [directional light test](../tools/occidental/irradiance/README.md) separates incoming skylight and one diffuse bounce on seven bar surfaces and their reflected appearance. It uses an intact building and two fixed vessel shapes. Before extending this to a room, compare each return against a matched independent reference, measure leaks and check that moving occluders and damage update the lighting and reflections together.
+
 Add motion reprojection and history rejection, then direct and indirect sample reuse, variance-guided filtering and temporal upscaling. Preserve the raw one-sample path. Include sun, moon, lamps, interior bounce, glass, mirrors, haze and light shafts.
 
 **Exit test.** Shoot a wall while moving from the doorway to the bar. Measure the first changed frame, ghosting, light leaks and time to settle. Publish matched offline comparisons, fixed-exposure error and the incremental GPU cost of each stage.

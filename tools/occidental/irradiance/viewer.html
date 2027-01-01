@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Occidental · Directional daylight</title>
+<style>
+__STYLE__
+nav button{flex:1;white-space:nowrap}
+#positions{max-width:460px;margin-inline:auto}
+#changes{margin-top:18px}
+#views button{flex:auto}
+#left{clip-path:none}
+#cover{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--wipe)) 0 0)}
+#view.zoom img{transform-origin:50% 65%;transform:scale(2)}
+</style>
+<main>
+<header><span>Salt Creek &nbsp; / &nbsp; The Occidental</span><span>Godot · 1280 × 720</span></header>
+<h1>Daylight at the bar</h1>
+<nav id="views" aria-label="View">
+<button data-view="window">Window</button><button data-view="serve">Serving side</button>
+<button data-view="pair">Old Rye</button><button data-view="rail">Rail</button>
+<button data-view="detail">Close-up</button><button data-view="counter">Finish</button>
+<button data-view="move">Camera arc</button>
+</nav>
+<div id="travel" hidden>
+<label class="line" for="arc">Camera position <output id="step"></output></label>
+<input type="range" min="0" max="8" value="4" id="arc">
+</div>
+<figure id="view" style="--wipe:0%" aria-label="Drag to compare the same counter under two lighting conditions">
+<img id="right" alt="Daylight treatment"><div id="cover"><img id="left" alt="Counter 01"></div><div id="seam"></div>
+</figure>
+<div class="line"><span id="label"></span><button id="zoom" aria-pressed="false">2× detail</button><span id="result"></span></div>
+<input id="wipe" type="range" min="0" max="100" value="0" aria-label="Share of left image">
+<nav id="positions" aria-label="Divider"><button data-pos="100">Before</button><button data-pos="50">Split</button><button data-pos="0">After</button></nav>
+<nav id="changes" aria-label="Isolate a change">
+<button data-mode="before">Both lights</button><button data-mode="sky">Add bounce</button>
+<button data-mode="bounce">Add sky</button><button data-mode="open">Contact</button>
+<button data-mode="zero">Zero light</button><button data-mode="reset">Reset</button>
+</nav>
+<footer id="note"></footer>
+</main>
+<script>
+const photos=__IMAGES__, el=id=>document.getElementById(id);
+const fig=el("view"),slider=el("wipe"),arc=el("arc");
+const captions={
+ before:["Counter 01","Sky + bounce","Check the light across the curved label, the whiskey and the wood beside the glass."],
+ sky:["Sky alone","Sky + bounce","Only the light reflected once by the room is added."],
+ bounce:["Bounce alone","Sky + bounce","Look at the right edge of the label for daylight from the openings."],
+ open:["Unblocked","Contact shading","Look directly under the bottle and glass. Only the extra light on the wood is softened."],
+ zero:["Zero added light","Counter 01","Zero weights isolate any change introduced by switching shaders."],
+ reset:["Restored materials","Counter 01","These use identical materials. Any remaining difference is drift."]
+};
+let camera="pair",mode="before";
+function swipe(value){
+ slider.value=Math.round(value);
+ fig.style.setProperty("--wipe",slider.value+"%");
+ for(const b of el("positions").children)b.setAttribute("aria-pressed",b.dataset.pos===slider.value);
+}
+function refresh(){
+ const moving=camera==="move";
+ el("travel").hidden=!moving;
+ el("changes").hidden=!["window","pair"].includes(camera);
+ for(const b of el("views").children)b.setAttribute("aria-pressed",b.dataset.view===camera);
+ for(const b of el("changes").children)b.setAttribute("aria-pressed",b.dataset.mode===mode);
+ const key=moving?"move"+Number(arc.value)*4:camera;
+ const right=["reset","zero"].includes(mode)?"before":"after";
+ const labels=captions[mode];
+ el("left").alt=el("label").textContent=labels[0];
+ el("right").alt=el("result").textContent=labels[1];
+ el("left").src=photos[key+"-"+mode];
+ el("right").src=photos[key+"-"+right];
+ el("step").textContent=(Number(arc.value)+1)+" / 9";
+ el("note").textContent="Western 9079 · Fixed noon sun and exposure. "+
+ (moving?"Scrub nine matching positions from two 33-frame passes in the running game.":"Drag across the image or tap Before and After. "+labels[2]);
+}
+for(const b of el("views").children)b.onclick=()=>{camera=b.dataset.view;mode="before";refresh();swipe(0)};
+for(const b of el("changes").children)b.onclick=()=>{mode=b.dataset.mode;refresh();swipe(50)};
+for(const b of el("positions").children)b.onclick=()=>swipe(b.dataset.pos);
+arc.oninput=refresh;
+el("zoom").onclick=()=>el("zoom").setAttribute("aria-pressed",fig.classList.toggle("zoom"));
+slider.oninput=()=>swipe(slider.value);
+function drag(e){const r=fig.getBoundingClientRect();swipe(100*(e.clientX-r.left)/r.width)}
+fig.onpointerdown=e=>{fig.setPointerCapture(e.pointerId);drag(e)};
+fig.onpointermove=e=>{if(fig.hasPointerCapture(e.pointerId))drag(e)};
+refresh();swipe(0);
+</script>
+</html>
