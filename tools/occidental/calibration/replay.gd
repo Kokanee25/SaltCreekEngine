@@ -16,6 +16,7 @@ var timings := {}
 var board: Dictionary
 var report := {}
 var solar := PackedByteArray()
+var temporal := false
 var gather := false
 var receivers := PackedByteArray()
 var target := Vector2i(640,360)
@@ -30,6 +31,7 @@ func make(passes: int):
 	var f = program.new()
 	f.moving = true
 	f.gather = gather
+	f.temporal = temporal
 	f.sun_params = solar
 	f.material_field = passes==8 and solar.is_empty()
 	f.passes = passes
@@ -48,7 +50,9 @@ func frames(n: int) -> void:
 func trace(f, tag: String) -> void:
 	print("Trace ",tag)
 	f.rd.capture_timestamp(tag+"-start")
-	if gather:
+	if temporal and tag.begins_with("filter"):
+		f.temporal_pass()
+	elif gather:
 		f.gather_slice(0,receivers.size()>>6,tag.begins_with("voxel"),2)
 	else:
 		f._trace_pass()
@@ -99,7 +103,7 @@ func replay_gather() -> void:
 	if field.error!="" or field.sample_bytes!=receivers.size():
 		quit(7)
 		return
-	for key in ["voxel","gather"]:
+	for key in (["gather","filter"] if temporal else ["voxel","gather"]):
 		RenderingServer.call_on_render_thread(seed.bind(field))
 		await frames(2)
 		for i in 4:
@@ -115,7 +119,8 @@ func replay_gather() -> void:
 
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	gather = args.size()==3 and args[2]=="--gather"
+	temporal = args.size()==3 and args[2]=="--temporal"
+	gather = temporal or (args.size()==3 and args[2]=="--gather")
 	var sun := gather or (args.size()==3 and args[2]=="--sun")
 	if (args.size()!=2 and not sun) or not DirAccess.dir_exists_absolute(args[1]):
 		quit(2)
@@ -163,6 +168,11 @@ func _run() -> void:
 	report["changes"] = []
 	if gather:
 		target = Vector2i(int(input.width),int(input.height))
+		if temporal:
+			var side := Vector3(7.85,2.55,8.65)
+			camera.position = side
+			camera.look_at(Vector3(11.40,2.05,5.70))
+			camera.fov = 73.
 		receivers = FileAccess.get_file_as_bytes(args[0].get_base_dir().path_join("samples.bin"))
 		await replay_gather()
 		return

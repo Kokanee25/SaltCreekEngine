@@ -1,6 +1,11 @@
 #version 450
 // Lighting 07. One work group per visible receiver. No offline light inputs.
-layout(local_size_x=64) in;
+#ifdef TEMPORAL_RAYS
+#define LANES 16
+#else
+#define LANES 64
+#endif
+layout(local_size_x=LANES) in;
 struct Sample { vec4 position; vec4 normal; vec4 probe; vec4 result; };
 layout(set=0,binding=0,std430) buffer Points { Sample points[]; };
 struct Solid { vec4 center; vec4 halfSize; vec4 rotation; };
@@ -84,7 +89,7 @@ int castRay(vec3 origin,vec3 d,bool shadow,out vec3 hit,out vec3 n){
     }
     return -1;
 }
-shared vec3 sums[64];
+shared vec3 sums[LANES];
 void main(){
     int site=pc.params.x+int(gl_WorkGroupID.x),lane=int(gl_LocalInvocationID.x);
     if(site>=pc.params.y) return;
@@ -96,9 +101,18 @@ void main(){
     // Rotate a stratified disk independently at each site. The Rust control
     // uses two shifted Halton sequences and an independent BVH traversal.
     float spin=fract(float((site*7919)%65521)/65521.);
-    int count=64*pc.params.w;
-    for(int i=lane;i<count;i+=64){
-        float r=(float(i)+.5)/float(count);
+    float offset=.5;
+#ifdef TEMPORAL_RAYS
+    // Change both coordinates. Sparse hits should not stay locked to a ring.
+    float phase=float(pc.params.w%4096);
+    spin=fract(spin+.754877666*phase);
+    offset=fract(.5+.569840296*phase);
+    int count=LANES;
+#else
+    int count=LANES*pc.params.w;
+#endif
+    for(int i=lane;i<count;i+=LANES){
+        float r=(float(i)+offset)/float(count);
         float phi=6.28318530718*fract(spin+float(i)*.61803398875);
         vec3 d=sqrt(r)*(cos(phi)*u+sin(phi)*v)+sqrt(1.-r)*n;
         vec3 hit,face,unused0,unused1;
@@ -109,7 +123,7 @@ void main(){
     }
     sums[lane]=sum;
     barrier();
-    for(int s=32;s>0;s>>=1){
+    for(int s=LANES/2;s>0;s>>=1){
         if(lane<s) sums[lane]+=sums[lane+s];
         barrier();
     }
