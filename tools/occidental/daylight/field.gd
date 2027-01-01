@@ -38,6 +38,16 @@ var samples: RID
 var sample_bytes := 0
 var mode := 0
 var temporal := false
+var adaptive := false
+var geometry := {}
+var seed_light := PackedByteArray()
+var seed_paths := PackedByteArray()
+var dirty := PackedByteArray()
+var paths: Array[RID] = []
+var removed: RID
+var control_samples: RID
+var control_history: Array[RID] = []
+var timings := {}
 var temporal_frames := 0
 var previous_camera := PackedByteArray()
 var light_buffers: Array[RID] = []
@@ -58,7 +68,12 @@ func _index_member(m, box: AABB, pigment: int, buckets: Dictionary) -> void:
 	var h: Vector3 = m.size*0.5
 	# Three vec4s per solid.
 	var id := int(solid_data.size()/12.0)
-	solid_data.append_array([p.x,p.y,p.z,0.,h.x,h.y,h.z,float(pigment),q.x,q.y,q.z,q.w])
+	var tag := 0
+	if adaptive:
+		var key := String(m.member_id)
+		geometry[key] = [t,m.size,pigment]
+		tag = key.hash() & 1023
+	solid_data.append_array([p.x,p.y,p.z,float(tag),h.x,h.y,h.z,float(pigment),q.x,q.y,q.z,q.w])
 	var lo := Vector3i(((box.position+Vector3.ONE*2.9999)*3.).floor())
 	var hi := Vector3i(((box.end+Vector3.ONE*3.0001)*3.).ceil())
 	if lo!=lo.max(Vector3i.ZERO) or hi!=hi.min(BIN_SIZE):
@@ -88,26 +103,93 @@ func _pack_bins(buckets: Dictionary) -> void:
 			bin_data[pos] = id
 			pos += 1
 
+# Only deletions can use the old hit set. A new or moved solid can
+# intercept a formerly clear path, so invalidate everything in that case.
+func inherit_history(last: Dictionary) -> Dictionary:
+	dirty.resize(128)
+	if last.is_empty() or last.sun!=sun_params or last.size!=sample_size:
+		return {"carry":false,"reason":"initial or lighting cut"}
+	for key in geometry:
+		if last.geometry.get(key)!=geometry[key]:
+			return {"carry":false,"reason":"added or changed solid"}
+	var tags := []
+	for key in last.geometry:
+		if geometry.has(key):
+			continue
+		var tag: int = key.hash() & 1023
+		tags.append(tag)
+		dirty[tag>>3] |= 1<<(tag&7)
+	if tags.size()>16:
+		return {"carry":false,"reason":"large release","removed":tags.size()}
+	seed_light = last.light
+	seed_paths = last.paths
+	previous_camera = last.camera
+	return {"carry":true,"tags":tags,"removed":tags.size()}
+
 func gather_slice(first: int, count: int, voxel: bool, batches: int, pipeline := 2) -> void:
 	var bindings: Array[RDUniform] = []
 	for resource in [samples,solids,bins,grid]:
 		bindings.append(_uniform(bindings.size(),RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,resource))
+	if pipeline==5:
+		bindings.append(_uniform(4,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,paths[1-temporal_frames%2]))
 	var push := sun_params.duplicate()
 	push.append_array(PackedInt32Array([first,sample_bytes>>6,int(voxel),batches]).to_byte_array())
 	_dispatch(pipeline,bindings,push,Vector3i(count,1,1))
 
-func temporal_pass() -> void:
-	gather_slice(0,sample_bytes>>6,false,temporal_frames,3)
+func temporal_pass(control := false) -> void:
+	var selective := adaptive and not control
 	var old := temporal_frames%2
-	var items: Array[RDUniform] = [_uniform(0,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,samples),
-		_uniform(1,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,light_buffers[old]),
-		_uniform(2,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,light_buffers[1-old])]
+	var buffers := control_history if control else light_buffers
+	var items: Array[RDUniform] = []
+	for resource in [samples,buffers[old],buffers[1-old]]:
+		items.append(_uniform(items.size(),RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,resource))
+	var mode_id := int(temporal_frames>0)
+	if selective:
+		for resource in [paths[old],paths[1-old],removed]:
+			items.append(_uniform(items.size(),RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,resource))
+		if temporal_frames==0 and not seed_light.is_empty():
+			mode_id = 2
+	var push := (params if mode_id==0 else previous_camera).slice(0,80)
+	push.append_array(PackedInt32Array([sample_size.x,sample_size.y,mode_id,2]).to_byte_array())
+	var dims := Vector3i((sample_size.x+7)>>3,(sample_size.y+7)>>3,1)
+	if selective:
+		_dispatch(6,items,push,dims)
+	gather_slice(0,sample_bytes>>6,false,temporal_frames,5 if selective else 3)
 	for spatial in 2:
-		var push := (params if temporal_frames==0 else previous_camera).slice(0,80)
-		push.append_array(PackedInt32Array([sample_size.x,sample_size.y,int(temporal_frames>0),spatial]).to_byte_array())
-		_dispatch(4,items,push,Vector3i((sample_size.x+7)>>3,(sample_size.y+7)>>3,1))
-	previous_camera = params
-	temporal_frames += 1
+		push.encode_s32(92,spatial)
+		_dispatch(6 if selective else 4,items,push,dims)
+	if not control:
+		previous_camera = params
+		temporal_frames += 1
+
+# Paired diagnostic on identical depth samples, with separate history.
+func _compare() -> void:
+	var current := samples
+	if rd.buffer_copy(current,control_samples,0,0,sample_bytes)!=OK:
+		error = "Failed to copy receivers"
+		return
+	var key := "solar-%d-"%temporal_frames
+	samples = control_samples
+	rd.capture_timestamp(key+"08-start")
+	temporal_pass(true)
+	rd.capture_timestamp(key+"08-end")
+	samples = current
+	rd.capture_timestamp(key+"09-start")
+	temporal_pass()
+	rd.capture_timestamp(key+"09-end")
+
+func collect() -> void:
+	var starts := {}
+	for i in rd.get_captured_timestamps_count():
+		var name := rd.get_captured_timestamp_name(i)
+		if not name.begins_with("solar-"):
+			continue
+		var time := rd.get_captured_timestamp_gpu_time(i)
+		if name.ends_with("-start"):
+			starts[name.trim_suffix("-start")] = time
+		var tag := name.trim_suffix("-end")
+		if name.ends_with("-end") and starts.has(tag):
+			timings[tag] = (time-starts[tag])/1e6
 
 func _init() -> void:
 	effect_callback_type = EFFECT_CALLBACK_TYPE_POST_OPAQUE
@@ -135,6 +217,9 @@ func prepare(path: String, building: Node3D, camera: Camera3D, size: Vector2i) -
 			sample_size = Vector2i(size.x>>3,size.y>>3)
 			sources.append(rays.replace("#version 450","#version 450\n#define TEMPORAL_RAYS 1"))
 			sources.append(FileAccess.get_file_as_string(path.path_join("temporal.glsl")))
+			if adaptive:
+				for i in [3,4]:
+					sources.append(sources[i].replace("#version 450","#version 450\n#define ADAPTIVE 1"))
 	var buckets := {}
 	var then := Time.get_ticks_usec()
 	var cells := PackedInt32Array()
@@ -174,7 +259,8 @@ func prepare(path: String, building: Node3D, camera: Camera3D, size: Vector2i) -
 	_camera(camera.global_transform,Vector2(k*float(size.x)/size.y,k))
 	generation = 1 if moving else 0
 	return {"skipped":skipped,"solid_cells":painted,"stamp_ms":(Time.get_ticks_usec()-then)*0.001,
-		"buffer_bytes":upload.size()+(2*sample_bytes if temporal else 0)+4*(solid_data.size()+bin_data.size())+PROBES*48+(PROBES*16 if moving else 16)
+		"control_bytes":3*sample_bytes if adaptive else 0,
+		"buffer_bytes":upload.size()+(4*sample_bytes+128 if adaptive else 0)+(2*sample_bytes if temporal else 0)+4*(solid_data.size()+bin_data.size())+PROBES*48+(PROBES*16 if moving else 16)
 			+ (PROBES*96+sample_bytes if sample_bytes else 0),"probes":PROBES}
 
 func _camera(pose: Transform3D, scale: Vector2) -> void:
@@ -264,7 +350,13 @@ func _setup() -> void:
 		samples = rd.storage_buffer_create(sample_bytes)
 		if temporal:
 			for i in 2:
-				light_buffers.append(rd.storage_buffer_create(sample_bytes))
+				light_buffers.append(rd.storage_buffer_create(sample_bytes,seed_light if i==0 else PackedByteArray()))
+				if adaptive:
+					paths.append(rd.storage_buffer_create(2*sample_bytes,seed_paths if i==0 else PackedByteArray()))
+					control_history.append(rd.storage_buffer_create(sample_bytes))
+			if adaptive:
+				removed = rd.storage_buffer_create(128,dirty)
+				control_samples = rd.storage_buffer_create(sample_bytes)
 	if gather:
 		solids = rd.storage_buffer_create(solid_data.size()*4,solid_data.to_byte_array())
 		bins = rd.storage_buffer_create(bin_data.size()*4,bin_data.to_byte_array())
@@ -352,7 +444,10 @@ func _render_callback(_stage: int, render_data: RenderData) -> void:
 			var extract := params.duplicate()
 			extract.encode_float(84,5.)
 			_dispatch(1,bindings,extract,Vector3i(ceili(size.x/8.0),ceili(size.y/8.0),1))
-			temporal_pass()
+			if adaptive:
+				_compare()
+			else:
+				temporal_pass()
 		_dispatch(1,bindings,params,
 			Vector3i(ceili(size.x/8.0),ceili(size.y/8.0),1))
 		frames += 1
@@ -402,6 +497,6 @@ func read_field() -> void:
 
 func release() -> void:
 	if rd:
-		for rid in [grid,field,history,nearest,atlas,sun_field,samples,solids,bins]+light_buffers+shaders:
+		for rid in [grid,field,history,nearest,atlas,sun_field,samples,solids,bins,removed,control_samples]+light_buffers+paths+control_history+shaders:
 			if rid.is_valid():
 				rd.free_rid(rid)

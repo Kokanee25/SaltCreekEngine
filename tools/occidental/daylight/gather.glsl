@@ -13,6 +13,12 @@ layout(set=0,binding=1,std430) readonly buffer Parts { Solid parts[]; };
 // CSR offsets followed by indices. Cells only accelerate exact intersections.
 layout(set=0,binding=2,std430) readonly buffer Bins { int bins[]; };
 layout(set=0,binding=3,std430) readonly buffer Occupancy { uint cells[]; };
+#ifdef ADAPTIVE
+layout(set=0,binding=4,std430) buffer Dependencies { uint touched[]; };
+void remember(int site,int tag){
+    if(tag>=0) atomicOr(touched[site*32+(tag>>5)],1u<<uint(tag&31));
+}
+#endif
 layout(push_constant,std430) uniform Input {
     vec4 sun;
     vec4 energy;
@@ -33,7 +39,8 @@ int minAxis(vec3 v){
 }
 // The starting points are inside the padded index. A ray starting inside
 // a second, overlapping solid is blocked, including when tracing a shadow.
-int castRay(vec3 origin,vec3 d,bool shadow,out vec3 hit,out vec3 n){
+int castRay(vec3 origin,vec3 d,bool shadow,out vec3 hit,out vec3 n,out int tag){
+    tag=-1;
     bool voxel=pc.params.z!=0;
     ivec3 dims=voxel?ivec3(130,100,220):size;
     float scale=voxel?10.:3.;
@@ -61,6 +68,7 @@ int castRay(vec3 origin,vec3 d,bool shadow,out vec3 hit,out vec3 n){
                 int axis=minAxis(-nearT);
                 float enter=nearT[axis];
                 if(enter>=best || farT[minAxis(farT)]<max(enter,0.)) continue;
+                tag=int(b.center.w);
                 if(shadow || enter<0.) return -1;
                 vec3 side=vec3(0);
                 side[axis]=-sign(inv[axis]);
@@ -107,7 +115,11 @@ void main(){
     float phase=float(pc.params.w%4096);
     spin=fract(spin+.754877666*phase);
     offset=fract(.5+.569840296*phase);
+#ifdef ADAPTIVE
+    int count=points[site].probe.w==0.?64:LANES;
+#else
     int count=LANES;
+#endif
 #else
     int count=LANES*pc.params.w;
 #endif
@@ -116,10 +128,18 @@ void main(){
         float phi=6.28318530718*fract(spin+float(i)*.61803398875);
         vec3 d=sqrt(r)*(cos(phi)*u+sin(phi)*v)+sqrt(1.-r)*n;
         vec3 hit,face,unused0,unused1;
-        int m=castRay(receiver.xyz+.012*n,d,false,hit,face);
+        int tag;
+        int m=castRay(receiver.xyz+.012*n,d,false,hit,face,tag);
+#ifdef ADAPTIVE
+        remember(site,tag);
+#endif
         float cosine=dot(face,pc.sun.xyz);
-        if(m>0 && cosine>0. && castRay(hit,pc.sun.xyz,true,unused0,unused1)==0)
-            sum+=paint[m]*cosine;
+        if(m>0 && cosine>0.){
+            if(castRay(hit,pc.sun.xyz,true,unused0,unused1,tag)==0) sum+=paint[m]*cosine;
+#ifdef ADAPTIVE
+            remember(site,tag);
+#endif
+        }
     }
     sums[lane]=sum;
     barrier();

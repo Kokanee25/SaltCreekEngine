@@ -6,6 +6,11 @@ struct Point { vec4 p; vec4 n; vec4 raw; vec4 light; };
 layout(set=0,binding=0,std430) buffer Current { Point points[]; };
 layout(set=0,binding=1,std430) readonly buffer Last { Point previous[]; };
 layout(set=0,binding=2,std430) buffer History { Point nextFrame[]; };
+#ifdef ADAPTIVE
+layout(set=0,binding=3,std430) readonly buffer PriorPaths { uint prior[]; };
+layout(set=0,binding=4,std430) buffer Paths { uint touched[]; };
+layout(set=0,binding=5,std430) readonly buffer Damage { uint removed[]; };
+#endif
 layout(push_constant,std430) uniform View {
     mat4 oldLocalFromEye;
     vec4 lens;
@@ -42,10 +47,32 @@ void main(){
     ivec2 q=ivec2(gl_GlobalInvocationID.xy),dims=view.config.xy;
     if(any(greaterThanEqual(q,dims))) return;
     int idx=q.x+dims.x*q.y;
+#ifdef ADAPTIVE
+    // Classify before tracing. Retain the union for the entire history chain.
+    // A tag collision can discard a good sample, never hide a recorded hit.
+    if(view.config.w==2){
+        Point p=points[idx];
+        int id=p.p.w==0.?-1:correspondence(p,dims);
+        int rejected=-1;
+        if(view.config.z==2 && id>=0){
+            uint overlap=0u;
+            for(int j=0;j<32;j++) overlap|=prior[32*id+j]&removed[j];
+            if(overlap!=0u){rejected=id;id=-1;}
+        }
+        for(int j=0;j<32;j++) touched[32*idx+j]=id<0?0u:prior[32*id+j];
+        points[idx].raw.w=float(id+1);
+        points[idx].n.w=float(rejected+1);
+        return;
+    }
+#endif
     if(view.config.w==0){
         Point p=points[idx];
         if(p.p.w==0.){nextFrame[idx]=p;return;}
+#ifdef ADAPTIVE
+        int id=int(p.raw.w)-1;
+#else
         int id=correspondence(p,dims);
+#endif
         p.raw=vec4(p.light.rgb,float(id+1));
         p.light.a=1.;
         if(id>=0){
@@ -74,5 +101,9 @@ void main(){
         sum+=a.light.rgb*w;
         weight+=w;
     }
-    points[idx]=Point(p.p,vec4(p.n.xyz,p.light.a),p.raw,vec4(sum/max(weight,1e-6),16.));
+    float rays=16.;
+#ifdef ADAPTIVE
+    if(p.raw.w==0.) rays=64.;
+#endif
+    points[idx]=Point(p.p,vec4(p.n.xyz,p.light.a),p.raw,vec4(sum/max(weight,1e-6),rays));
 }

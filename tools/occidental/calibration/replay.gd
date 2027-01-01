@@ -117,9 +117,73 @@ func replay_gather() -> void:
 	print("Gather ",timings)
 	quit(0 if timings.size()==8 else 8)
 
+# Time the paired passes on captured inputs without drawing Western.
+# The live callback may miss timestamps between asynchronous readbacks.
+func replay_adaptive(folder: String) -> void:
+	var key := folder.get_file()
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(folder.get_base_dir().path_join("metrics.json")))
+	if data.method!="temporal-v2" or not data.scenes.has(key):
+		quit(9)
+		return
+	var f = program.new()
+	f.gather = true
+	f.temporal = true
+	f.adaptive = true
+	f.sun_params = solar
+	report["grid"] = f.prepare(daylight,room,camera,target)
+	var transfer: Dictionary = data.scenes[key].transfer
+	f.dirty.resize(128)
+	var prior := ""
+	for row in data.path:
+		if row["case"]==key:
+			break
+		prior = folder.get_base_dir().path_join(row["case"]).path_join("%02d"%int(row.i))
+		f.previous_camera = PackedFloat32Array(row.pose).to_byte_array()
+	if transfer.carry:
+		for bit in transfer.tags:
+			var tag := int(bit)
+			f.dirty[tag>>3] |= 1<<(tag&7)
+		f.seed_light = FileAccess.get_file_as_bytes(prior+".history")
+		f.seed_paths = FileAccess.get_file_as_bytes(prior+".deps")
+		if f.seed_light.size()!=f.sample_bytes or f.seed_paths.size()!=2*f.sample_bytes:
+			quit(10)
+			return
+	RenderingServer.call_on_render_thread(f._setup)
+	await frames(3)
+	var count := 0
+	for row in data.path:
+		if row["case"]!=key:
+			continue
+		f.params = PackedFloat32Array(row.pose).to_byte_array()
+		receivers = FileAccess.get_file_as_bytes(folder.path_join("%02d.bin"%count))
+		if receivers.size()!=f.sample_bytes or int(row.i)!=count or f.error!="":
+			quit(11)
+			return
+		RenderingServer.call_on_render_thread(seed.bind(f))
+		await frames(2)
+		RenderingServer.call_on_render_thread(f._compare)
+		count += 1
+		for wait in 12:
+			await frames(1)
+			RenderingServer.call_on_render_thread(f.collect)
+			if f.timings.size()==count*2:
+				break
+		await frames(1)
+		if f.timings.size()!=count*2 or f.error!="":
+			push_error("Missing paired timestamps on "+key+" "+str(count))
+			quit(12)
+			return
+	RenderingServer.call_on_render_thread(f.release)
+	await frames(3)
+	report["gpu_ms"] = f.timings
+	FileAccess.open(output.path_join(key+"-paired.json"),FileAccess.WRITE).store_string(JSON.stringify(report,"  "))
+	print("Paired ",key," ",count)
+	quit(0 if count==(64 if key=="walk" else 8) else 13)
+
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
-	temporal = args.size()==3 and args[2]=="--temporal"
+	var adaptive := args.size()==3 and args[2]=="--adaptive"
+	temporal = adaptive or (args.size()==3 and args[2]=="--temporal")
 	gather = temporal or (args.size()==3 and args[2]=="--gather")
 	var sun := gather or (args.size()==3 and args[2]=="--sun")
 	if (args.size()!=2 and not sun) or not DirAccess.dir_exists_absolute(args[1]):
@@ -168,6 +232,9 @@ func _run() -> void:
 	report["changes"] = []
 	if gather:
 		target = Vector2i(int(input.width),int(input.height))
+		if adaptive:
+			await replay_adaptive(args[0].get_base_dir())
+			return
 		if temporal:
 			var side := Vector3(7.85,2.55,8.65)
 			camera.position = side

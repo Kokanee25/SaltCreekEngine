@@ -87,7 +87,7 @@ The [directional light test](../tools/occidental/irradiance/README.md) separates
 
 [Lighting 07](../tools/occidental/sun/GATHER.md) tests a sparse gather using actual oriented members. Keep the voxel trial as an intermediate control. Compare spatial errors before shading as well as final frame error. The frozen-view result cannot meet the moving-camera exit test on its own. Recheck response to single boards, thin edges and moving debris when reducing path counts or reusing prior frames.
 
-[Lighting 08](../tools/occidental/sun/WALK.md) measures temporal reuse and spatial filtering along the doorway, bar and stairs route. Keep the separate moving, unmatched and first-frame error checks. A full lighting reset after each release still leaves continuous destruction, moving occluders, whole-frame performance and ghosting tests open.
+[Lighting 08](../tools/occidental/sun/WALK.md) measures temporal reuse along the doorway, bar and stairs route. [Lighting 09](../tools/occidental/sun/ADAPTIVE.md) adds adaptive sampling and selective history reuse after small releases. It improved accuracy at a higher GPU cost. Verify changed surfaces separately from the whole view and compare against equal sampling budgets. Continuous destruction, moving occluders, whole-frame performance and ghosting tests remain open.
 
 Add motion reprojection and history rejection, then direct and indirect sample reuse, variance-guided filtering and temporal upscaling. Preserve the raw one-sample path. Include sun, moon, lamps, interior bounce, glass, mirrors, haze and light shafts.
 

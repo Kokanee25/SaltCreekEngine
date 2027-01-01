@@ -42,21 +42,46 @@ span{font-variant-numeric:tabular-nums}
 <button id="next" aria-label="Next frame">›</button>
 </div>
 <p id="note"></p>
+<div id="diagnostic" hidden>
+<button id="mode" aria-pressed="false">Show path decisions</button>
+<p id="paths"></p>
+</div>
 <div id="numbers"></div>
 <div class="row"><small id="ref"></small><button id="jump">Next comparison</button></div>
 <div id="maps"></div><p id="split"></p>
+<div id="impact" hidden>
+<small>What the break changed</small>
+<p id="effect"></p>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+<figure><figcaption>Gained bounce</figcaption><img width="100%" id="gain" alt="Increase in bounced sunlight"></figure>
+<figure><figcaption>Lost bounce</figcaption><img width="100%" id="loss" alt="Decrease in bounced sunlight"></figure>
+</div>
+</div>
 <p>Maps show the solar bounce alone. Brighter means more light on the same scale. Slate marks unsampled space. Numbers are mean absolute errors in linear light. Lower is closer.</p>
 <details><summary>How to read this test</summary>
-<p>This replays captured pictures at a review speed. The camera follows a set path and pauses between geometry changes. The game draws each pose with 16 new paths per visible point, reuses up to eight frames of history and filters nearby points on the same surface. Reuse is the share of points matched to a previous surface.</p>
+<p>This replays captured pictures at a review speed. The camera follows a set path and pauses between geometry changes. The game draws each pose with <span id="budget">16 new paths per visible point</span>, reuses up to eight frames of history and filters nearby points on the same surface. Reuse is the share of points matched to a previous surface.</p>
 <p>At 19 checkpoints the lab also traces 128 paths without history and runs an independent 512-path CPU reference on the same points. Only the solar bounce is compared. The sky, other light sources, post effects and the full image are outside that score.</p>
-<p>Board releases use a selection ray and forced breaks. Loose debris remains visible but does not block the bounce. After each geometry change the whole field rebuilds and history starts empty. This does not measure live shot latency.</p>
+<p>Board releases use a selection ray and forced breaks. Loose debris remains visible but does not block the bounce. After each geometry change the field rebuilds. <span id="transfer">History starts empty.</span> This does not measure live shot latency.</p>
 </details>
 <script>
 const data=__DATA__, photos=__PHOTOS__, rows=data.frames;
 const el=id=>document.getElementById(id);
 const stops=[[0,'Noon'],[8,'Doorway'],[31,'Bar'],[46,'Turn'],[71,'Stairs'],[72,'Siding'],[80,'Lining'],[88,'Wall down']];
 const notes={noon:'Shaded bar at noon. Check the weak reflected light.',walk:'16:45. Watch the post, stairs and window edges as the camera turns.',board:'Siding removed. The inner lining still blocks the sun.',slot:'Both layers open. The sun reaches 62.5% of the test patch.',breach:'Wider release. Loose boards do not yet block the bounce.'};
-let pos=0,timer;
+let pos=0,timer,paths=false;
+if(data.adaptive){
+ document.title='Occidental · Lighting 09';
+ document.querySelector('header small').textContent='Lighting 09';
+ el('diagnostic').hidden=false;
+ el('budget').textContent='64 new paths for a fresh point and 16 for a match';
+ el('transfer').textContent='Lighting 09 carries compatible history between small releases. Lighting 08 clears it.';
+ el('mode').onclick=()=>{
+  paths=!paths;
+  el('mode').setAttribute('aria-pressed',paths);
+  el('mode').textContent=paths?'Show saloon':'Show path decisions';
+  show(pos);
+ };
+}
 for(const [i,label] of stops){
  const b=document.createElement('button');b.textContent=label;b.onclick=()=>select(i);el('views').append(b);
 }
@@ -64,9 +89,12 @@ const keys=rows.map((r,i)=>r.mae?i:-1).filter(i=>i>=0);
 function show(n){
  pos=Math.max(0,Math.min(rows.length-1,n));
  const row=rows[pos],k=keys.filter(i=>i<=pos).at(-1),check=rows[k];
- el('seek').value=pos;el('room').src=photos[row.name];
+ el('seek').value=pos;el('room').src=photos[row.name+(paths?'-paths':'')];
+ el('room').style.imageRendering=paths?'pixelated':'auto';
+ el('room').alt=paths?'Sampling decisions on this frame':'Western saloon with filtered bounced sunlight';
+ if(data.adaptive)el('paths').textContent='Blue · '+row.used.toLocaleString()+' reused   /   Orange · '+row.rejected.toLocaleString()+' rejected by damage   /   Cream · '+(row.points-row.used-row.rejected).toLocaleString()+' unmatched';
  el('index').textContent=(pos+1)+' / '+rows.length;
- el('caption').textContent=row.key==='walk'?'Camera path · '+(row.i+1):'After reset · '+(row.i+1);
+ el('caption').textContent=row.key==='walk'?'Camera path · '+(row.i+1):'Pose · '+(row.i+1);
  el('note').textContent=notes[row.key];
  [...el('views').children].forEach((b,i)=>b.setAttribute('aria-pressed',pos>=stops[i][0]&&pos<(stops[i+1]?.[0]??96)));
  el('numbers').replaceChildren();
@@ -76,10 +104,21 @@ function show(n){
  el('ref').textContent=(k===pos?'This frame':'Last check')+' · '+(k+1);
  if(el('maps').dataset.shown!==String(k)){
   el('maps').dataset.shown=k;el('maps').replaceChildren();
+  el('impact').hidden=!check.release;
+  if(check.release){
+   for(const id of ['gain','loss'])el(id).src=photos[check.name+'-'+id];
+   el('effect').textContent='Putting the broken pieces back in the reference changed the light at '+check.release.changed.toLocaleString()+' points.'+
+     (check.changed?' Error at those points · 08 '+check.changed.previous.toFixed(6)+' → 09 '+check.changed.filtered.toFixed(6)+'.':'');
+  }
   el('split').textContent=check.reused && check.fresh
     ?'Filtered error on newly sampled points is '+check.fresh.filtered.toFixed(6)+' versus '+check.reused.filtered.toFixed(6)+' on reused points.'
     :'This checkpoint starts with empty history.';
-  for(const [id,label] of [['raw','16 raw'],['filtered','08 filtered'],['baseline','07 · 128'],['cpu','Reference']]){
+  if(data.adaptive && check.fresh){
+   el('split').textContent='Fresh points · 08 error '+check.fresh.previous.toFixed(6)+' → 09 error '+check.fresh.filtered.toFixed(6)+'.';
+   if(check.rejected_points)el('split').textContent+=' On damage rejections alone · '+check.rejected_points.previous.toFixed(6)+' → '+check.rejected_points.filtered.toFixed(6)+'.';
+  }
+  const pair=data.adaptive?[['previous','08 filtered'],['filtered','09 filtered']]:[['raw','16 raw'],['filtered','08 filtered']];
+  for(const [id,label] of [...pair,['baseline','07 · 128'],['cpu','Reference']]){
    const f=document.createElement('figure'),im=new Image(),c=document.createElement('figcaption'),num=document.createElement('span');
    im.src=photos[check.name+'-'+id];im.alt=label+' solar bounce';num.textContent=id==='cpu'?'512 paths':check.mae[id].toFixed(6);
    c.append(label,num);f.append(im,c);el('maps').append(f);
