@@ -13,14 +13,16 @@ use std::time::Duration;
 pub fn run(args: &[String]) -> Result<(), String> {
     let scene = range::scene();
     match args {
-        [] => desktop::run(&scene, false, None),
-        [arg] if arg == "--window-smoke" => desktop::run(&scene, true, None),
-        [flag, path] if flag == "--record" => desktop::run(&scene, false, Some(path)),
+        [] => desktop::run(&scene, false, None, false),
+        [arg] if arg == "--free" => desktop::run(&scene, false, None, true),
+        [arg] if arg == "--walk-check" => range::walk_check(&scene),
+        [arg] if arg == "--window-smoke" => desktop::run(&scene, true, None, false),
+        [flag, path] if flag == "--record" => desktop::run(&scene, false, Some(path), false),
         [mode, flag, path] if mode == "--window-smoke" && flag == "--record" =>
-            desktop::run(&scene, true, Some(path)),
+            desktop::run(&scene, true, Some(path), false),
         [flag, path] if flag == "--replay" => recording::play(&scene, path),
         [arg] if arg == "--headless" => range::verify(&range::replay(&scene, 60)),
-        _ => Err("usage: saltcreek-engine runtime [--headless | --replay FILE | [--window-smoke] [--record FILE.screplay]]".into()),
+        _ => Err("usage: saltcreek-engine runtime [--free | --walk-check | --headless | --replay FILE | [--window-smoke] [--record FILE.screplay]]".into()),
     }
 }
 
@@ -29,6 +31,9 @@ const STEP: f32 = 1. / HZ as f32;
 // Store nanoseconds multiplied by Hz. Rounding 1/60 s each tick would drift.
 const TICK: u128 = 1_000_000_000;
 const MAX_STEPS: u128 = 8;
+const EYE_HEIGHT: f32 = 1.6;
+const PLAYER_HEIGHT: f32 = 1.8;
+const PLAYER_RADIUS: f32 = 0.30;
 
 #[derive(Default)]
 struct Clock {
@@ -73,7 +78,7 @@ struct Pose {
 }
 
 impl Pose {
-    fn update(&mut self, keys: &Input) -> Ray {
+    fn update(&mut self, keys: &Input, world: Option<&Instance>) -> (Ray, Option<usize>) {
         let axis = |a: bool, b: bool| (a as i8 - b as i8) as f32;
         self.yaw += axis(keys.turn_right, keys.turn_left) * 1.5 * STEP;
         self.pitch = (self.pitch + axis(keys.up, keys.down) * 1.5 * STEP).clamp(-1.5, 1.5);
@@ -81,9 +86,19 @@ impl Pose {
         let forward = Vec3::new(sin, 0., -cos);
         let right = Vec3::new(cos, 0., sin);
         let motion = forward * axis(keys.forward, keys.back) + right * axis(keys.right, keys.left);
-        self.eye += motion.normalize_or_zero() * (2. * STEP);
+        let delta = motion.normalize_or_zero() * (2. * STEP);
+        let contact = if let Some(world) = world {
+            let offset = Vec3::Y * EYE_HEIGHT;
+            let (feet, member) =
+                world.walk_capsule(self.eye - offset, delta, PLAYER_HEIGHT, PLAYER_RADIUS);
+            self.eye = feet + offset;
+            member
+        } else {
+            self.eye += delta;
+            None
+        };
         let (elevation, flat) = self.pitch.sin_cos();
-        Ray(self.eye, forward * flat + Vec3::Y * elevation)
+        (Ray(self.eye, forward * flat + Vec3::Y * elevation), contact)
     }
 }
 
@@ -98,6 +113,8 @@ struct Runtime<'a> {
     tick: u32,
     shots: u32,
     blocked: u32,
+    free_camera: bool,
+    contact: Option<usize>,
     split_work: Option<f32>,
 }
 
@@ -114,6 +131,8 @@ impl<'a> Runtime<'a> {
             tick: 0,
             shots: 0,
             blocked: 0,
+            free_camera: false,
+            contact: None,
             split_work,
         }
     }
@@ -126,8 +145,14 @@ impl<'a> Runtime<'a> {
 
     fn reset(&mut self) {
         let paused = self.paused;
+        let free_camera = self.free_camera;
         *self = Self::new(self.scene, self.start, self.split_work);
         self.paused = paused;
+        self.free_camera = free_camera;
+    }
+
+    fn blocker(&self) -> Option<&str> {
+        self.contact.map(|id| self.scene.id(id))
     }
 
     // Apply recorded input at tick boundaries even if one wake spans several ticks.
@@ -156,7 +181,11 @@ impl<'a> Runtime<'a> {
     fn step(&mut self, command: Input) {
         self.tick += 1;
         self.input = command;
-        let ray = self.pose.update(&self.input);
+        // Movement precedes fire. A split removes the blocker on the next sweep.
+        let (ray, contact) = self
+            .pose
+            .update(&self.input, (!self.free_camera).then_some(&self.world));
+        self.contact = contact;
         // Each press is consumed once. Never defer a shot to a different aim.
         let mut fire = None;
         if std::mem::take(&mut self.input.fire) {

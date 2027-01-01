@@ -10,6 +10,7 @@ mod import;
 mod load;
 mod shots;
 mod sleep;
+mod walk;
 pub use sleep::Sleeper;
 #[cfg(test)]
 mod tests;

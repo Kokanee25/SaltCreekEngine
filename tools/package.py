@@ -12,7 +12,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 os_name = platform.system()
 if len(sys.argv) > 1 and sys.argv[1] != os_name:
     raise ValueError("Package on the target platform")
-expected = {"Windows": ["saltcreek-engine.exe", "Run.cmd"],
+expected = {"Windows": ["saltcreek-engine.exe", "Run.cmd", "Walk.cmd"],
             "Linux": ["saltcreek-engine"]}[os_name] + ["Report.md"]
 out = Path("out")
 dist = Path("dist")
@@ -24,6 +24,7 @@ exe = expected[0]
 shutil.copy2(Path("target/release") / exe, out / exe)
 if os_name == "Windows":
     shutil.copy2("tools/Run.cmd", out / "Run.cmd")
+    shutil.copy2("tools/Walk.cmd", out / "Walk.cmd")
 report = subprocess.check_output([str((out / exe).resolve())], timeout=30).replace(b"\r\n", b"\n")
 (out / "Report.md").write_bytes(report)
 if b"| 50 | 784850 |" not in report:
@@ -54,6 +55,9 @@ with ZipFile(archive) as z:
         result = runtime("--headless")
         if result["scene"] != "synthetic-range" or result["ticks"] != 120:
             raise ValueError("Missing native runtime replay")
+        walk = runtime("--walk-check")
+        if walk["replay"]["verified_ticks"] != 300 or walk["crossed_at"] != 101:
+            raise ValueError("Missing walk-through and reset replay")
         if os.environ.get("GITHUB_ACTIONS") == "true":
             prefix = [] if os_name == "Windows" else ["xvfb-run", "-a"]
             tape = Path(tmp).resolve() / "range.screplay"

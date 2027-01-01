@@ -12,11 +12,22 @@ use winit::{
     window::{Window, WindowId},
 };
 
-pub(super) fn run(scene: &Building, smoke: bool, path: Option<&str>) -> Result<(), String> {
+pub(super) fn run(
+    scene: &Building,
+    smoke: bool,
+    path: Option<&str>,
+    free_camera: bool,
+) -> Result<(), String> {
     let events = EventLoop::new().map_err(|e| e.to_string())?;
     let mut app = Desktop::new(scene, smoke, path.map(Recorder::create).transpose()?);
+    app.game.free_camera = free_camera;
     if !smoke {
         println!("Synthetic range | No 3D yet. Read position and hits in the window title.");
+        if free_camera {
+            println!("Free camera diagnostic. Walking collision disabled.");
+        } else {
+            println!("Hold W to reach the board. Keep holding W and press Space to walk through to the stop.");
+        }
         println!(
             "WASD move | arrows aim | Space or left click shoot | P pause | R reset | Esc exit"
         );
@@ -128,9 +139,16 @@ impl<'a, W: Write> Desktop<'a, W> {
         let hits = g.world.impacts();
         let last = hits.last().map_or("-", |h| g.scene.id(h.member));
         let [x, _, z] = g.pose.eye.to_array();
-        let state = if g.paused { "Paused" } else { "Range" };
+        let state = if g.paused {
+            "Paused"
+        } else if g.free_camera {
+            "Free"
+        } else {
+            "Range"
+        };
+        let blocker = g.blocker().unwrap_or("-");
         window.set_title(&format!(
-            "{state} | tick {} | x {x:.2} z {z:.2} | aim {:.0}° {:.0}° | shots {} | hits {} ({last}) | pieces {} | dropped ticks {}",
+            "{state} | tick {} | x {x:.2} z {z:.2} | blocked by {blocker} | aim {:.0}° {:.0}° | shots {} | hits {} ({last}) | pieces {} | dropped ticks {}",
             g.tick, g.pose.yaw.to_degrees(), g.pose.pitch.to_degrees(),
             g.shots,hits.len(),g.world.pieces().len(),g.clock.discarded
         ));
@@ -172,6 +190,9 @@ impl<'a, W: Write> Desktop<'a, W> {
         }
         let g = &mut self.game;
         let previous = g.tick;
+        let old_contact = g.contact;
+        let old_position = g.pose.eye;
+        let failures = g.world.failures().len();
         let hits = g.world.impacts().len();
         if self.smoke {
             // A delayed final wake must still stop at the exact end of the script.
@@ -192,11 +213,24 @@ impl<'a, W: Write> Desktop<'a, W> {
             return;
         }
         if !self.smoke {
+            if old_contact != g.contact {
+                match g.blocker() {
+                    Some(id) => println!("Movement blocked by {id} at z {:.3} m", g.pose.eye.z),
+                    None if g.pose.eye != old_position => {
+                        println!("Movement clear at z {:.3} m", g.pose.eye.z)
+                    }
+                    None => (),
+                }
+            }
             for hit in &g.world.impacts()[hits..] {
                 println!("Tick {} hit {}", hit.tick, g.scene.id(hit.member));
             }
+            for &(tick, id) in &g.world.failures()[failures..] {
+                println!("Tick {tick} broke {}", g.scene.id(id));
+            }
         }
-        if previous / 6 != g.tick / 6 || hits != g.world.impacts().len() {
+        if previous / 6 != g.tick / 6 || hits != g.world.impacts().len() || old_contact != g.contact
+        {
             self.title();
         }
     }

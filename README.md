@@ -8,17 +8,26 @@ An experiment with a native Rust runtime, a playable WebGL 2 saloon and two offl
 
 Use the build from [PR #36](https://github.com/Kokanee25/SaltCreekEngine/pull/36) or build this revision locally. The default command still runs the storage trial.
 
+**Walk through the board.** Extract the Windows package and open **Walk.cmd**. On Linux run `./saltcreek-engine runtime`. Focus the range window. The window title shows position and the blocking member. The console lists impacts and breaks. There is no 3D view yet.
+
+1. Hold **W** until the title says **blocked by board** at z = 0.31 m.
+2. Keep holding **W** and press **Space** once. The board breaks. Continue through its former position until the title says **blocked by stop** at z = −3.19 m.
+3. Release **W**, press **R** to reset, then hold **W** again. The restored board stops you at the original position.
+
+WASD moves, arrows aim, left click also fires, P pauses and Esc exits. Focus loss clears held controls. A movement blocker is reported while pushing against it. For the original free camera use `runtime --free`.
+
 ```sh
+cargo run --release --locked -- runtime --walk-check
 cargo run --release --locked -- runtime --headless
 cargo run --release --locked -- runtime --window-smoke
 cargo run --release --locked -- runtime
 ```
 
-The first command checks scripted input. The second creates a hidden native window and feeds the equivalent key presses to its bindings on the live clock. Both print JSON and fail on a different result. The third opens an interactive diagnostic window. Linux windowed runs need X11 or XWayland and the X11 keyboard library (`libxkbcommon-x11-0` on Ubuntu). For the extracted Windows package use `.\saltcreek-engine.exe runtime` from a terminal.
+The [walking check](src/runtime/range.rs) runs 300 ticks including reset and verifies the in-memory recording. The first contact occurs on tick 81. The shot on tick 91 releases the board, movement resumes on tick 92, the player centre crosses the original plane on tick 101 and the iron backstop blocks on tick 196. Contact rows list the reset count, tick since reset, member or clear, and z position in millimetres.
 
-Read the window title for position, aim, shots, hits and fragment count. The console lists each impact. From the starting position press Space once to split the board and hit the iron backstop. Fire again through the gap. Only the backstop should register. Press R to restore the board. WASD moves the camera, arrows aim, left click also fires, P pauses and Esc exits. Focus loss clears held controls.
+The [walking controller](simulation/src/western/walk.rs) sweeps a 1.80 m tall capsule of radius 0.30 m along a level plane and slides along attached member boxes. A small bore leaves the member solid. A split removes the intact collider. Detached fragments are launch records only. Ground following, stairs and collisions with moving debris are still open.
 
-The [120-tick check](src/runtime/range.rs) moves forward one metre and fires on ticks 31 and 61. Expected hits are board 31, backstop 32 and backstop 62. The [simulation](simulation/src/western/mod.rs) records one failed member and launches two fragments. This test uses a synthetic split threshold, a free camera and one projectile at a time. The host records fragment launches and leaves subsequent motion to a future integration. The clock runs at 60 simulation ticks per second. No graphics or frame timing is involved.
+`--headless` and `--window-smoke` run a separate 120-tick test using direct commands and hidden-window bindings respectively. Expected hits are board 31, backstop 32 and backstop 62. The range uses a synthetic split threshold and one projectile at a time. All checks print JSON and fail on a different result. The 60 Hz clock is a simulation rate. Linux windowed runs need X11 or XWayland and the X11 keyboard library (`libxkbcommon-x11-0` on Ubuntu).
 
 ### Record a local session
 
@@ -31,7 +40,7 @@ From the extracted Windows build, run these commands in PowerShell. Use `./saltc
 
 Move, aim, shoot, pause or reset in the first window. Press Esc or close it normally to finish the file before running the second command. Use a fresh filename for each session. The host refuses to overwrite a recording. Keep the files local. Git ignores `*.screplay` and the packaging script excludes them.
 
-The recording stores gameplay controls consumed on each simulation tick, pause transitions, resets and expected results. Paused wall time and window dimensions are omitted. Playback starts from an intact synthetic range and applies only the commands. It compares the camera, shot counters, ordered member hits and failures, fragment count, projectile and queue state. Camera tolerance is 0.00001 metres or radians. Event IDs and ticks must match exactly.
+The recording stores gameplay controls consumed on each simulation tick, pause transitions, resets and expected results. Paused wall time and window dimensions are omitted. Playback starts from an intact synthetic range and applies only the commands. It compares the camera, movement blocker, shot counters, ordered member hits and failures, fragment count, projectile and queue state. Camera tolerance is 0.00001 metres or radians. Event IDs and ticks must match exactly. Version 1 files replay with the old free camera. Version 2 records walking collision.
 
 Playback needs no display. Success prints total verified ticks, reset and pause counts, and the final run since the last reset. A mismatch exits with an error showing the first divergent tick and field. A missing end record also fails. For a repeatable check use `runtime --window-smoke --record test.screplay`, then `runtime --replay test.screplay`. This records scripted controls in a hidden window.
 

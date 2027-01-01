@@ -12,7 +12,7 @@ The 20 phases describe the engine we might need. The [six-stage checklist](NEXT.
 
 | Active stage | Roadmap phases involved |
 | --- | --- |
-| [Host work during the hold](NEXT.md#native-runtime-foundations) | 01 and the non-graphics portion of 04 |
+| [Host work during the hold](NEXT.md#native-runtime-foundations) | 01, the non-graphics portion of 04 and level walking from 12 |
 | [1 · Match Western](NEXT.md#collapse-comes-first) | 01, 02 and the shot tests in 13 |
 | [2 · Test 50 buildings](NEXT.md#scale-test) | 03 and 18 |
 | [3 · Finish one real balcony](NEXT.md#balcony-sag-and-progressive-failure) | 02 with movement probes from 12 |
@@ -58,7 +58,7 @@ Separate immutable building definitions from per-instance damage. Stream spatial
 
 ### 04 Native engine runtime and game window
 
-**Partial** · [Window and keyboard input](../src/runtime/desktop.rs) and [local session playback](../README.md#record-a-local-session) use 01. A [Windows event test](NEXT.md#native-runtime-foundations) verified keyboard and mouse messages, focus, resize, pause and reset through the native window. Character collision and physical device checks remain open. The [playable test](NEXT.md#native-window-and-path-tracing) still needs 02–03 and the first compute pass from 05.
+**Partial** · [Window and keyboard input](../src/runtime/desktop.rs) and [local session playback](../README.md#record-a-local-session) use 01. The [native range](NEXT.md#native-runtime-foundations) now replays walking collision, a shot through timber, passage and reset. Physical device checks remain open. The [playable test](NEXT.md#native-window-and-path-tracing) still needs 02–03 and the first compute pass from 05.
 
 Open a native window with input, camera, pause, resize, device capability checks and frame pacing. Drive the same Rust state used in headless tests. Support keyboard, mouse, controller, rebinding and accessible settings. Start with a minimal walk and shot.
 
@@ -126,7 +126,9 @@ Attach garments, hair, canvas, curtains, flags, reins and ropes to skeletal or w
 
 ### 12 Character movement, horses and vehicles
 
-**Planned** · Uses 02, 04, 08 and 10 for full traversal
+**Partial** · Uses 02, 04, 08 and 10 for full traversal
+
+The [upright capsule](../simulation/src/western/walk.rs) sweeps against attached structural boxes and slides along obstructions on a level plane. [Range tests](../src/runtime/range.rs) cover a split, an intact bullet hole, rotated geometry and independent building instances. Vertical support, moving debris, real building traversal, horses and vehicles remain open.
 
 Start with a capsule and foot probes for the moving balcony. Extend to stairs, slopes, mud, interaction, vaulting, carrying, riding, hitching, wagons and teams. Couple animals, wheels, tack and ford crossings to physical terrain.
 

@@ -6,7 +6,7 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::Path;
 
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 const SCENE: &str = "synthetic-range";
 
 #[derive(Serialize, Deserialize)]
@@ -43,6 +43,7 @@ struct Observation {
     aim: [f32; 2],
     shots: u32,
     blocked: u32,
+    movement_blocker: Option<String>,
     hits: Vec<(u32, String)>,
     failures: Vec<(u32, String)>,
     pieces: usize,
@@ -75,6 +76,7 @@ impl Cursor {
             aim: [game.pose.yaw, game.pose.pitch],
             shots: game.shots,
             blocked: game.blocked,
+            movement_blocker: game.blocker().map(str::to_owned),
             hits,
             failures,
             pieces: game.world.pieces().len(),
@@ -106,7 +108,16 @@ impl Observation {
                 }
             )* }
         }
-        exact!(shots, blocked, hits, failures, pieces, in_flight, pending);
+        exact!(
+            movement_blocker,
+            shots,
+            blocked,
+            hits,
+            failures,
+            pieces,
+            in_flight,
+            pending
+        );
         Ok(())
     }
 }
@@ -214,8 +225,16 @@ pub(super) fn verify(
         let record: Record =
             serde_json::from_slice(&line).map_err(|e| format!("Line {number}: {e}"))?;
         if number == 1 {
-            if !matches!(record,Record::Start{version:FORMAT,scene,hz:HZ} if scene==SCENE) {
-                return Err("Incompatible recording, scene or clock".into());
+            match record {
+                Record::Start {
+                    version,
+                    scene,
+                    hz: HZ,
+                } if scene == SCENE && matches!(version, 1 | FORMAT) => {
+                    // Version 1 predates walking collision.
+                    g.free_camera = version == 1;
+                }
+                _ => return Err("Incompatible recording, scene or clock".into()),
             }
             continue;
         }
@@ -325,6 +344,52 @@ mod tests {
     }
 
     #[test]
+    fn legacy_free_camera_and_current_blocker_are_distinct() {
+        let scene = range::scene();
+        let mut g = range::session(&scene);
+        let mut recorder = Recorder::new(Vec::new()).unwrap();
+        for _ in 0..95 {
+            let input = Input {
+                forward: true,
+                ..Input::default()
+            };
+            g.step(input);
+            recorder.tick(&g, input).unwrap();
+        }
+        let bytes = recorder.finish().unwrap();
+        let mut rows: Vec<serde_json::Value> = bytes
+            .lines()
+            .map(|l| serde_json::from_str(&l.unwrap()).unwrap())
+            .collect();
+        assert_eq!(rows[81]["result"]["movement_blocker"], "board");
+        rows[81]["result"]["movement_blocker"] = json!("wrong");
+        let message = read(&scene, &rows).unwrap_err();
+        assert!(
+            message.contains("tick 81 ")
+                && message.contains("movement_blocker")
+                && message.contains("board")
+        );
+
+        // Reconstruct the previous format using free movement through the plank.
+        g.free_camera = true;
+        g.reset();
+        rows[0]["version"] = json!(1);
+        for row in &mut rows[1..=95] {
+            g.step(Input {
+                forward: true,
+                ..Input::default()
+            });
+            row["result"]["eye"] = json!(g.pose.eye.to_array());
+            row["result"]
+                .as_object_mut()
+                .unwrap()
+                .remove("movement_blocker");
+        }
+        assert!(g.pose.eye.z < 0.);
+        assert_eq!(read(&scene, &rows).unwrap()["final"], range::report(&g));
+    }
+
+    #[test]
     fn refuses_incomplete_reordered_incompatible_and_trailing_records() {
         let scene = range::scene();
         let mut lines = sample(&scene);
@@ -333,7 +398,7 @@ mod tests {
             .contains("Incomplete"));
         for (i, key, value) in [
             (0, "hz", json!(30)),
-            (0, "version", json!(2)),
+            (0, "version", json!(FORMAT + 1)),
             (0, "scene", json!("other")),
             (7, "tick", json!(6)),
             (121, "ticks", json!(100)),

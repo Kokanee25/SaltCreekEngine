@@ -87,3 +87,152 @@ pub(super) fn verify(r: &Runtime) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Keep walking through a shot, then replay the intact approach after reset.
+/// The generated recording stays in memory. Playback runs the same player
+/// controller and checks each tick's position, blocking member and damage.
+pub(super) fn walk_check(scene: &Building) -> Result<(), String> {
+    let mut g = session(scene);
+    let mut writer = recording::Recorder::new(Vec::new()).map_err(|e| e.to_string())?;
+    let mut contacts = Vec::new();
+    let mut crossing = None;
+    let mut split = None;
+    let mut previous = None;
+    for (round, end) in [(0, 210), (1, 90)] {
+        if round == 1 {
+            writer.reset(g.tick).map_err(|e| e.to_string())?;
+            g.reset();
+            previous = None;
+        }
+        for tick in 1..=end {
+            let input = Input {
+                forward: true,
+                fire: round == 0 && tick == 91,
+                ..Input::default()
+            };
+            g.step(input);
+            writer.tick(&g, input).map_err(|e| e.to_string())?;
+            let z = (g.pose.eye.z * 1000.).round() as i32;
+            if g.contact != previous {
+                contacts.push((round, tick, g.blocker().unwrap_or("clear").to_owned(), z));
+                previous = g.contact;
+            }
+            if round == 0 && z < 0 && crossing.is_none() {
+                crossing = Some(tick);
+            }
+        }
+        if round == 0 {
+            split = Some(report(&g));
+        }
+    }
+    let bytes = writer.finish().map_err(|e| e.to_string())?;
+    let checked = recording::verify(scene, &bytes[..])?;
+    let result =
+        json!({"contacts":contacts,"crossed_at":crossing,"before_reset":split,"replay":checked});
+    if result["contacts"]
+        != json!([
+            [0, 81, "board", 310],
+            [0, 92, "clear", 277],
+            [0, 196, "stop", -3190],
+            [1, 81, "board", 310]
+        ])
+        || crossing != Some(101)
+        || result["before_reset"]["travel_mm"] != 6190
+        || result["before_reset"]["pieces"] != 2
+        || result["before_reset"]["failures"] != json!([[91, "board"]])
+        || result["before_reset"]["hits"] != json!([[91, "board"], [91, "stop"]])
+        || checked["verified_ticks"] != 300
+        || checked["resets"] != 1
+        || checked["final"]["pieces"] != 0
+        || checked["final"]["shots"] != 0
+        || checked["final"]["travel_mm"] != 2690
+    {
+        return Err(format!("Walking check diverged: {result}"));
+    }
+    println!("{result}");
+    Ok(())
+}
+
+#[cfg(test)]
+mod walk_tests {
+    use super::*;
+    use glam::Mat3;
+
+    #[test]
+    fn walk_shoot_cross_stop_and_reset() {
+        walk_check(&scene()).unwrap();
+    }
+
+    #[test]
+    fn exact_endpoint_stays_blocked_without_creeping() {
+        let scene = scene();
+        let world = scene.spawn();
+        let sweep = |pos, delta| world.walk_capsule(pos, delta, PLAYER_HEIGHT, PLAYER_RADIUS);
+        let (p, hit) = sweep(Vec3::Z * 1.31, -Vec3::Z);
+        assert_eq!(hit, scene.index("board"));
+        assert_eq!(sweep(p, -Vec3::Z), (p, hit));
+        assert_eq!(sweep(p, Vec3::X * 0.1).1, None);
+        assert_eq!(sweep(p, Vec3::Z).1, None);
+    }
+
+    #[test]
+    fn bore_alone_does_not_clear_a_body_sized_path() {
+        let scene = scene();
+        let mut g = session(&scene);
+        g.split_work = None;
+        for tick in 1..=120 {
+            g.step(Input {
+                forward: true,
+                fire: tick == 10,
+                ..Input::default()
+            });
+        }
+        assert_eq!(scene.id(g.world.impacts()[0].member), "board");
+        assert!(g.world.failures().is_empty());
+        assert_eq!(g.blocker(), Some("board"));
+        assert!((g.pose.eye.z - 0.31).abs() < 1e-5);
+        g.step(Input {
+            back: true,
+            ..Input::default()
+        });
+        assert_eq!(g.blocker(), None);
+        assert!(g.pose.eye.z > 0.34);
+    }
+
+    #[test]
+    fn fast_diagonal_slides_along_a_rotated_board_and_can_go_round() {
+        let rotation = Mat3::from_rotation_y(0.65);
+        let origin = Vec3::new(4., 0., -2.);
+        let scene = scene().placed(origin, rotation, 1);
+        let world = scene.spawn();
+        let start = origin + rotation * Vec3::Z * 3.;
+        let (stop, id) = world.walk_capsule(
+            start,
+            rotation * Vec3::new(0.5, 0., -10.),
+            PLAYER_HEIGHT,
+            PLAYER_RADIUS,
+        );
+        assert_eq!(id, scene.index("board"));
+        assert!(stop.abs_diff_eq(origin + rotation * Vec3::new(0.5, 0., 0.31), 1e-5));
+        let (side, _) = world.walk_capsule(stop, rotation * Vec3::X, PLAYER_HEIGHT, PLAYER_RADIUS);
+        let (past, id) =
+            world.walk_capsule(side, -rotation.z_axis * 2., PLAYER_HEIGHT, PLAYER_RADIUS);
+        assert_eq!(id, None);
+        assert!((past - side).abs_diff_eq(-rotation.z_axis * 2., 1e-5));
+    }
+
+    #[test]
+    fn opening_is_local_and_works_from_both_sides() {
+        let scene = scene();
+        let mut a = scene.spawn();
+        let b = scene.spawn();
+        let cross = |world: &Instance| {
+            world.walk_capsule(-Vec3::Z, Vec3::Z * 2., PLAYER_HEIGHT, PLAYER_RADIUS)
+        };
+        a.release(&[scene.index("board").unwrap()]);
+        assert_eq!(cross(&a), (Vec3::Z, None));
+        let (position, id) = cross(&b);
+        assert_eq!(id, scene.index("board"));
+        assert!((position.z + 0.31).abs() < 1e-5);
+    }
+}
