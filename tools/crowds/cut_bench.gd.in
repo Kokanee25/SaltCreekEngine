@@ -1,0 +1,113 @@
+extends SceneTree
+
+var native := ClassDB.instantiate(&"FightPlanes") as RefCounted
+
+
+func _init() -> void:
+	var args := OS.get_cmdline_user_args()
+	var folder := args[0]
+	var count := 0
+	var files := DirAccess.get_files_at(folder)
+	for file in files:
+		if not file.ends_with(".cut"):
+			continue
+		var record: Array = FileAccess.open(folder.path_join(file), FileAccess.READ).get_var()
+		if not compare(record, count):
+			printerr("Failed cut ", count + 1)
+			quit(1)
+			return
+		count += 1
+	if not check_channels():
+		printerr("Synthetic channel mismatch")
+		quit(1)
+		return
+	print("PASS cuts ", count)
+	quit(0 if count else 1)
+
+
+func compare(data: Array, index: int) -> bool:
+	var arrays: Array = data[0]
+	var fmt: int = data[1]
+	var xf: Transform3D = data[2]
+	var boxes: Array[AABB] = []
+	boxes.assign(data[3])
+	var cell: Vector3 = data[4]
+	var size: Vector3 = data[5]
+	var masks: Dictionary = data[6]
+	var history: Array = data[7]
+	var layer: bool = data[8]
+	var gold: PackedByteArray = data[9]
+	var voxel: RefCounted
+	if not history.is_empty():
+		voxel = ClassDB.instantiate(&"VoxelMember") as RefCounted
+		voxel.callv(&"setup", history[0])
+		for hit in range(1, history.size()):
+			voxel.callv(&"carve", history[hit])
+		if voxel.cell_size() != cell:
+			printerr("Voxel setup mismatch")
+			return false
+	var times := [[], []]
+	var output: Array
+	for attempt in 3:
+		for step in 2:
+			var arm := (index + attempt + step) % 2
+			var start := Time.get_ticks_usec()
+			if arm == 0:
+				output = _cut_surface(arrays, fmt, xf, boxes, cell, size, masks, voxel, layer)
+			else:
+				output = native.cut(arrays, fmt, xf, boxes, cell, size, masks, voxel, layer)
+			times[arm].append(Time.get_ticks_usec() - start)
+			if var_to_bytes(output) != gold:
+				printerr("Mismatch arm ", arm, " attempt ", attempt)
+				var reference: Array = bytes_to_var(gold)
+				for k in mini(output.size(), reference.size()):
+					if var_to_bytes(output[k]) != var_to_bytes(reference[k]):
+						printerr("slot ", k, " lengths ", reference[k].size(), " vs ", output[k].size())
+						for j in mini(output[k].size(), reference[k].size()):
+							if var_to_bytes(output[k][j]) != var_to_bytes(reference[k][j]):
+								printerr("first difference ", j, " ", reference[k][j], " vs ", output[k][j])
+								break
+				return false
+			output = []
+	var expected: Array = bytes_to_var(gold)
+	print("CUT ", JSON.stringify({"us": times, "hits": maxi(0, history.size() - 1), "layer": layer,
+			"in": arrays[Mesh.ARRAY_VERTEX].size(), "bytes": gold.size(),
+			"out": 0 if expected.is_empty() else expected[Mesh.ARRAY_VERTEX].size()}))
+	return true
+
+
+# Extra, untimed coverage for channels that a random shot can easily miss.
+func check_channels() -> bool:
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(-0.316, 0.216, 0.154),
+			Vector3(0.4, -0.397, -0.3), Vector3(0.4, 0.491, 0.2)])
+	a[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3(-0.3, 0.45, 0.776),
+			Vector3(0.986, -0.47, 0.3), Vector3(0.4, 0.49, -0.2)])
+	a[Mesh.ARRAY_COLOR] = PackedColorArray([Color.RED, Color.BLUE, Color.GREEN])
+	for slot: int in [Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
+		a[slot] = PackedVector2Array([Vector2.ZERO, Vector2.RIGHT, Vector2.DOWN])
+	var fmt := 0
+	for j in range(-1, 4):
+		var values := PackedFloat32Array()
+		var width := 4 if j < 0 else j + 1
+		for i in 3 * width:
+			values.append(sin(i * 0.01))
+		if j < 0:
+			a[Mesh.ARRAY_TANGENT] = values
+		else:
+			a[Mesh.ARRAY_CUSTOM0 + j] = values
+			fmt |= (Mesh.ARRAY_CUSTOM_R_FLOAT + j) << (Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT + j * Mesh.ARRAY_FORMAT_CUSTOM_BITS)
+	var xf := Transform3D(Basis.from_euler(Vector3(0.12, -0.45, 0.65)), Vector3(0.01, 0.02, -0.03))
+	var boxes: Array[AABB] = [AABB(Vector3(-0.3, -0.23, -0.35), Vector3(0.5, 0.58, 0.7))]
+	var masks := {}
+	var pixels := PackedByteArray()
+	pixels.resize(100)
+	for f in 6:
+		masks[f] = [0, 0, 10, 10, pixels]
+	for overlay: bool in [false, true]:
+		var ref := _cut_surface(a, fmt, xf, boxes, Vector3.ONE * 0.1, Vector3.ONE, masks, null, overlay)
+		var got: Array = native.cut(a, fmt, xf, boxes, Vector3.ONE * 0.1, Vector3.ONE, masks, null, overlay)
+		if ref.is_empty() or var_to_bytes(ref) != var_to_bytes(got):
+			return false
+	return true

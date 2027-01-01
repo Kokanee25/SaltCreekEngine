@@ -18,4 +18,4 @@ path = "../tools/crowds/src/memory.rs"
 
 [[test]]
 name = "fight_planes"
-path = "../tools/crowds/src/planes.rs"
+path = "../tools/crowds/geometry_tests.rs"

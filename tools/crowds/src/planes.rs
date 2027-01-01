@@ -1,6 +1,12 @@
 //! Split an indexed surface by an ordered batch of axis-aligned planes.
-//! Keep plane selection, material handling and the voxel test in the game.
-use std::collections::HashMap;
+//! Shared by the split-only baseline and the complete surface operation.
+// For a given plane there are few crossings per vertex. Index these
+// short adjacency lists by the first endpoint, preserving distinct UV seams.
+struct Edge {
+    end: usize,
+    vertex: i32,
+    previous: Option<usize>,
+}
 
 pub struct Surface {
     pub points: Vec<[f32; 3]>,
@@ -11,6 +17,7 @@ pub struct Surface {
 
 impl Surface {
     pub fn split(&mut self, planes: &[f64]) -> Result<(), &'static str> {
+        let (slices, extra) = planes.as_chunks::<2>();
         if self.stride == 0
             || self.points.len().checked_mul(self.stride) != Some(self.channels.len())
             || self.indices.len() % 3 != 0
@@ -18,19 +25,22 @@ impl Surface {
                 .indices
                 .iter()
                 .any(|&i| i as usize >= self.points.len())
-            || planes.len() % 2 != 0
-            || planes
-                .chunks_exact(2)
+            || !extra.is_empty()
+            || slices
+                .iter()
                 .any(|p| !matches!(p[0], 0.0 | 1.0 | 2.0) || !p[1].is_finite())
         {
             return Err("invalid surface or planes");
         }
 
-        let mut vertices = HashMap::new();
+        let mut heads = Vec::new();
+        let mut edges: Vec<Edge> = Vec::new();
         let mut distance = Vec::new();
         let mut next = Vec::new();
-        for plane in planes.chunks_exact(2) {
-            vertices.clear();
+        for plane in slices {
+            heads.clear();
+            heads.resize(self.points.len(), None::<usize>);
+            edges.clear();
             distance.clear();
             let axis = plane[0] as usize;
             distance.extend(self.points.iter().map(|v| {
@@ -47,11 +57,21 @@ impl Surface {
                 if self.points[i] > self.points[j] {
                     std::mem::swap(&mut i, &mut j);
                 }
-                if let Some(&id) = vertices.get(&(i, j)) {
-                    return Ok(id);
+                let mut link = heads[i];
+                while let Some(index) = link {
+                    let edge = &edges[index];
+                    if edge.end == j {
+                        return Ok(edge.vertex);
+                    }
+                    link = edge.previous;
                 }
                 let id = i32::try_from(self.points.len()).map_err(|_| "too many vertices")?;
-                vertices.insert((i, j), id);
+                let previous = heads[i].replace(edges.len());
+                edges.push(Edge {
+                    end: j,
+                    vertex: id,
+                    previous,
+                });
                 let left = f64::from(distance[i]);
                 let fraction = left / (left - f64::from(distance[j]));
                 // Vector3 uses single precision. Scalar GDScript interpolation
@@ -60,21 +80,28 @@ impl Surface {
                     let start = self.points[i][k];
                     start + (self.points[j][k] - start) * fraction as f32
                 }));
-                for k in 0..self.stride {
-                    let start = f64::from(self.channels[i * self.stride + k]);
-                    let end = f64::from(self.channels[j * self.stride + k]);
-                    self.channels
-                        .push((start + fraction * (end - start)) as f32);
+                let stride = self.stride;
+                let out = self.channels.len();
+                self.channels.resize(out + stride, 0.);
+                let (src, dst) = self.channels.split_at_mut(out);
+                let left = &src[i * stride..][..stride];
+                let right = &src[j * stride..][..stride];
+                for k in 0..stride {
+                    let start = f64::from(left[k]);
+                    dst[k] = (start + fraction * (f64::from(right[k]) - start)) as f32;
                 }
                 Ok(id)
             };
             next.clear();
-            for tri in self.indices.chunks_exact(3) {
+            let mut uncut_start = 0;
+            for (t, tri) in self.indices.as_chunks::<3>().0.iter().enumerate() {
                 let side: [f32; 3] = std::array::from_fn(|k| distance[tri[k] as usize]);
                 if side.iter().all(|&d| d >= 0.) || side.iter().all(|&d| d <= 0.) {
-                    next.extend_from_slice(tri);
                     continue;
                 }
+                // Copy consecutive unaffected triangles as one slice.
+                next.extend_from_slice(&self.indices[uncut_start..t * 3]);
+                uncut_start = t * 3 + 3;
                 // Rotate cyclically so the edge opposite the pivot has a
                 // consistent diagonal. Preserve winding and emission order.
                 let pivot = side.iter().position(|&d| d == 0.).unwrap_or_else(|| {
@@ -91,7 +118,10 @@ impl Surface {
                     next.extend_from_slice(&[a, first, second, first, b, c, first, c, second]);
                 }
             }
-            std::mem::swap(&mut next, &mut self.indices);
+            if uncut_start > 0 {
+                next.extend_from_slice(&self.indices[uncut_start..]);
+                std::mem::swap(&mut next, &mut self.indices);
+            }
         }
         Ok(())
     }

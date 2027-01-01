@@ -157,7 +157,7 @@ Track individual rounds, loading, recoil, travel, penetration, ricochet and cove
 
 **Planned** · Uses 01, 03, 08 and 12–13
 
-The separate [crowd lab](../tools/crowds/README.md) has measured batched visual memory against Western using synthetic sight lines. The [saloon B profile](../tools/crowds/FIGHTS.md) puts movement and hit processing ahead of further senses work. The Rust cut experiment matched all 16 sampled surfaces. Verify blocked movement live and repeat the full nightly gate with the cut change alone. Live sight, hearing, event callbacks and the whole-person budget still need verification.
+The separate [crowd lab](../tools/crowds/README.md) has measured batched visual memory against Western using synthetic sight lines. The [saloon B profile](../tools/crowds/FIGHTS.md) puts movement and hit processing ahead of further senses work. The first split experiment matched 16 surfaces. [Complete surface cuts](../tools/crowds/CUTS.md) now test a 3 ms budget with live-captured mesh and voxel inputs. Verify the full nightly gate with the cut change alone. Western owns blocked movement. Live sight, hearing, event callbacks and the whole-person budget still need verification.
 
 Connect sight and hearing to light, walls and openings. Update routes for doors, debris, crowds and horses. Model needs, routines, the calendar, fear, intoxication, group tactics, relationships, knowledge sources, witnesses, news and law enforcement.
 

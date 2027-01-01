@@ -135,7 +135,10 @@ def main():
     parser.add_argument("western", type=Path)
     parser.add_argument("scratch", type=Path)
     parser.add_argument("--raw-texture", action="store_true", help="Skip GPU texture compression in the headless copy")
-    parser.add_argument("--paired-surfaces", action="store_true",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--capture-surfaces", action="store_true",
+                      help="Only capture complete Western cuts to GF_SURFACES for offline comparison")
+    mode.add_argument("--paired-surfaces", action="store_true",
                         help="Build and include the experimental Rust surface splitter")
     args = parser.parse_args()
     ref = args.western.resolve()
@@ -162,6 +165,10 @@ def main():
                 asset.write_text(content.replace("compress/mode=2", "compress/mode=3"), encoding="utf8")
     for name in ("project.godot", "icon.svg", "icon.svg.import"):
         shutil.copy(ref / name, args.scratch)
+    if args.capture_surfaces:
+        from capture_surfaces import apply_capture
+        apply_capture(ref, args.scratch, REV)
+        return
     apply_probes(ref, args.scratch)
     if args.paired_surfaces:
         install_extension(args.scratch)

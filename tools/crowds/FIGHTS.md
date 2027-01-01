@@ -1,5 +1,7 @@
 # Saloon B · What stalls the fight?
 
+The [complete Rust surface test](CUTS.md) follows up on the split-only experiment below. Western tracks movement separately in [#2334](https://github.com/Kokanee25/Western/issues/2334).
+
 ## Seven nights in Western
 
 Western runs 12 **fights**. Each starts in the valley's Occidental at night with a revolver, variant D, all fixes, three tactics and four seeds. The recorded room cast has 18 names in the December 31 cover 1 fight, plus the gang and player. This differs from the separate night crowd benchmark. Keep the 60-person sight experiment independent.

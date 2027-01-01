@@ -1,4 +1,4 @@
-//! Godot adapter for a single observer. The host owns nodes and emits signals.
+//! Godot adapters for observer memory and fight damage geometry.
 use godot::prelude::*;
 mod memory;
 
@@ -90,7 +90,9 @@ impl SightBatch {
     }
 }
 
+mod cut;
 mod planes;
+mod surface;
 
 #[derive(GodotClass)]
 #[class(base=RefCounted, init)]
@@ -98,6 +100,28 @@ struct FightPlanes;
 
 #[godot_api]
 impl FightPlanes {
+    #[func]
+    #[allow(clippy::too_many_arguments)]
+    fn cut(
+        &self,
+        arrays: VarArray,
+        format: i64,
+        xf: Transform3D,
+        boxes: Array<Aabb>,
+        cell: Vector3,
+        size: Vector3,
+        masks: VarDictionary,
+        voxels: Option<Gd<Object>>,
+        layer: bool,
+    ) -> VarArray {
+        surface::cut(arrays, format, xf, boxes, cell, size, masks, voxels, layer).unwrap_or_else(
+            |reason| {
+                godot_error!("Rejected cut: {reason}");
+                VarArray::new()
+            },
+        )
+    }
+
     #[func]
     fn split(
         &self,
