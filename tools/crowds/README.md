@@ -41,4 +41,4 @@ The first command runs the portable tests for order, identity, loss, forgetting,
 
 Hold for a live comparison. The two implementations emit the same event sequence in this fixture. Western emits within its row loop, while Rust finishes the batch before the host emits events. A callback that reads another target or changes the scene could observe a difference. Test those callbacks, moving targets between observers, removal, hearing and the cost of brain queries before considering adoption.
 
-Next replay a real saloon B fight with the actual observer schedule, line results and state consumers. Measure the full people cost and smooth runs out of 12 separately from the [60-person budget](https://github.com/Kokanee25/Western/issues/1784). The targets remain at least nine smooth fights and people under 4 ms on the intended hardware.
+The [saloon B fight profile](FIGHTS.md) tracks the separate goal of nine smooth fights out of twelve. Keep this sight batch for the larger crowd and measure the full people cost against the [4 ms budget](https://github.com/Kokanee25/Western/issues/1784) separately. Hearing and reactions remain on hold.

@@ -49,6 +49,8 @@ jobs:
           /usr/bin/python3 -m unittest discover -s tools/occidental/counter
           /usr/bin/python3 -m unittest discover -s tools/occidental/irradiance
           /usr/bin/python3 -m unittest discover -s tools/occidental/calibration
+      - name: Test crowd lab analysis
+        run: python -m unittest discover -s tools/crowds
       - name: Test, package and smoke test the extracted build
         shell: bash
         run: |

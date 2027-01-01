@@ -1,0 +1,68 @@
+# Saloon B · What stalls the fight?
+
+## Seven nights in Western
+
+Western runs 12 **fights**. Each starts in the valley's Occidental at night with a revolver, variant D, all fixes, three tactics and four seeds. The recorded room cast has 18 names in the December 31 cover 1 fight, plus the gang and player. This differs from the separate night crowd benchmark. Keep the 60-person sight experiment independent.
+
+The [nightly workflow](https://github.com/Kokanee25/Western/blob/702f43121743cfdade7d721af5e282e5e99cd4e1/.github/workflows/nightly.yml) uses one headless job with wall-clock budgets, 60 fixed ticks/s and a yardstick before each fight. [Western's judge](https://github.com/Kokanee25/Western/blob/702f43121743cfdade7d721af5e282e5e99cd4e1/experiments/gunfight_lab/gate.py) takes the median of the 12 yardsticks and multiplies 43.077 ms by that median divided by 9.36 ms. It scores the measured game part of each of the eight longest wall frames. A fight can also fail if all eight wall times exceed the threshold and hide a possible slower game frame. Passing requires 9/12.
+
+| Nightly on main | Revision | Gate ms | Passed | Leading timers on over-budget frames |
+| --- | --- | ---: | ---: | --- |
+| [Dec 26](https://github.com/Kokanee25/Western/actions/runs/51969920800) | d9d0afc9 | 45.66 | 9 | player 2, voxels 1 |
+| [Dec 27](https://github.com/Kokanee25/Western/actions/runs/52135774316) | 18877bb3 | 48.21 | 11 | player 7 |
+| [Dec 28](https://github.com/Kokanee25/Western/actions/runs/52374697867) | ba70bdb3 | 60.08 | 8 | player 6, ballistics 2, voxels 1 |
+| [Dec 29](https://github.com/Kokanee25/Western/actions/runs/52572934847) | fd84c1d2 | 37.47 | 7 | player 2, ballistics 3, moments 2, settle queue 1 |
+| [Dec 30](https://github.com/Kokanee25/Western/actions/runs/52797748550) | 8bc61cf7 | 60.15 | 12 | none |
+| [Dec 31](https://github.com/Kokanee25/Western/actions/runs/53006472691/job/164125377968) | 6213905a | 48.37 | 7 | player 4, voxels 2, ballistics 1 |
+| [Jan 1](https://github.com/Kokanee25/Western/actions/runs/53173247838/job/164660000672) | 702f4312 | 60.02 | 10 | player 1, voxels 1 |
+
+The **player** timer led 22 of 36 over-budget frames across 84 fights. Twenty came from cover seed 1 and two from cover seed 3. The timer combines movement, wounds and active brawling. Neither the timer nor a nearby line of dialogue can identify the cause on its own. Different machines, revisions and wall-clock decisions rule out treating these nights as paired trials.
+
+On those 36 frames, the body timer appeared in the top eight every time and peaked at 4.14 ms. The physics step peaked at 2.42 ms. Senses appeared 29 times and peaked at 2.83 ms in those samples. No separate speech or pose timer led a failure. The frame lists alone cannot rule out work nested under another timer. The single largest timer was voxels at 135.64 ms on December 28. The player led more frames and accounted for the largest sum of frame overruns grouped by leader.
+
+On December 31 (GitHub Linux, four AMD EPYC 9V74 cores) four player spikes of 41.31–59.21 ms all belonged to **one** failed fight. The other failures were cover 3 and push 3 (voxels led), cover 4 (ballistics led), and hold 3 (all eight frames above the wall threshold, none above it for measured game work). Even removing every player spike could recover at most one of the two missing passes. January 1 used four Intel Xeon Platinum 8573C cores. Its 10/12 was already on Western before this experiment.
+
+Run `python3 tools/crowds/fight_report.py WESTERN ARCHIVE.zip ...` on the original `saloon-b-fights` artifacts. It calls the trusted checkout's gate directly and rejects incomplete matrices. Timers can overlap and idle work can straddle frame boundaries. The leading timer is an investigation lead. The excess printed beside it is the frame's excess, normalized by the machine scale.
+
+## Local cover seed 1
+
+The lab ran the actual gunfight scene twice to completion in a private copy of Western 8cafb09. Both runs used Godot 4.7.2 headless, the release Rust plugin and its stock Jolt physics on Debian 13, AMD EPYC 9V74, five vCPUs with a four-CPU quota. Rust 1.101.0. These were the first complete runs with assets and scripts present. Discard earlier setup attempts with missing resources. The second run included substantial concurrent slowdowns across independent timers. Changing wall-clock budgets can change outcomes even with the same seed.
+
+| Run | End | Yardstick | Player peak | Voxel peak (cut) | Ballistics peak (hit person) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Dead at 10.58 s | 22.90 | 22.80 | 80.66 (69.53) | 62.84 (48.73) |
+| 2 | Down at 56.03 s | 24.59 | 285.65 | 140.00 (137.05) | 93.90 (75.64) |
+
+All costs in ms. Columns show independent maxima. In the shorter fight the player peak included 21.96 ms of wounds. In the longer one, at 49.83 s, the wall frame took 663.55 ms. Locomotion took 212.07 ms including 109.82 ms in move-and-slide, and wounds another 73.57 ms. No active brawl led those frames. The recorded player peaks have different causes. One search for a gap took 1.21 ms at 7.27 s on run 2. The first run had pairing enabled for gap searches but never invoked one. Wall time alone cannot separate scheduling delays from CPU work.
+
+On the better run the largest of these spikes came from cutting the surface of a shot member. That work also dominated the second run's peak voxel frame. This is the first target. The first through-person shot at 0.92 s was expensive on both runs too.
+
+## Reproduce the local profile
+
+Use a complete Linux checkout of [Western 8cafb09](https://github.com/Kokanee25/Western/commit/8cafb09274b901e1621c2ffdf05d8d38a1af7eaa), Godot 4.7.2, Python 3.10+ and the matching release plugin in `addons/saltcreek_native/bin`. Use a new private scratch directory outside both repositories. Keep its game files, logs and individual records local.
+
+```sh
+lab="$PWD/tools/crowds"
+python3 "$lab/fight_probe.py" "$western" "$scratch" --raw-texture
+cd "$scratch"
+godot --headless --import
+export GODOT=godot
+set -- --scenarios=saloon_b --hours=night --weapons=revolver --styles=cover \
+  --variant=D --seeds=1 --fixes=all --jobs=1 --wallclock --yardstick
+python3 experiments/gunfight_lab/run.py "$@" --out=build/control
+python3 "$lab/profile_report.py" build/control
+
+# Use another fresh scratch directory for paired trials.
+python3 "$lab/fight_probe.py" "$western" "$paired" --raw-texture --paired-surfaces
+cd "$paired"
+godot --headless --import
+python3 "$lab/gap_cases.py" "$dec31_archive" "$paired"
+mkdir planes
+GF_CAPTURE_SPLITS="$PWD/planes" GF_GAP_TRIAL=paired python3 experiments/gunfight_lab/run.py "$@" --out=build/pairs
+python3 "$lab/profile_report.py" build/pairs --require surface --require reconstructed
+python3 "$lab/split_replay.py" "$western" planes
+```
+
+The runner reuses existing results, so choose fresh output directories each time. The probe script verifies the source lines against the pinned commit, adds nested timers to the scratch copy and leaves Western untouched. The headless test used uncompressed texture imports for GPU-compressed assets to avoid mobile texture encoding. Omit `--raw-texture` for the original import settings.
+
+The control logs a frame when player, voxels or ballistics costs at least 2 ms. Nested timers are inclusive. Read the breakdown of a single frame, never the sum of parent and child. In paired mode each search repeats three times per arm inside one physics callback, alternating order. The comparison restores the initial wall normal and direction before every search, compares path coordinates, chosen side and final normal as bytes, checks query counts and returns the first reference result. Use the lowest time in each arm at each position. The extra searches inflate wall times, so these frames cannot be scored as normal gameplay.

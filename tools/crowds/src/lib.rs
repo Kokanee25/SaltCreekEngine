@@ -89,3 +89,47 @@ impl SightBatch {
         )
     }
 }
+
+mod planes;
+
+#[derive(GodotClass)]
+#[class(base=RefCounted, init)]
+struct FightPlanes;
+
+#[godot_api]
+impl FightPlanes {
+    #[func]
+    fn split(
+        &self,
+        indices: PackedInt32Array,
+        positions: PackedVector3Array,
+        channels: PackedFloat32Array,
+        stride: i64,
+        planes: PackedFloat64Array,
+    ) -> VarArray {
+        let mut mesh = planes::Surface {
+            indices: indices.as_slice().to_vec(),
+            points: positions
+                .as_slice()
+                .iter()
+                .map(|v| [v.x, v.y, v.z])
+                .collect(),
+            channels: channels.as_slice().to_vec(),
+            stride: stride as usize,
+        };
+        if let Err(reason) = mesh.split(planes.as_slice()) {
+            godot_error!("Rejected plane batch: {reason}");
+            return VarArray::new();
+        }
+        let vertices: PackedVector3Array = mesh
+            .points
+            .into_iter()
+            .map(|[x, y, z]| Vector3::new(x, y, z))
+            .collect();
+        varray![
+            &PackedInt32Array::from(mesh.indices.as_slice()),
+            &vertices,
+            &PackedFloat32Array::from(mesh.channels.as_slice())
+        ]
+    }
+}

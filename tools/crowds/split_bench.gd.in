@@ -1,0 +1,47 @@
+extends SceneTree
+
+var native := ClassDB.instantiate(&"FightPlanes") as RefCounted
+
+
+func _init() -> void:
+	var folder := OS.get_cmdline_user_args()[0]
+	var batches := 0
+	for file in DirAccess.get_files_at(folder):
+		if not file.ends_with(".bin"):
+			continue
+		var data: Array = FileAccess.open(folder.path_join(file), FileAccess.READ).get_var()
+		var planes: PackedFloat64Array = data[1]
+		var answer: Array = bytes_to_var(data[2])
+		var times := [[], []]
+		for attempt in 3:
+			for step in 2:
+				var arm := (batches + attempt + step) % 2
+				# Both arms get fresh, independent arrays before the timer.
+				var args: Array = bytes_to_var(data[0])
+				var work := _Work.new()
+				var idx: PackedInt32Array = args[0]
+				work.pm = args[1]
+				work.rows = args[2]
+				work.stride = args[3]
+				args.clear()
+				var actual: Array
+				var begin := Time.get_ticks_usec()
+				if arm == 0:
+					for i in range(0, planes.size(), 2):
+						idx = _split(idx, work, int(planes[i]), planes[i + 1])
+					actual = [idx, work.pm, work.rows]
+				else:
+					actual = native.split(idx, work.pm, work.rows, work.stride, planes)
+				times[arm].append(Time.get_ticks_usec() - begin)
+				if var_to_bytes(actual) != data[2]:
+					for k in 3:
+						if var_to_bytes(actual[k]) != var_to_bytes(answer[k]):
+							printerr("Mismatch ", file, " arm ", arm, " slot ", k,
+									" lengths ", actual[k].size(), " ", answer[k].size())
+					quit(1)
+					return
+		batches += 1
+		print("BATCH ", JSON.stringify({"us": times, "planes": planes.size() / 2,
+				"indices": answer[0].size(), "vertices": answer[1].size(), "channels": answer[2].size()}))
+	print("PASS batches ", batches)
+	quit(0 if batches else 1)

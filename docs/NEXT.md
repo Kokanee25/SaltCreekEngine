@@ -19,7 +19,8 @@ Work down the list in order on one active branch. Check a box only with a linked
 Separate branch `chatgpt/crowd-senses`. Keep Western read-only and the lighting work separate.
 
 - [x] **Visual memory control.** [Results and reproduction](../tools/crowds/README.md) at [eb1b8b2](https://github.com/Kokanee25/SaltCreekEngine/commit/eb1b8b284b7c58072958ec16a063058f51b83eed) matched Western 702f431 on 631,584 state comparisons and 31,984 signals. On the EPYC cloud VM, ten looks among 60 people went from 2.046 to 0.570 ms using synthetic sight lines.
-- [ ] **Next crowd test.** Replay saloon B with real sight lines, callbacks, hearing and brain queries. Check the 9/12 fight goal and measure the full people budget separately. [Western #1784](https://github.com/Kokanee25/Western/issues/1784) remains open.
+- [x] **Profile saloon B.** [Seven nights and local probes](../tools/crowds/FIGHTS.md) cover 84 fights. Player led 22 of 36 measured overruns. In two local runs of Western 8cafb09, mesh cutting took 69.5 and 137.1 ms in the worst voxel updates.
+- [ ] **Next crowd test.** Verify the largest repeatable fight costs on identical inputs before tackling hearing and reactions. Check the 9/12 fight goal and measure the full people budget separately. [Western #1784](https://github.com/Kokanee25/Western/issues/1784) remains open.
 
 ## Godot lighting lab
 

@@ -1,0 +1,81 @@
+
+# Appended only to the private, instrumented lab copy. Nothing persists across searches.
+var lab_reuse := false
+var lab_contacts := {}
+var lab_reads := 0
+var lab_calls := 0
+var lab_mode := OS.get_environment("GF_GAP_TRIAL")
+
+
+func lab_exclusions(xf: Transform3D, men: bool) -> Array[RID]:
+	lab_calls += 1
+	if not lab_reuse or not men:
+		lab_reads += 1
+		return _touching(xf, men)
+	if not lab_contacts.has(xf):
+		lab_reads += 1
+		lab_contacts[xf] = _touching(xf, true)
+	# The caller appends extra bodies hit on its own sweep. Never share those.
+	var saved: Array[RID] = lab_contacts[xf]
+	return saved.duplicate()
+
+
+func _gap_spot(way: Vector3, skip := 0.0) -> Array[Vector3]:
+	if lab_mode != "paired":
+		lab_reuse = lab_mode == "reuse"
+		var answer := lab_search(way, skip)
+		lab_contacts.clear()
+		lab_reuse = false
+		return answer
+	var original_side := _gap_sgn
+	var original_normal := _hit_n
+	var results := []
+	var timings := [[], []]
+	var reads := [0, 0]
+	var calls := [0, 0]
+	# Alternate order at the exact same pose in one physics callback.
+	for repeat in 3:
+		for turn in 2:
+			var arm := (repeat + turn) % 2
+			_gap_sgn = original_side
+			_hit_n = original_normal
+			lab_calls = 0
+			lab_reads = 0
+			lab_reuse = arm == 1
+			var begin := Time.get_ticks_usec()
+			var route := lab_search(way, skip)
+			lab_contacts.clear()
+			timings[arm].append(Time.get_ticks_usec() - begin)
+			lab_reuse = false
+			reads[arm] = lab_reads
+			calls[arm] = lab_calls
+			results.append([route, _gap_sgn, _hit_n])
+	var matched: bool = calls[0] == calls[1]
+	for result in results:
+		if var_to_bytes(result) != var_to_bytes(results[0]):
+			matched = false
+	print("GAP_PAIR ", JSON.stringify({"us": timings, "calls": calls, "reads": reads,
+			"reconstructed": lab_from != Vector3.INF, "matched": matched, "legs": results[0][0].size(), "wide": _gap_most > 1.0}))
+	_gap_sgn = results[0][1]
+	_hit_n = results[0][2]
+	return results[0][0]
+
+
+var lab_from := Vector3.INF
+
+
+func lab_cases(path: String) -> void:
+	var before := [_gap_most, _gap_sgn, _hit_n, lab_mode]
+	lab_mode = "paired"
+	var points: Array = JSON.parse_string(FileAccess.get_file_as_string(path))
+	for point: Array in points:
+		lab_from = Vector3(point[0], player.global_position.y, point[1])
+		for width: float in [0.0, 1.35]:
+			_gap_most = width
+			for angle: float in [-0.25, 0.0, 0.25]:
+				_gap_spot(Vector3.LEFT.rotated(Vector3.UP, angle))
+	lab_from = Vector3.INF
+	_gap_most = before[0]
+	_gap_sgn = before[1]
+	_hit_n = before[2]
+	lab_mode = before[3]

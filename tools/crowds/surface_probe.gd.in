@@ -1,0 +1,40 @@
+
+# Compare the actual channels before the engine uploads a mesh.
+static var lab_native: RefCounted
+static var lab_turn := 0
+static var lab_capture := false
+
+
+static func _cut_surface(arrays: Array, fmt: int, xf: Transform3D, boxes: Array[AABB], cell: Vector3,
+		size: Vector3, masks: Dictionary, voxels: Object, layer := false) -> Array:
+	if not Prof.on or not ClassDB.class_exists(&"FightPlanes"):
+		lab_capture = true
+		var output := lab_surface(arrays, fmt, xf, boxes, cell, size, masks, voxels, layer, false)
+		lab_capture = false
+		return output
+	if lab_native == null:
+		lab_native = ClassDB.instantiate(&"FightPlanes") as RefCounted
+	var times := [[], []]
+	var expected := PackedByteArray()
+	var answer := []
+	var same := true
+	for attempt in 3:
+		for turn in 2:
+			var arm := (lab_turn + attempt + turn) % 2
+			var begin := Time.get_ticks_usec()
+			var actual := lab_surface(arrays, fmt, xf, boxes, cell, size, masks, voxels, layer, arm == 1)
+			times[arm].append(Time.get_ticks_usec() - begin)
+			var encoded := var_to_bytes(actual)
+			if expected.is_empty():
+				expected = encoded
+			if encoded != expected:
+				same = false
+			if attempt == 0 and arm == 0:
+				answer = actual
+	lab_turn += 1
+	print("SURFACE_PAIR ", JSON.stringify({"us": times, "matched": same}))
+	if OS.get_environment("GF_CAPTURE_SPLITS") != "":
+		lab_capture = true
+		lab_surface(arrays, fmt, xf, boxes, cell, size, masks, voxels, layer, false)
+		lab_capture = false
+	return answer
