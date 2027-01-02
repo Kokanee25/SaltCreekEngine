@@ -4,7 +4,7 @@ Where each lab stands, kept by the director. SaltCreekEngine is a research lab f
 
 Two labs run: **Lighting** and **Crowds**. Everything else waits for Sean. The task checklist stays in [NEXT.md](NEXT.md).
 
-Last checked: 1 January 2027, against main `a1122eb`, lighting `0389cb2`, crowds `e9308c5`, Western main `8cafb09`.
+Last checked: 1 January 2027, against lighting `4f67faf`, crowds `e9308c5`, Western main `8cafb09`.
 
 ## Rules for every lab
 
@@ -27,31 +27,29 @@ Branch `lighting/occidental-adaptive`, [PR #41](https://github.com/Kokanee25/Sal
 
 Target on the Shadow PC: the whole lighting system within about 4 ms with the room intact, and no frame over about 8 ms when a board breaks.
 
-**Where it stands: gate not started.**
+**Where it stands: the gate build exists; the Shadow PC run is outstanding.** Lighting 11 (`4f67faf`, checks green) compares Western main `8cafb09` (build 9283, RoomLight on) with the same game plus the Lighting 09 lab, over four passes: day and lamplight, each with and without the lab, with two forced board breaks. See the [gate procedure](https://github.com/Kokanee25/SaltCreekEngine/blob/4f67faf133f92cdd78ebe7f556e865961c0ca6a9/tools/occidental/gate/README.md).
 
-| Measure (N100 UHD, light pass only) | Measured | Target (Shadow) |
+| Extra cost of the lab (N100 UHD, 1280 × 720, short run) | Measured | Target (Shadow) |
 | --- | ---: | ---: |
-| Room intact, camera still, median | 82 ms | about 4 ms |
-| Whole route, median | 110 ms | about 4 ms |
-| First view after a board breaks | 150–284 ms | about 8 ms |
+| Room intact, average | 169 ms | about 4 ms |
+| CPU rebuild per board break | 338–377 ms | inside about 8 ms |
+| All lighting work on a break, estimate | 813–835 ms | about 8 ms |
 
-Sources: [ADAPTIVE.md](https://github.com/Kokanee25/SaltCreekEngine/blob/0389cb27f32187e6f66effb69333554d4c787f9b/tools/occidental/sun/ADAPTIVE.md), [DAMAGE.md](https://github.com/Kokanee25/SaltCreekEngine/blob/0389cb27f32187e6f66effb69333554d4c787f9b/tools/occidental/sun/DAMAGE.md).
+What the report leaves out:
 
-What the reports leave out:
+- The CPU rebuild is the new finding and the hard one. It runs on the processor, so the Shadow PC's graphics card does not shrink it. It has to fall about 45 times to fit the break target.
+- "Lamplight" compares Western's lamps with Western's lamps. The lab adds no lamp bounce; at night it only adds its sky response with the sun off. The lab has not yet lit the room by lamp.
+- Two breaks are tested (siding and lining), not the wider breach.
+- The N100 run was 40 frames, with 16 intact frames per arm. It is a diagnostic only.
+- The Lighting 09–10 raw timings are still not in the repo. Seven texture leaks remain at shutdown in both arms.
 
-- Every timing is the N100. There is no Shadow PC number for anything.
-- The timings cover the history, gather and filter passes only, on a 160 × 90 grid. They leave out the draw, reconstruction, upload and the rest of the frame.
-- Only the bounced sunlight is scored. Lamplight has not been done at all, and it is half of Sean's condition.
-- No frame has been compared with Western's own lighting. Every comparison is against the lab's own 512-path reference.
-- The raw timings and errors are not in the repo (no CSV), so the tables cannot be rechecked from GitHub.
-- Lighting 10 was a net loss on its own numbers: 1.8% more GPU time over the route and seven times the tracking memory, for an error change of 0.001494 to 0.001480. Its proposed follow-up (compact tracking) is more tuning and waits behind the gate.
-- Loose debris does not block light, and the wall rebuild pauses the fixture.
+**Last decision (1 January 2027).** Everything frozen until the Shadow report. Timing is read first. The blind picture review is only worth Sean's time if the timing is close.
 
-**Last decision.** Stop tuning. Lighting 11 is the gate and nothing else.
+**Verdict rule, set before the numbers arrive.** Pause the lab if the extra intact cost is over about 8 ms, or any break frame costs over about 16 ms more than Western (twice each target). Continue only if both are within target or close to it.
 
-**Next step.** The Western comparison and the Shadow build. If the Shadow numbers are not near the target, the director recommends pausing the lab.
+**Next step.** Sean runs `Lighting11.exe` on the Shadow PC and sends `Lighting11.json`.
 
-Housekeeping: delete the four merged `lighting/occidental-*` branches and `fix/collapse-parity` (none is ahead of main). The glass, whiskey and counter studies stay parked.
+Housekeeping, still open: delete the four merged `lighting/occidental-*` branches and `fix/collapse-parity` (none is ahead of main). The glass, whiskey and counter studies stay parked.
 
 ## Crowds
 
