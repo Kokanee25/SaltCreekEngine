@@ -29,7 +29,7 @@ Target on the Shadow PC: the whole lighting system within about 4 ms with the ro
 
 **Where it stands: the gate build exists; the Shadow PC run is outstanding.** Lighting 11 (`4f67faf`, checks green) compares Western main `8cafb09` (build 9283, RoomLight on) with the same game plus the Lighting 09 lab, over four passes: day and lamplight, each with and without the lab, with two forced board breaks. See the [gate procedure](https://github.com/Kokanee25/SaltCreekEngine/blob/4f67faf133f92cdd78ebe7f556e865961c0ca6a9/tools/occidental/gate/README.md).
 
-| Extra cost of the lab (N100 UHD, 1280 × 720, short run) | Measured | Target (Shadow) |
+| Extra cost of the lab (mini PC, diagnosis only, not a verdict) | Measured | Target (Shadow) |
 | --- | ---: | ---: |
 | Room intact, average | 169 ms | about 4 ms |
 | CPU rebuild per board break | 338–377 ms | inside about 8 ms |
@@ -37,7 +37,7 @@ Target on the Shadow PC: the whole lighting system within about 4 ms with the ro
 
 What the report leaves out:
 
-- The CPU rebuild is the new finding and the hard one. It runs on the processor, so the Shadow PC's graphics card does not shrink it. It has to fall about 45 times to fit the break target.
+- The mini PC numbers above decide nothing. It is a word-processor-level machine (Sean, 1 January 2027) and is no judge of speed. They only show where the time goes: a rebuild on the processor after each break, as well as the graphics work. The Shadow PC run is the only verdict.
 - "Lamplight" compares Western's lamps with Western's lamps. The lab adds no lamp bounce; at night it only adds its sky response with the sun off. The lab has not yet lit the room by lamp.
 - Two breaks are tested (siding and lining), not the wider breach.
 - The N100 run was 40 frames, with 16 intact frames per arm. It is a diagnostic only.
