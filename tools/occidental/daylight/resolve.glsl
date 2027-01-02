@@ -141,6 +141,8 @@ void main() {
 #else
     if(weight<.0001) return;
 #endif
+    // Running average while the live gate refills the eight probe batches.
+    light*=max(camera.detail.z,1.);
     light/=weight;
     vec4 c=imageLoad(scene,at);
     // Approximate diffuse relighting. Forward+ does not supply a separate

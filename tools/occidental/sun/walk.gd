@@ -2,6 +2,8 @@ extends RefCounted
 ## Lighting 08. The 128-path and offline controls never feed live history.
 const ENTRY := [Vector3(11.46,2.52,1.38),Vector3(2.55,2.4,9.6),72.]
 const CHECKS := [0,7,15,23,35,36,37,38,39,55,63]
+var adaptive := OS.get_environment("OCC_ADAPTIVE")=="1"
+var last := {}
 var ready := false
 var failure := ""
 
@@ -12,11 +14,21 @@ func write_buffer(f, rid: RID, name: String) -> void:
 		return
 	FileAccess.open(name,FileAccess.WRITE).store_buffer(data)
 
-func record(f,base: String,control: bool) -> void:
+func record(f,base: String,control: bool,save: bool) -> void:
 	write_buffer(f,f.samples,base+".bin")
 	write_buffer(f,f.light_buffers[f.temporal_frames%2],base+".history")
+	if adaptive:
+		f.collect()
+		write_buffer(f,f.control_samples,base+".baseline")
+		write_buffer(f,f.control_history[f.temporal_frames%2],base+".prior")
+		if save:
+			var masks: PackedByteArray = f.rd.buffer_get_data(f.paths[f.temporal_frames%2])
+			FileAccess.open(base+".deps",FileAccess.WRITE).store_buffer(masks)
+			last = {"geometry":f.geometry,"sun":f.sun_params,"size":f.sample_size,
+				"camera":f.previous_camera,"paths":masks,
+				"light":f.rd.buffer_get_data(f.light_buffers[f.temporal_frames%2])}
 	if control:
-		# Reuse the same positions only after capturing the 16-ray result.
+		# Reuse the same positions only after capturing the live result.
 		# The next frame replaces these samples from depth before tracing.
 		f.gather_slice(0,f.sample_bytes>>6,false,2)
 		write_buffer(f,f.samples,base+".control")
@@ -36,7 +48,7 @@ func pose(h,key: String,step: int) -> void:
 	h.cam.fov = lerpf(lens,h.cam.fov,t)
 
 func run(h,program: GDScript,path: String,attrs,fixture) -> void:
-	h.report.method = "temporal-v1"
+	h.report.method = "temporal-v2" if adaptive else "temporal-v1"
 	h.report["scenes"] = {}
 	h.report["path"] = []
 	var ss = h.shafts_api.find(h)
@@ -76,16 +88,18 @@ func run(h,program: GDScript,path: String,attrs,fixture) -> void:
 		var energy := Vector3(light.r,light.g,light.b)
 		var direction: Vector3 = (h.b.global_basis.inverse()*source.global_basis.z).normalized()
 		var info: Dictionary = fixture.snapshot(h,dir,direction,energy)
-		# An epoch owns its geometry and both history buffers. On a topology
-		# change start cold, even for receivers that still face the same way.
+		# Lighting 08 always starts cold. Lighting 09 checks the full solid diff.
 		var field = program.new()
 		field.passes = 8
 		field.moving = true
 		field.gather = true
 		field.temporal = true
+		field.adaptive = adaptive
 		field.mode = 4
 		field.sun_params = PackedFloat32Array([direction.x,direction.y,direction.z,0.,energy.x,energy.y,energy.z,0.]).to_byte_array()
 		info["grid"] = field.prepare(path,h.b,h.cam,h.vp.size)
+		if adaptive:
+			info["transfer"] = field.inherit_history(last)
 		info["hour"] = hour
 		h.report.scenes[key] = info
 		print("OCC temporal ",key," ",info)
@@ -109,7 +123,7 @@ func run(h,program: GDScript,path: String,attrs,fixture) -> void:
 			var base := dir.path_join("%02d"%i)
 			var control := i in CHECKS
 			ready = false
-			RenderingServer.call_on_render_thread(record.bind(field,base,control))
+			RenderingServer.call_on_render_thread(record.bind(field,base,control,i==length-1))
 			var img: Image = h.vp.get_texture().get_image()
 			if img.save_jpg(base+".jpg",.90)!=OK:
 				h.quit(30)
@@ -129,7 +143,13 @@ func run(h,program: GDScript,path: String,attrs,fixture) -> void:
 			if control:
 				print("OCC temporal sample ",key," ",i)
 		h.cam.compositor = null
-		await h._draw(3)
+		if adaptive:
+			for wait in 6:
+				RenderingServer.call_on_render_thread(field.collect)
+				await h._draw(1)
+			info["timings"] = field.timings
+		else:
+			await h._draw(3)
 		RenderingServer.call_on_render_thread(field.release)
 		await h._draw(3)
 		fixture.save(h.out.path_join("metrics.json"),h.report)

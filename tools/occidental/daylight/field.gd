@@ -38,6 +38,58 @@ var samples: RID
 var sample_bytes := 0
 var mode := 0
 var temporal := false
+var adaptive := false
+# Lighting 11 only. The comparison shaders and readbacks never run in the gate.
+var gate := false
+var gate_index := -1
+var gate_update
+var gate_mode := -1
+var gate_cpu := {}
+var gate_probes := {}
+
+func _gate_upload() -> void:
+	var next = gate_update
+	var carry := true
+	for key in next.geometry:
+		if geometry.get(key)!=next.geometry[key]:
+			carry = false
+	dirty.fill(0)
+	var lost := 0
+	for key in geometry:
+		if not next.geometry.has(key):
+			var bit: int = key.hash() & 1023
+			dirty[bit>>3] |= 1<<(bit&7)
+			lost += 1
+	gate_mode = 2 if carry and lost<=16 else 0
+	var a: PackedByteArray = next.solid_data.to_byte_array()
+	var b: PackedByteArray = next.bin_data.to_byte_array()
+	if a.size()>solid_capacity or b.size()>bin_capacity:
+		error = "Unexpected increase in geometry"
+		return
+	for pair in [[solids,a],[bins,b],[grid,next.upload],[removed,dirty]]:
+		if rd.buffer_update(pair[0],0,pair[1].size(),pair[1])!=OK:
+			error = "Board upload failed"
+			return
+	geometry = next.geometry
+	gate_update = null
+	done = 0
+
+var solid_capacity := 0
+var bin_capacity := 0
+var member_bits := false
+var cold_only := false
+var member_tags := {}
+const MEMBER_WORDS := 224 # 7,168 slots for this building, fail on overflow.
+
+var geometry := {}
+var seed_light := PackedByteArray()
+var seed_paths := PackedByteArray()
+var dirty := PackedByteArray()
+var paths: Array[RID] = []
+var removed: RID
+var control_samples: RID
+var control_history: Array[RID] = []
+var timings := {}
 var temporal_frames := 0
 var previous_camera := PackedByteArray()
 var light_buffers: Array[RID] = []
@@ -49,6 +101,9 @@ var solids: RID
 var bins: RID
 const BIN_SIZE := Vector3i(57,48,84)
 
+func mask_stride() -> int:
+	return 4*MEMBER_WORDS if member_bits else 128
+
 # Index the real oriented members. The conservative bounds only select
 # candidates. The shader intersects the original boxes in member space.
 func _index_member(m, box: AABB, pigment: int, buckets: Dictionary) -> void:
@@ -58,7 +113,15 @@ func _index_member(m, box: AABB, pigment: int, buckets: Dictionary) -> void:
 	var h: Vector3 = m.size*0.5
 	# Three vec4s per solid.
 	var id := int(solid_data.size()/12.0)
-	solid_data.append_array([p.x,p.y,p.z,0.,h.x,h.y,h.z,float(pigment),q.x,q.y,q.z,q.w])
+	var tag := 0
+	if adaptive:
+		var key := String(m.member_id)
+		if geometry.has(key):
+			error = "Duplicate solar member"
+			return
+		geometry[key] = [t,m.size,pigment]
+		tag = key.hash() & 1023
+	solid_data.append_array([p.x,p.y,p.z,float(tag),h.x,h.y,h.z,float(pigment),q.x,q.y,q.z,q.w])
 	var lo := Vector3i(((box.position+Vector3.ONE*2.9999)*3.).floor())
 	var hi := Vector3i(((box.end+Vector3.ONE*3.0001)*3.).ceil())
 	if lo!=lo.max(Vector3i.ZERO) or hi!=hi.min(BIN_SIZE):
@@ -88,26 +151,116 @@ func _pack_bins(buckets: Dictionary) -> void:
 			bin_data[pos] = id
 			pos += 1
 
+# Only deletions can use the old hit set. A new or moved solid can
+# intercept a formerly clear path, so invalidate everything in that case.
+func inherit_history(last: Dictionary) -> Dictionary:
+	dirty.resize(mask_stride())
+	if member_bits:
+		if geometry.size()>MEMBER_WORDS*32:
+			error = "Solar member mask capacity exceeded"
+			return {"carry":false,"reason":"overflow"}
+		var keys := geometry.keys()
+		keys.sort()
+		for i in keys.size():
+			member_tags[keys[i]] = i
+		_set_member_bits()
+	if last.is_empty() or last.sun!=sun_params or last.size!=sample_size:
+		return {"carry":false,"reason":"initial or lighting cut"}
+	for key in geometry:
+		if last.geometry.get(key)!=geometry[key]:
+			return {"carry":false,"reason":"added or changed solid"}
+	var tags := []
+	for key in last.geometry:
+		if geometry.has(key):
+			continue
+		var tag: int = last.member_tags[key] if member_bits else key.hash() & 1023
+		tags.append(tag)
+		dirty[tag>>3] |= 1<<(tag&7)
+	if tags.size()>16:
+		return {"carry":false,"reason":"large release","removed":tags.size()}
+	# Keep the same slots after deletions, including holes in the numbering.
+	if member_bits:
+		member_tags = last.member_tags
+		_set_member_bits()
+	seed_light = last.light
+	seed_paths = last.paths
+	previous_camera = last.camera
+	return {"carry":true,"tags":tags,"removed":tags.size()}
+
+func _set_member_bits() -> void:
+	# geometry preserves the insertion order of the packed solid buffer.
+	var offset := 3
+	for key in geometry:
+		solid_data[offset] = float(member_tags[key])
+		offset += 12
+
 func gather_slice(first: int, count: int, voxel: bool, batches: int, pipeline := 2) -> void:
 	var bindings: Array[RDUniform] = []
 	for resource in [samples,solids,bins,grid]:
 		bindings.append(_uniform(bindings.size(),RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,resource))
+	if pipeline==5:
+		bindings.append(_uniform(4,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,paths[1-temporal_frames%2]))
 	var push := sun_params.duplicate()
 	push.append_array(PackedInt32Array([first,sample_bytes>>6,int(voxel),batches]).to_byte_array())
 	_dispatch(pipeline,bindings,push,Vector3i(count,1,1))
 
-func temporal_pass() -> void:
-	gather_slice(0,sample_bytes>>6,false,temporal_frames,3)
+func temporal_pass(control := false) -> void:
+	var selective := adaptive and not control
 	var old := temporal_frames%2
-	var items: Array[RDUniform] = [_uniform(0,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,samples),
-		_uniform(1,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,light_buffers[old]),
-		_uniform(2,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,light_buffers[1-old])]
+	var buffers := control_history if control else light_buffers
+	var items: Array[RDUniform] = []
+	for resource in [samples,buffers[old],buffers[1-old]]:
+		items.append(_uniform(items.size(),RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,resource))
+	var mode_id := int(temporal_frames>0 and not cold_only)
+	if selective:
+		for resource in [paths[old],paths[1-old],removed]:
+			items.append(_uniform(items.size(),RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,resource))
+		if temporal_frames==0 and not seed_light.is_empty():
+			mode_id = 2
+	if gate_mode>=0:
+		mode_id = gate_mode
+		gate_mode = -1
+	var push := (params if mode_id==0 else previous_camera).slice(0,80)
+	push.append_array(PackedInt32Array([sample_size.x,sample_size.y,mode_id,2]).to_byte_array())
+	var dims := Vector3i((sample_size.x+7)>>3,(sample_size.y+7)>>3,1)
+	if selective:
+		_dispatch(6,items,push,dims)
+	gather_slice(0,sample_bytes>>6,false,temporal_frames,5 if selective else 3)
 	for spatial in 2:
-		var push := (params if temporal_frames==0 else previous_camera).slice(0,80)
-		push.append_array(PackedInt32Array([sample_size.x,sample_size.y,int(temporal_frames>0),spatial]).to_byte_array())
-		_dispatch(4,items,push,Vector3i((sample_size.x+7)>>3,(sample_size.y+7)>>3,1))
-	previous_camera = params
-	temporal_frames += 1
+		push.encode_s32(92,spatial)
+		_dispatch(6 if selective else 4,items,push,dims)
+	if not control:
+		previous_camera = params
+		temporal_frames += 1
+
+# Paired diagnostic on identical depth samples, with separate history.
+func _compare() -> void:
+	var current := samples
+	if rd.buffer_copy(current,control_samples,0,0,sample_bytes)!=OK:
+		error = "Failed to copy receivers"
+		return
+	var key := "solar-%d-"%temporal_frames
+	samples = control_samples
+	rd.capture_timestamp(key+"08-start")
+	temporal_pass(true)
+	rd.capture_timestamp(key+"08-end")
+	samples = current
+	rd.capture_timestamp(key+"09-start")
+	temporal_pass()
+	rd.capture_timestamp(key+"09-end")
+
+func collect() -> void:
+	var starts := {}
+	for i in rd.get_captured_timestamps_count():
+		var name := rd.get_captured_timestamp_name(i)
+		if not name.begins_with("solar-"):
+			continue
+		var time := rd.get_captured_timestamp_gpu_time(i)
+		if name.ends_with("-start"):
+			starts[name.trim_suffix("-start")] = time
+		var tag := name.trim_suffix("-end")
+		if name.ends_with("-end") and starts.has(tag):
+			timings[tag] = (time-starts[tag])/1e6
 
 func _init() -> void:
 	effect_callback_type = EFFECT_CALLBACK_TYPE_POST_OPAQUE
@@ -135,6 +288,15 @@ func prepare(path: String, building: Node3D, camera: Camera3D, size: Vector2i) -
 			sample_size = Vector2i(size.x>>3,size.y>>3)
 			sources.append(rays.replace("#version 450","#version 450\n#define TEMPORAL_RAYS 1"))
 			sources.append(FileAccess.get_file_as_string(path.path_join("temporal.glsl")))
+			if cold_only:
+				for i in [3,4]:
+					sources[i] = sources[i].replace("#version 450","#version 450\n#define COLD_ONLY 1")
+			if adaptive:
+				var defs := "#version 450\n#define ADAPTIVE 1"
+				if member_bits:
+					defs += "\n#define MEMBER_BITS 1\n#define PATH_WORDS %d"%MEMBER_WORDS
+				for i in [3,4]:
+					sources.append(sources[i].replace("#version 450",defs))
 	var buckets := {}
 	var then := Time.get_ticks_usec()
 	var cells := PackedInt32Array()
@@ -174,7 +336,8 @@ func prepare(path: String, building: Node3D, camera: Camera3D, size: Vector2i) -
 	_camera(camera.global_transform,Vector2(k*float(size.x)/size.y,k))
 	generation = 1 if moving else 0
 	return {"skipped":skipped,"solid_cells":painted,"stamp_ms":(Time.get_ticks_usec()-then)*0.001,
-		"buffer_bytes":upload.size()+(2*sample_bytes if temporal else 0)+4*(solid_data.size()+bin_data.size())+PROBES*48+(PROBES*16 if moving else 16)
+		"control_bytes":3*sample_bytes if adaptive else 0,
+		"buffer_bytes":upload.size()+(mask_stride()*(1+2*(sample_bytes>>6)) if adaptive else 0)+(2*sample_bytes if temporal else 0)+4*(solid_data.size()+bin_data.size())+PROBES*48+(PROBES*16 if moving else 16)
 			+ (PROBES*96+sample_bytes if sample_bytes else 0),"probes":PROBES}
 
 func _camera(pose: Transform3D, scale: Vector2) -> void:
@@ -264,8 +427,16 @@ func _setup() -> void:
 		samples = rd.storage_buffer_create(sample_bytes)
 		if temporal:
 			for i in 2:
-				light_buffers.append(rd.storage_buffer_create(sample_bytes))
+				light_buffers.append(rd.storage_buffer_create(sample_bytes,seed_light if i==0 else PackedByteArray()))
+				if adaptive:
+					paths.append(rd.storage_buffer_create(mask_stride()*(sample_bytes>>6),seed_paths if i==0 else PackedByteArray()))
+					control_history.append(rd.storage_buffer_create(sample_bytes))
+			if adaptive:
+				removed = rd.storage_buffer_create(mask_stride(),dirty)
+				control_samples = rd.storage_buffer_create(sample_bytes)
 	if gather:
+		solid_capacity = solid_data.size()*4
+		bin_capacity = bin_data.size()*4
 		solids = rd.storage_buffer_create(solid_data.size()*4,solid_data.to_byte_array())
 		bins = rd.storage_buffer_create(bin_data.size()*4,bin_data.to_byte_array())
 		solid_data.clear()
@@ -330,9 +501,28 @@ func _render_callback(_stage: int, render_data: RenderData) -> void:
 	var size := buffers.get_internal_size()
 	if size == Vector2i.ZERO:
 		return
+	var stamp := gate and gate_index>=0
+	var tag := "solar-%d-"%gate_index
+	if gate:
+		collect()
+	if stamp:
+		rd.capture_timestamp(tag+"total-start")
+		if gate_update!=null:
+			var begin := Time.get_ticks_usec()
+			rd.capture_timestamp(tag+"upload-start")
+			_gate_upload()
+			rd.capture_timestamp(tag+"upload-end")
+			gate_cpu[gate_index] = (Time.get_ticks_usec()-begin)*.001
+			if error!="":
+				return
 	if done < passes:
+		if stamp:
+			gate_probes[gate_index] = done+1
+			rd.capture_timestamp(tag+"probes-start")
 		_trace_pass()
-	if done == passes:
+		if stamp:
+			rd.capture_timestamp(tag+"probes-end")
+	if done == passes or gate:
 		if material_field:
 			frames += 1
 			return
@@ -349,12 +539,29 @@ func _render_callback(_stage: int, render_data: RenderData) -> void:
 			bindings.append(_uniform(5,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,samples))
 			bindings.append(_uniform(6,RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER,grid))
 		if temporal:
+			if stamp:
+				rd.capture_timestamp(tag+"extract-start")
 			var extract := params.duplicate()
 			extract.encode_float(84,5.)
 			_dispatch(1,bindings,extract,Vector3i(ceili(size.x/8.0),ceili(size.y/8.0),1))
-			temporal_pass()
+			if stamp:
+				rd.capture_timestamp(tag+"extract-end")
+				rd.capture_timestamp(tag+"trace-start")
+			if adaptive and not gate:
+				_compare()
+			else:
+				temporal_pass()
+			if stamp:
+				rd.capture_timestamp(tag+"trace-end")
+		if stamp:
+			rd.capture_timestamp(tag+"resolve-start")
+		if gate:
+			params.encode_float(88,float(passes)/float(done))
 		_dispatch(1,bindings,params,
 			Vector3i(ceili(size.x/8.0),ceili(size.y/8.0),1))
+		if stamp:
+			rd.capture_timestamp(tag+"resolve-end")
+			rd.capture_timestamp(tag+"total-end")
 		frames += 1
 
 func read_field() -> void:
@@ -402,6 +609,6 @@ func read_field() -> void:
 
 func release() -> void:
 	if rd:
-		for rid in [grid,field,history,nearest,atlas,sun_field,samples,solids,bins]+light_buffers+shaders:
+		for rid in [grid,field,history,nearest,atlas,sun_field,samples,solids,bins,removed,control_samples]+light_buffers+paths+control_history+shaders:
 			if rid.is_valid():
 				rd.free_rid(rid)

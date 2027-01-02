@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Occidental · Blind review</title>
+<style>
+*{box-sizing:border-box}body{background:#171615;color:#eee8dc;font:16px/1.45 system-ui;margin:0 auto;max-width:1700px;padding:16px}
+h1,h2{font:normal 32px Georgia}h2{font-size:23px}section{border-top:1px solid #76664f;margin-top:20px}
+div{display:grid;grid-template-columns:1fr 1fr;gap:6px}img{display:block;width:100%;cursor:zoom-in}figure{margin:0;position:relative}
+figcaption{position:absolute;top:3px;left:3px;padding:3px 8px;background:#111c;pointer-events:none}
+button{font:inherit;color:inherit;background:#282623;min-width:66px;border:1px solid #a39178;padding:10px;margin:3px;border-radius:6px}
+button[aria-pressed=true]{background:#efc18c;color:#151310}button:disabled{opacity:.4}dialog{padding:0;border:none;background:#131210;max-width:99vw}dialog img{cursor:zoom-out}dialog::backdrop{background:#000d}
+</style>
+<h1>The Occidental</h1>
+<p>Which room looks more believable for the time of day? Watch the shadow under the stairs, light on the wood and brightness near the opening. Pick A, B or tie for each pair. Left and right are randomized for each pair. Tap a picture to enlarge it.</p>
+<p>First reviewer, choose independently and save your ballot. Sean, reopen the page and do the same before either of you sees the key. No answers leave this page automatically.</p>
+<dialog><img alt="Enlarged choice"></dialog>
+__CARDS__
+<label>Reviewer <select><option>Independent</option><option>Sean</option></select></label>
+<button id="save" disabled>Save ballot</button>
+<script>
+const answers={},overlay=document.querySelector("dialog");
+document.querySelectorAll("section").forEach((s,i)=>{
+ const p=s.querySelector("p");
+ for(const choice of ["A","Tie","B"]){
+  const b=document.createElement("button");b.textContent=choice;
+  b.onclick=()=>{
+   answers[i+1]=choice;
+   for(const x of p.children)x.setAttribute("aria-pressed",x===b);
+   document.getElementById("save").disabled=Object.keys(answers).length!==8;
+  };
+  p.append(b);
+ }
+ for(const img of s.querySelectorAll("img"))img.onclick=()=>{
+  overlay.querySelector("img").src=img.src;overlay.showModal();
+ };
+});
+overlay.onclick=()=>overlay.close();
+document.getElementById("save").onclick=()=>{
+ const reviewer=document.querySelector("select").value;
+ const url=URL.createObjectURL(new Blob([JSON.stringify({reviewer,answers,review:"__ID__"})],{type:"application/json"}));
+ const a=document.createElement("a");a.href=url;a.download=reviewer+"-__ID__.json";a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),10000);
+};
+</script></html>

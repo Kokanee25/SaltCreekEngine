@@ -13,11 +13,25 @@ layout(set=0,binding=1,std430) readonly buffer Parts { Solid parts[]; };
 // CSR offsets followed by indices. Cells only accelerate exact intersections.
 layout(set=0,binding=2,std430) readonly buffer Bins { int bins[]; };
 layout(set=0,binding=3,std430) readonly buffer Occupancy { uint cells[]; };
+#ifdef ADAPTIVE
+layout(set=0,binding=4,std430) buffer Dependencies { uint touched[]; };
+#endif
 layout(push_constant,std430) uniform Input {
     vec4 sun;
     vec4 energy;
     ivec4 params; // first site, site count, voxel control, batches of 64
 } pc;
+#ifdef ADAPTIVE
+void remember(int site,int tag){
+    if(tag<0) return;
+#ifdef MEMBER_BITS
+    int slot=(tag>>5)*pc.params.y+site;
+#else
+    int slot=site*32+(tag>>5);
+#endif
+    atomicOr(touched[slot],1u<<uint(tag&31));
+}
+#endif
 const vec3 paint[6]=vec3[](vec3(0),vec3(.46,.265,.14),vec3(.37,.22,.12),
     vec3(.20,.11,.065),vec3(.32,.29,.26),vec3(.39,.085,.05));
 const ivec3 size=ivec3(57,48,84);
@@ -33,7 +47,8 @@ int minAxis(vec3 v){
 }
 // The starting points are inside the padded index. A ray starting inside
 // a second, overlapping solid is blocked, including when tracing a shadow.
-int castRay(vec3 origin,vec3 d,bool shadow,out vec3 hit,out vec3 n){
+int castRay(vec3 origin,vec3 d,bool shadow,out vec3 hit,out vec3 n,out int tag){
+    tag=-1;
     bool voxel=pc.params.z!=0;
     ivec3 dims=voxel?ivec3(130,100,220):size;
     float scale=voxel?10.:3.;
@@ -61,6 +76,7 @@ int castRay(vec3 origin,vec3 d,bool shadow,out vec3 hit,out vec3 n){
                 int axis=minAxis(-nearT);
                 float enter=nearT[axis];
                 if(enter>=best || farT[minAxis(farT)]<max(enter,0.)) continue;
+                tag=int(b.center.w);
                 if(shadow || enter<0.) return -1;
                 vec3 side=vec3(0);
                 side[axis]=-sign(inv[axis]);
@@ -107,7 +123,13 @@ void main(){
     float phase=float(pc.params.w%4096);
     spin=fract(spin+.754877666*phase);
     offset=fract(.5+.569840296*phase);
+#ifdef COLD_ONLY
+    int count=64;
+#elif defined(ADAPTIVE)
+    int count=points[site].probe.w==0.?64:LANES;
+#else
     int count=LANES;
+#endif
 #else
     int count=LANES*pc.params.w;
 #endif
@@ -116,10 +138,18 @@ void main(){
         float phi=6.28318530718*fract(spin+float(i)*.61803398875);
         vec3 d=sqrt(r)*(cos(phi)*u+sin(phi)*v)+sqrt(1.-r)*n;
         vec3 hit,face,unused0,unused1;
-        int m=castRay(receiver.xyz+.012*n,d,false,hit,face);
+        int tag;
+        int m=castRay(receiver.xyz+.012*n,d,false,hit,face,tag);
+#ifdef ADAPTIVE
+        remember(site,tag);
+#endif
         float cosine=dot(face,pc.sun.xyz);
-        if(m>0 && cosine>0. && castRay(hit,pc.sun.xyz,true,unused0,unused1)==0)
-            sum+=paint[m]*cosine;
+        if(m>0 && cosine>0.){
+            if(castRay(hit,pc.sun.xyz,true,unused0,unused1,tag)==0) sum+=paint[m]*cosine;
+#ifdef ADAPTIVE
+            remember(site,tag);
+#endif
+        }
     }
     sums[lane]=sum;
     barrier();
