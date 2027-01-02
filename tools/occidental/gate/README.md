@@ -13,6 +13,8 @@ The launcher checks the four runtime files and runs without installing software.
 
 Give the independent reviewer only **Blind.html**. Pick A, B or tie for each pair and save the ballot. Sean reopens the same file, chooses his name and saves a separate ballot before seeing the first review. Match both review IDs to the private report. Reveal its private_lab_side field only after both votes. Each pair gets an independently randomized order. The key and filenames stay out of the page. Record preferences, ties and disagreements. No lab author votes. Sean makes the final visual call.
 
+**Known limits.** The [diagnostic audit](../audit/README.md) found that the sky contribution drops out during the first seven refill frames. The four settled views per arm cannot show this transition. Judge motion separately. The frozen runtime has not been changed.
+
 ## What is measured
 
 * Four fresh launches run daylight Western, daylight lab, lamplight lab and lamplight Western. The clocks are fixed at 16:45 and 21:30. Both arms isolate the saloon region with the same seed, no townspeople, no visible weapons and no player input. Western supplies the lamps. The lab adds its existing sky response and solar bounce with the sun off at night.
